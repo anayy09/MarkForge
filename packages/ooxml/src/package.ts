@@ -25,12 +25,26 @@ import { parseXml, type XmlElement } from "./xml.js";
  */
 export const ZIP_EPOCH = new Date(1980, 0, 2, 0, 0, 0, 0);
 
-export class OpcPackage {
-  private readonly entries: Record<string, Uint8Array>;
-  private readonly xmlCache = new Map<string, XmlElement>();
+/**
+ * Limits on what a package may unpack to. A few kilobytes of ZIP can declare gigabytes, and
+ * every surface opens files strangers wrote. Generous: a real document hits none of these.
+ */
+const MAX_ENTRIES = 10_000;
+const MAX_TOTAL_BYTES = 1024 * 1024 * 1024;
+const MAX_PART_BYTES = 512 * 1024 * 1024;
+/** XML compresses well, so a high ratio only counts against a part that is also large. */
+const MAX_RATIO = 400;
+const RATIO_APPLIES_ABOVE = 32 * 1024 * 1024;
 
-  private constructor(entries: Record<string, Uint8Array>) {
+export class OpcPackage {
+  /** `undefined` means present in the source ZIP and not unpacked yet. */
+  private readonly entries: Map<string, Uint8Array | undefined>;
+  private readonly xmlCache = new Map<string, XmlElement>();
+  private readonly source: Uint8Array | undefined;
+
+  private constructor(entries: Map<string, Uint8Array | undefined>, source?: Uint8Array) {
     this.entries = entries;
+    this.source = source;
   }
 
   /**
@@ -42,36 +56,68 @@ export class OpcPackage {
    * class.
    */
   static create(entries: Record<string, Uint8Array | string> = {}): OpcPackage {
-    const pkg = new OpcPackage({});
+    const pkg = new OpcPackage(new Map());
     for (const [path, data] of Object.entries(entries)) pkg.set(path, data);
     return pkg;
   }
 
+  /**
+   * Reads the list of parts and checks it. Nothing is unpacked until it is asked for, so
+   * embedded fonts, spreadsheets and macros that no reader looks at cost nothing.
+   */
   static open(bytes: Uint8Array): OpcPackage {
-    let entries: Record<string, Uint8Array>;
+    const problem = describeUnreadable(bytes);
+    if (problem !== undefined) throw new Error(problem);
+
+    const entries = new Map<string, Uint8Array | undefined>();
+    let total = 0;
+    let count = 0;
+    let refusal: string | undefined;
     try {
-      entries = unzipSync(bytes);
+      unzipSync(bytes, {
+        filter: (f) => {
+          count += 1;
+          total += f.originalSize;
+          const inflated = f.originalSize / Math.max(1, f.size);
+          if (count > MAX_ENTRIES) refusal ??= `it lists more than ${MAX_ENTRIES} parts`;
+          if (total > MAX_TOTAL_BYTES || f.originalSize > MAX_PART_BYTES) {
+            refusal ??= "it would unpack to an unreasonable size";
+          }
+          if (f.originalSize > RATIO_APPLIES_ABOVE && inflated > MAX_RATIO) {
+            refusal ??= "one of its parts expands far more than a real document does";
+          }
+          if (!f.name.endsWith("/")) entries.set(f.name, undefined);
+          return false;
+        },
+      });
     // degradation: rethrows
     } catch (cause) {
-      throw new Error(
-        "ooxml: not a readable ZIP container. DOCX, XLSX, and PPTX files are ZIP " +
-          "archives; a file that fails here is either corrupt or not an Office document.",
-        { cause },
-      );
+      throw new Error(DAMAGED, { cause });
     }
-    return new OpcPackage(entries);
+    if (refusal !== undefined) throw new Error(`This file was not opened because ${refusal}. It may be damaged or made to cause harm.`);
+    return new OpcPackage(entries, bytes);
   }
 
   has(path: string): boolean {
-    return this.entries[path] !== undefined;
+    return this.entries.has(path);
   }
 
   bytes(path: string): Uint8Array | undefined {
-    return this.entries[path];
+    const known = this.entries.get(path);
+    if (known !== undefined || !this.entries.has(path) || this.source === undefined) return known;
+    let data: Uint8Array | undefined;
+    try {
+      data = unzipSync(this.source, { filter: (f) => f.name === path })[path];
+    // degradation: rethrows
+    } catch (cause) {
+      throw new Error(DAMAGED, { cause });
+    }
+    this.entries.set(path, data);
+    return data;
   }
 
   text(path: string): string | undefined {
-    const b = this.entries[path];
+    const b = this.bytes(path);
     return b ? strFromU8(b) : undefined;
   }
 
@@ -81,14 +127,22 @@ export class OpcPackage {
     if (cached) return cached;
     const source = this.text(path);
     if (source === undefined) return undefined;
-    const parsed = parseXml(source);
+    let parsed: XmlElement;
+    try {
+      parsed = parseXml(source);
+    // degradation: rethrows
+    } catch (cause) {
+      const detail = cause instanceof Error ? cause.message : String(cause);
+      if (!detail.startsWith("ooxml: ")) throw cause;
+      throw new Error(`This file is damaged: its part ${path} cannot be read (${detail.slice(7)}). Open it in Word and save a new copy.`, { cause });
+    }
     this.xmlCache.set(path, parsed);
     return parsed;
   }
 
   /** Every part path, sorted — sorted because callers iterate and emit diagnostics. */
   paths(): string[] {
-    return Object.keys(this.entries).sort();
+    return [...this.entries.keys()].sort();
   }
 
   /** Parts under a prefix, e.g. `word/media/`. */
@@ -97,12 +151,12 @@ export class OpcPackage {
   }
 
   set(path: string, data: Uint8Array | string): void {
-    this.entries[path] = typeof data === "string" ? strToU8(data) : data;
+    this.entries.set(path, typeof data === "string" ? strToU8(data) : data);
     this.xmlCache.delete(path);
   }
 
   delete(path: string): void {
-    delete this.entries[path];
+    this.entries.delete(path);
     this.xmlCache.delete(path);
   }
 
@@ -125,9 +179,59 @@ export class OpcPackage {
    */
   toBytes(): Uint8Array {
     const ordered: Record<string, Uint8Array> = {};
-    for (const key of Object.keys(this.entries).sort()) ordered[key] = this.entries[key]!;
+    for (const key of this.paths()) ordered[key] = this.bytes(key)!;
     return zipSync(ordered, { level: 6, mtime: ZIP_EPOCH });
   }
+}
+
+const DAMAGED = "This file is damaged or incomplete and cannot be opened. If you downloaded it, download it again; otherwise open it in Word and save a new copy.";
+
+/**
+ * Why these bytes are not an Office package, in words the person holding the file can act on,
+ * or `undefined` when they look like one. Checked before unzipping, because a password-protected
+ * file and an old `.doc` are not ZIP files at all and "bad ZIP" says nothing useful.
+ */
+export function describeUnreadable(bytes: Uint8Array): string | undefined {
+  if (bytes.length === 0) return "This file is empty (0 bytes).";
+  const starts = (...sig: number[]): boolean => sig.every((b, i) => bytes[i] === b);
+
+  if (starts(0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1)) {
+    // A compound file: stream names are UTF-16 in its directory, so finding the name is enough.
+    if (holdsUtf16(bytes, "EncryptedPackage")) {
+      return "This file is protected with a password. Open it in Word, remove the password under File > Info > Protect Document > Encrypt with Password, save it, and try again.";
+    }
+    if (holdsUtf16(bytes, "WordDocument")) {
+      return "This is an old Word file (.doc). Open it in Word, choose File > Save As, pick \"Word Document (*.docx)\", and convert the new file.";
+    }
+    return "This is an old Office file (from before 2007). Open it in the program that made it and save it in the current format (.docx, .xlsx or .pptx).";
+  }
+  if (starts(0x7b, 0x5c, 0x72, 0x74, 0x66)) {
+    return "This is a Rich Text (RTF) file, whatever its name says. Open it in Word and save it as \"Word Document (*.docx)\".";
+  }
+  if (!starts(0x50, 0x4b)) {
+    return "This is not a readable Word, Excel or PowerPoint file. Its contents are something else, whatever its name says.";
+  }
+  if (!hasZipEnd(bytes)) return DAMAGED;
+  return undefined;
+}
+
+function holdsUtf16(bytes: Uint8Array, name: string): boolean {
+  const first = name.charCodeAt(0);
+  outer: for (let i = bytes.indexOf(first); i !== -1; i = bytes.indexOf(first, i + 1)) {
+    for (let j = 0; j < name.length; j += 1) {
+      if (bytes[i + 2 * j] !== name.charCodeAt(j) || bytes[i + 2 * j + 1] !== 0) continue outer;
+    }
+    return true;
+  }
+  return false;
+}
+
+/** The end-of-directory record sits in the last 64 KB. A download cut short has none. */
+function hasZipEnd(bytes: Uint8Array): boolean {
+  for (let i = bytes.length - 22; i >= 0 && i >= bytes.length - 22 - 65_535; i -= 1) {
+    if (bytes[i] === 0x50 && bytes[i + 1] === 0x4b && bytes[i + 2] === 5 && bytes[i + 3] === 6) return true;
+  }
+  return false;
 }
 
 /** Well-known part paths. Centralised so a typo is a compile error, not a silent miss. */
@@ -145,6 +249,7 @@ export const Part = {
   COMMENTS: "word/comments.xml",
   CORE_PROPS: "docProps/core.xml",
   APP_PROPS: "docProps/app.xml",
+  CUSTOM_PROPS: "docProps/custom.xml",
 } as const;
 
 export interface Relationship {

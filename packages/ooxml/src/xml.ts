@@ -58,7 +58,7 @@ export function decodeEntities(s: string): string {
       const cp = Number.parseInt(body.slice(1), 10);
       return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : whole;
     }
-    return PREDEFINED[body] ?? whole;
+    return Object.hasOwn(PREDEFINED, body) ? PREDEFINED[body]! : whole;
   });
 }
 
@@ -69,6 +69,9 @@ export function encodeEntities(s: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
 }
+
+/** Every walker over the tree recurses, so depth is capped where the tree is built. */
+const MAX_DEPTH = 512;
 
 /** Parses an XML document into a tree. Throws on malformed input. */
 export function parseXml(source: string): XmlElement {
@@ -128,8 +131,15 @@ export function parseXml(source: string): XmlElement {
     }
   };
 
+  let depth = 0;
   const parseElement = (): XmlElement => {
     if (source[i] !== "<") throw new Error("ooxml: expected element");
+    if (++depth > MAX_DEPTH) {
+      throw new Error(
+        `This file nests its content more than ${MAX_DEPTH} levels deep, which no real document ` +
+          `does. It was not opened because it may be damaged or made to cause harm.`,
+      );
+    }
     i++;
     const nameStart = i;
     while (i < n && !/[\s>/]/.test(source[i]!)) i++;
@@ -145,6 +155,7 @@ export function parseXml(source: string): XmlElement {
 
     if (source[i] === "/") {
       i += 2; // "/>"
+      depth -= 1;
       return element;
     }
     i++; // ">"
@@ -155,6 +166,7 @@ export function parseXml(source: string): XmlElement {
         const end = source.indexOf(">", i);
         if (end === -1) throw new Error("ooxml: unterminated close tag");
         i = end + 1;
+        depth -= 1;
         return element;
       }
       if (source.startsWith("<!--", i)) {

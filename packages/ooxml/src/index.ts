@@ -30,6 +30,7 @@ export {
   OpcPackage,
   Part,
   RelType,
+  describeUnreadable,
   parseRelationships,
   resolveTarget,
 } from "./package.js";
@@ -54,5 +55,11 @@ export type {
   ThemeFonts,
 } from "./cascade.js";
 
-export { parseNumbering, resolveListItem, isOrderedFormat } from "./numbering.js";
-export type { ParsedNumbering, ListItemInfo } from "./numbering.js";
+export {
+  parseNumbering,
+  resolveListItem,
+  isOrderedFormat,
+  formatNumber,
+  ListCounter,
+} from "./numbering.js";
+export type { ParsedNumbering, ListItemInfo, ListNumber } from "./numbering.js";
