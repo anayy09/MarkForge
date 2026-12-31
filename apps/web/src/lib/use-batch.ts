@@ -21,8 +21,9 @@ import { describe, requestFor, type ConversionContext } from "@/lib/use-conversi
 export interface BatchItem extends Picked {
   from: Format;
   state: "waiting" | "working" | "done" | "failed";
-  /** Why it failed, or what changed. */
+  /** Why it failed, or how it went. */
   note?: string;
+  changed?: number;
   result?: { path: string; out: ConvertResponse };
 }
 
@@ -31,6 +32,8 @@ export function useBatch() {
   const [items, setItems] = useState<BatchItem[]>([]);
   const [pictures, setPictures] = useState<Picture[]>([]);
   const [running, setRunning] = useState(false);
+  /** Changes when the files do, which is when they have to be converted. */
+  const [version, setVersion] = useState(0);
   const controller = useRef<AbortController | null>(null);
 
   const stop = useCallback(() => {
@@ -43,6 +46,7 @@ export function useBatch() {
     (documents: Picked[], withPictures: Picture[]) => {
       stop();
       setPictures(withPictures);
+      setVersion((v) => v + 1);
       setItems(
         documents.flatMap((d) => {
           const from = formatFromName(d.path);
@@ -86,7 +90,8 @@ export function useBatch() {
           update(i, {
             state: "done",
             result: { path, out },
-            note: changed === 0 ? "Nothing was lost" : `${changed} thing${changed === 1 ? "" : "s"} changed`,
+            note: changed === 0 ? "Ready" : `${changed} thing${changed === 1 ? "" : "s"} to check`,
+            changed,
           });
         } catch (e) {
           if (isAbort(e)) {
@@ -101,7 +106,7 @@ export function useBatch() {
     [items, pictures, stop],
   );
 
-  return { items, pictures, running, load, clear, run, stop };
+  return { items, pictures, running, version, load, clear, run, stop };
 }
 
 /** A file this page turned away itself, with a message already written for the user. */

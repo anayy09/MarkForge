@@ -17,6 +17,9 @@ export interface AssetUrls {
   pdf: string;
   typst: string;
   wasm: string;
+  /** The two halves of pdf.js, which draws a finished PDF. */
+  pdfView: string;
+  pdfViewWorker: string;
   fonts: { family: string; url: string }[];
   /** Bytes a first PDF downloads, for the message that asks before fetching them. */
   pdfBytes: number;
@@ -36,6 +39,8 @@ export interface ConvertRequest {
     BrowserConvertOptions,
     "markdown" | "html" | "docx" | "infer" | "markdownInput" | "referenceDoc"
   >;
+  /** How a PDF looks. The writer itself lives in the worker. */
+  design?: NonNullable<BrowserConvertOptions["pdf"]>["design"];
   /** Blobs, because sending one costs nothing: the bytes are read only when used. */
   pictures?: Picture[];
   /** The user agreed to download pictures from the web. */

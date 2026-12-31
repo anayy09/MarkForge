@@ -60,6 +60,27 @@ export function clearDraft(): void {
   }
 }
 
+/**
+ * Whether this tab was showing a document. Reloading comes back to it, while a new visit starts at
+ * the beginning and offers the document instead.
+ */
+export function isWorking(): boolean {
+  try {
+    return sessionStorage.getItem("markforge-working") === "yes";
+  } catch {
+    return false;
+  }
+}
+
+export function setWorking(on: boolean): void {
+  try {
+    if (on) sessionStorage.setItem("markforge-working", "yes");
+    else sessionStorage.removeItem("markforge-working");
+  } catch {
+    // Storage is switched off, so a reload starts at the beginning.
+  }
+}
+
 export const saveSettings = (s: Settings): boolean => write(SETTINGS, s);
 
 /** Saved settings laid over the defaults, field by field, so an unknown field is ignored. */

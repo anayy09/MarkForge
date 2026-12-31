@@ -471,9 +471,9 @@ function table(node: AnyNode, ctx: Context): AnyNode {
       at(node),
     );
   }
-  const rows: AnyNode[] = (node.children ?? []).map((row) => ({
+  const rows: AnyNode[] = onGrid(node.children ?? []).map((row) => ({
     type: "tableRow",
-    children: (row.children ?? []).map((cell) => ({ type: "tableCell", children: cellContent(cell.children ?? [], ctx) })),
+    children: row.map((cell) => ({ type: "tableCell", children: cellContent(cell?.children ?? [], ctx) })),
   }));
   // Markdown makes the first row a heading whatever it holds. Where the document says it is not
   // one, a blank heading above it keeps it an ordinary row.
@@ -482,6 +482,33 @@ function table(node: AnyNode, ctx: Context): AnyNode {
     rows.unshift({ type: "tableRow", children: Array.from({ length: columns }, () => ({ type: "tableCell", children: [] })) });
   }
   return { type: "table", align: node["align"] ?? [], children: rows };
+}
+
+/** More than any real table has. A page can ask for `colspan="99999"`. */
+const MOST_SPANNED = 100;
+
+/**
+ * The cells of each row, every one in the column it stands in.
+ *
+ * A merged cell is written once, and the places it also covered are left empty. Without them the
+ * cells after it would move up, under the headings of other columns.
+ */
+function onGrid(rows: readonly AnyNode[]): (AnyNode | undefined)[][] {
+  const grid: (AnyNode | undefined)[][] = rows.map(() => []);
+  const covered = rows.map(() => new Set<number>());
+  rows.forEach((row, y) => {
+    let x = 0;
+    for (const cell of row.children ?? []) {
+      while (covered[y]!.has(x)) x += 1;
+      const { rowSpan, colSpan } = cellSpan(cell);
+      const width = Math.min(colSpan, MOST_SPANNED);
+      grid[y]![x] = cell;
+      for (let dy = 0; dy < rowSpan && y + dy < rows.length; dy += 1) for (let dx = 0; dx < width; dx += 1) covered[y + dy]!.add(x + dx);
+      x += width;
+    }
+  });
+  const columns = Math.max(0, ...grid.map((row) => row.length));
+  return grid.map((row) => Array.from({ length: columns }, (_, x) => row[x]));
 }
 
 /** One line of phrasing from a cell, its paragraphs separated by breaks. */

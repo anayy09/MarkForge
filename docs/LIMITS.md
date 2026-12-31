@@ -175,7 +175,8 @@ expected.
   taken from the machine's own fonts when it has them, so those documents can differ between machines.
   Three Markdown fixtures are left out of the measurements for that reason, and
   `scripts/check-pdf-fonts.mjs` proves each exclusion.
-- **There is one look.** `--look`, `--page-size` and templates apply to Word output only. Pages are A4.
+- **A PDF cannot follow a Word template.** It has the same three looks and page settings as Word output,
+  set in the fonts that ship with MarkForge, so the letters differ from the Word file.
 - **PDF/A and PDF/UA are not offered**, because nothing here checks that the output conforms.
 - **`md -> pdf -> md` scores measure the writer and the reader together**, and the reader keeps text
   only. They fell for some fixtures on 2026-12-31 when tables, pictures and equations began to be drawn

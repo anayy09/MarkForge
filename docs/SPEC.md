@@ -1039,7 +1039,7 @@ when `--json` is set, so piping is safe.
 
 | Command | Purpose |
 | --- | --- |
-| `convert <in...> -o <out>` | Any input → any output. `--to <fmt>`, `--explain`, `--emit-ir <path>`, `--report <path>`, `--md-flavor <name>`; for Word output `--look`, `--page-size`, `--landscape`, `--toc`, `--no-title-block`, `--page-numbers`, `--reference-doc`; for pictures `--images`, `--image-dir`, `--allow-remote-images`, `--allow-outside-images`; for reading Markdown `--keep-line-breaks`, `--tidy`; for Word revisions `--revisions`. Prints a short account of what changed; `--verbose` lists all of it |
+| `convert <in...> -o <out>` | Any input → any output. `--to <fmt>`, `--explain`, `--emit-ir <path>`, `--report <path>`, `--md-flavor <name>`; for Word and PDF output `--look`, `--page-size`, `--landscape`, `--toc`, `--no-title-block`, `--page-numbers`; for Word output `--reference-doc`; for pictures `--images`, `--image-dir`, `--allow-remote-images`, `--allow-outside-images`; for reading Markdown `--keep-line-breaks`, `--tidy`; for Word revisions `--revisions`. Prints a short account of what changed; `--verbose` lists all of it |
 | `fmt [globs...]` | Tidies `.md` and `.markdown` files in place, and refuses anything else unless `--force-type` is given. `--check` (no writes, exit 3 if changes needed), `--write`, `--stdin` |
 | `agentify <sources...>` | The Agent Context Compiler (§10). `--targets`, `--budget`, `--dry-run`, `--explain-drops` |
 | `check [paths...]` | Validate IR/config/output, run the fidelity harness against baselines (`--fidelity <baselines>`, `--tolerance <n>`, `--md-flavor <name>`; exit 4 on a regression), report reference-document style coverage (`--reference-doc`), probe the endpoint (`--llm`) |

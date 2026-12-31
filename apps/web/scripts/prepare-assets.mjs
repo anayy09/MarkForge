@@ -117,6 +117,9 @@ const fonts = SHIPPED_FONTS.map((file) => {
   return { family: file.replace(/\.(otf|ttf)$/, ""), url: publish(basename(file), bytes) };
 });
 
+/** Draws a finished PDF on the page. The reader's own copy, so there is one version of it here. */
+const pdfjs = (file) => publish(file, readFileSync(join(REPO, "packages/adapters-pdf/node_modules/pdfjs-dist/legacy/build", file)));
+
 writeFileSync(
   join(OUT, "assets.json"),
   `${JSON.stringify(
@@ -126,6 +129,8 @@ writeFileSync(
       pdf: publish("pdf.js", deferred.code),
       typst: publish("typst.js", typst),
       wasm: publish("typst.wasm", wasm),
+      pdfView: pdfjs("pdf.min.mjs"),
+      pdfViewWorker: pdfjs("pdf.worker.min.mjs"),
       fonts,
       pdfBytes: wasm.length + fontBytes,
     },
@@ -135,32 +140,18 @@ writeFileSync(
 );
 
 // ---------------------------------------------------------------------------------------
-// 3. Demo documents
-//
-// Chosen to show something true rather than something flattering. The merged-cells document
-// is the one Markdown cannot express, so it shows what a change to a document looks like here.
+// 3. The examples on the start screen: one for each thing people come with
 
 const SAMPLES = [
-  { file: "fixtures/md/clean-report.md", as: "clean-report.md", from: "md",
-    label: "A short report", note: "Headings, lists and a table." },
-  { file: "fixtures/md/tables.md", as: "tables.md", from: "md",
-    label: "Tables", note: "Columns aligned left, right and centre." },
-  { file: "fixtures/md/nested-restarting-lists.md", as: "nested-restarting-lists.md", from: "md",
-    label: "Lists inside lists", note: "Numbering that stops and starts again." },
-  { file: "fixtures/html/semantic-structure.html", as: "semantic-structure.html", from: "html",
-    label: "A web page", note: "Figures, captions and definitions." },
-  { file: "fixtures/docx/messy-direct-formatting.docx", as: "messy-direct-formatting.docx", from: "docx",
-    label: "A messy Word file", note: "Headings made with bold text instead of styles." },
-  { file: "fixtures/docx/tables-merged-horizontal.docx", as: "tables-merged-horizontal.docx", from: "docx",
-    label: "Merged table cells", note: "Something Markdown tables cannot do." },
-  { file: "fixtures/docx/tracked-changes-two-authors.docx", as: "tracked-changes-two-authors.docx", from: "docx",
-    label: "Tracked changes", note: "Edits by two people." },
+  { file: "fixtures/md/clean-report.md", as: "report.md", from: "md", label: "A report" },
+  { file: "apps/web/samples/equations.md", as: "equations.md", from: "md", label: "Equations" },
+  { file: "fixtures/docx/messy-combined.docx", as: "messy-report.docx", from: "docx", label: "A messy Word file" },
 ];
 
 for (const s of SAMPLES) copyFileSync(join(REPO, s.file), join(OUT, "samples", s.as));
 writeFileSync(
   join(OUT, "samples/manifest.json"),
-  `${JSON.stringify(SAMPLES.map(({ as, from, label, note }) => ({ file: as, from, label, note })), null, 2)}\n`,
+  `${JSON.stringify(SAMPLES.map(({ as, from, label }) => ({ file: as, from, label })), null, 2)}\n`,
 );
 
 // ---------------------------------------------------------------------------------------
@@ -196,87 +187,8 @@ writeFileSync(
   )}\n`,
 );
 
-// The committed baselines, verbatim. CI recomputes these and fails on any drop beyond the
-// tolerance, so the file is a measurement rather than a claim, and copying it means the site
-// quotes the same numbers the build enforces.
-copyFileSync(join(REPO, "fixtures/expected/baselines.json"), join(OUT, "baselines.json"));
-
-// `node-types.json`, the node-type list read out of the IR schema, was generated here for a
-// landing section that no longer exists. Deleted rather than kept warm: a build step that
-// produces an asset no page requests is weight with no reader, which is the same reasoning
-// that removed `rendered-page.svg` below.
-
 // ---------------------------------------------------------------------------------------
-// 5. Worked examples for the landing page, run by the real engine
-//
-// The alternative was to paste a diagnostic into JSX. On a site whose entire claim is that
-// its numbers are measured, a hand-written example of a measurement would be the one
-// dishonest thing on the page. If the renderer stops emitting MF-RENDER-0006, this build
-// fails rather than the page continuing to say it does.
-
-const { convert } = await load("packages/core/dist/index.js");
-
-async function example({ input, from, to, expectCode, options = {} }) {
-  const bytes = new Uint8Array(readFileSync(join(REPO, input)));
-  const result = await convert(bytes, { from, to, path: input, ...options });
-  const diagnostics = result.diagnostics.map((d) => ({
-    code: d.code, severity: d.severity, message: d.message, lossy: d.lossy,
-    ...(d.construct ? { construct: d.construct } : {}),
-    ...(d.retained ? { retained: d.retained } : {}),
-  }));
-  if (expectCode && !diagnostics.some((d) => d.code === expectCode)) {
-    throw new Error(
-      `prepare-assets: ${input} -> ${to} no longer emits ${expectCode}. The landing page ` +
-        `quotes this diagnostic as a live measurement, so a change here has to be a decision. ` +
-        `Got: ${diagnostics.map((d) => d.code).join(", ") || "(none)"}`,
-    );
-  }
-  return {
-    input, from, to,
-    source: from === "docx" ? null : readFileSync(join(REPO, input), "utf8"),
-    output: new TextDecoder().decode(result.bytes),
-    diagnostics,
-  };
-}
-
-const MERGED = { input: "fixtures/docx/tables-merged-horizontal.docx", from: "docx", to: "md" };
-
-const examples = {
-  // The headline pair, and the reason it is a pair.
-  //
-  // A merged cell cannot be expressed in a GFM pipe table. There are exactly two honest
-  // responses to that and MarkForge implements both, chosen by `markdown.tables`:
-  //
-  //   auto (the default)  keep the table as HTML. Nothing is lost, but the output is no
-  //                       longer pipe-table Markdown, and MF-RENDER-0007 says so.
-  //   gfm (forced)        flatten the spans into a pipe table. Now something IS lost, and
-  //                       MF-RENDER-0006 carries lossy: true.
-  //
-  // Showing one without the other would be showing a trade-off as if it were a limitation.
-  mergedCellsAsHtml: await example({ ...MERGED, expectCode: "MF-RENDER-0007" }),
-  mergedCellsFlattened: await example({
-    ...MERGED, expectCode: "MF-RENDER-0006", options: { markdown: { tables: "gfm" } },
-  }),
-  // Direct formatting is evidence. Inference promotes it and records that it did.
-  directFormatting: await example({
-    input: "fixtures/docx/messy-direct-formatting.docx", from: "docx", to: "md",
-  }),
-};
-
-// `parity.json`, a real sha256 of one conversion, went the same way as `node-types.json`: the
-// section that quoted it beside the four-surface claim is gone, and `check-surface-parity.mjs`
-// is what proves that claim anyway. The digest here was only ever the page showing its work.
-writeFileSync(join(OUT, "examples.json"), `${JSON.stringify(examples, null, 2)}\n`);
-
-// Section 6 built `rendered-page.svg`: a page of `clean-report.md` compiled by the Node Typst
-// binding, with the same markup and the same fonts the PDF writer uses. It is deleted as of
-// 2026-08-02 along with the landing section that displayed it. Nothing served the file, and a
-// build step that imports a native addon to produce an asset no page requests is weight with
-// no reader. The Typst path is still exercised on every run by `check:pdf` and
-// `check:pdf-fonts`, which is where a compiler regression should be caught anyway.
-
-// ---------------------------------------------------------------------------------------
-// 7. The Agent Context Compiler's inputs: target profiles, and a folder to try it on
+// 5. The Agent Context Compiler's inputs: target profiles, and a folder to try it on
 //
 // ## Why the profiles are resolved here rather than fetched as-is
 //
@@ -314,94 +226,9 @@ writeFileSync(
   `${JSON.stringify(AGENTIFY_SAMPLE, null, 2)}\n`,
 );
 
-/**
- * A real compile of that sample set, for the landing page to quote.
- *
- * Same reasoning as the conversion examples above: the page's whole argument is that its
- * numbers are measured, so an illustrative AGENTS.md pasted into JSX would be the one
- * dishonest thing on it. This runs the actual compiler over the actual corpus, and the
- * traceability figure the page prints is the figure the gate computed here. If extraction
- * regresses, this build fails rather than the page continuing to advertise the old number.
- */
-const agentifyExample = await (async () => {
-  const { compile, authorityOf, registryFromProfiles } = await load(
-    "packages/agentify/dist/index.js",
-  );
-  const { parse } = await load("packages/core/dist/index.js");
-
-  const sources = [];
-  for (const { file } of AGENTIFY_SAMPLE) {
-    const path = join(REPO, "fixtures/agentify/clean", file);
-    const bytes = new Uint8Array(readFileSync(path));
-    const format = file.endsWith(".docx") ? "docx" : file.endsWith(".html") ? "html" : "md";
-    const parsed = await parse(bytes, format, file);
-    const sourceText = format === "docx" ? "" : readFileSync(path, "utf8");
-    sources.push({
-      path: file,
-      document: parsed.document,
-      sourceText,
-      role: "unknown",
-      authority: authorityOf(sourceText, [], file),
-    });
-  }
-
-  const run = await compile(sources, {
-    registry: registryFromProfiles(profiles),
-    targets: ["agents-md", "claude-skills"],
-  });
-
-  const agents = run.results.find((r) => r.target === "agents-md")?.files[0];
-
-  // Every target that was asked for, not just the first one reported. The page prints one
-  // traceability figure above a file list drawn from both targets, so gating `targets[0]`
-  // alone would let a regression in `claude-skills` ship under a number measured on
-  // `agents-md`. An empty report is a failure too rather than a crash one line before the
-  // message that would have explained it.
-  const shortfall = run.report.targets.filter((t) => t.traceability < 1);
-  if (!agents || run.report.targets.length === 0 || shortfall.length > 0) {
-    const measured =
-      run.report.targets.map((t) => `${t.id} ${t.traceability}`).join(", ") || "no targets";
-    throw new Error(
-      `prepare-assets: the sample compile no longer reaches 100% traceability (${measured}). ` +
-        `The landing page states that figure as a measurement, so this is a decision to make ` +
-        `rather than a number to update.`,
-    );
-  }
-
-  const manifestFile = run.manifest.files.find((f) => f.path === agents.path);
-  if (!manifestFile) {
-    throw new Error(
-      `prepare-assets: the manifest has no entry for ${agents.path}, so the traced-sentence ` +
-        `count the page quotes cannot be computed. The manifest and the emitted files have ` +
-        `stopped agreeing about paths.`,
-    );
-  }
-  const traced = manifestFile.sections.flatMap((s) => s.sentences).filter((s) => s.unitIds.length);
-
-  return {
-    documents: AGENTIFY_SAMPLE.length,
-    units: run.units.length,
-    tracedSentences: traced.length,
-    // The lowest of the targets, so the one figure the page prints is true of every file it
-    // lists beside it. The gate above has already required all of them to be 1.
-    traceability: Math.min(...run.report.targets.map((t) => t.traceability)),
-    files: run.results.flatMap((r) => r.files.map((f) => ({ path: f.path, tokens: f.tokens }))),
-    // Enough of the real file to show its shape, cut at a line boundary so the excerpt is
-    // never a half-written table row.
-    excerpt: agents.content.split("\n").slice(0, 22).join("\n"),
-  };
-})();
-writeFileSync(join(OUT, "agentify-example.json"), `${JSON.stringify(agentifyExample, null, 2)}\n`);
-
-// ---------------------------------------------------------------------------------------
-
-const diagCount = Object.values(examples).reduce((n, e) => n + e.diagnostics.length, 0);
 console.log(
   `prepare-assets: engine ${kb(eager.code.length)}, pdf chunk ${kb(deferred.code.length)}, ` +
     `worker ${kb(worker.length)}, typst.wasm ${kb(wasm.length)}, ${fonts.length} fonts, ${SAMPLES.length} samples, ` +
-    `${Object.keys(FLAVORS).length} flavours, ` +
-    `${Object.keys(examples).length} examples (${diagCount} diagnostics), ` +
-    `${profiles.length} target profiles, ${AGENTIFY_SAMPLE.length} sample documents, ` +
-    `agentify example ${agentifyExample.tracedSentences} traced sentences at ` +
-    `${(agentifyExample.traceability * 100).toFixed(1)}%`,
+    `${Object.keys(FLAVORS).length} flavours, ${profiles.length} target profiles, ` +
+    `${AGENTIFY_SAMPLE.length} sample documents`,
 );

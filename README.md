@@ -12,6 +12,8 @@ documents.
 
 Deterministic, offline by default, and identical across every interface.
 
+![The website: Markdown with equations on the left, the finished Word page on the right](docs/images/website.png)
+
 ---
 
 ## Installation
@@ -148,7 +150,7 @@ writes PDF when the page supplies a Typst WASM compiler via the `@markforge/brow
 point.
 
 **Web app** — [`apps/web`](apps/web/README.md) is that browser build with a user interface:
-paste or drop a document, see the Word file before downloading it, choose a look or your own
+paste or drop a document, see the Word file before downloading it, choose a style or your own
 template, convert several files at once. It loads the same bundle the surface-parity gate measures,
 so the bytes it produces are the bytes `markforge convert` produces. Markdown, DOCX and HTML never
 leave the tab; PDF, PPTX and XLSX input need a server and the app asks before sending anything.

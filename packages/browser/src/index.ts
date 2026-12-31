@@ -51,7 +51,7 @@
  *   §10 reachable, at 72 KB on this bundle. See the amendment on ADR-0015.
  */
 import { convert, finishConversion, formatFromPath, imageFolderFor, parse, render, type Format } from "@markforge/core";
-import type { ConvertOptions, ConvertResult, Decision, OutputAsset } from "@markforge/core";
+import type { ConvertOptions, ConvertResult, Decision, OutputAsset, PdfDesign } from "@markforge/core";
 import { authorityOf, compile, registryFromProfiles } from "@markforge/agentify";
 import type {
   CompileResult,
@@ -117,7 +117,7 @@ export interface BrowserConvertOptions {
   /** A reference DOCX, supplied as bytes by the caller. There is no path to read one from. */
   referenceDoc?: Uint8Array;
   /** Required to write a PDF. Build one with `loadPdfRenderer` from `@markforge/browser/pdf`. */
-  pdf?: { render: BrowserPdfRenderer };
+  pdf?: { render: BrowserPdfRenderer; design?: PdfDesign };
 
   /*
    * Renderer options, passed straight through to `@markforge/core`.
@@ -169,6 +169,7 @@ export interface BrowserConvertOptions {
  */
 export type BrowserPdfRenderer = (
   document: MarkForgeDocument,
+  design?: PdfDesign,
 ) => Promise<{ bytes: Uint8Array; diagnostics: DiagnosticBag }>;
 
 export interface BrowserConvertResult {
@@ -256,7 +257,7 @@ function coreOptions(options: BrowserConvertOptions): ConvertOptions & { to: For
     ...(options.infer !== undefined ? { infer: options.infer } : {}),
     ...(options.explain ? { explain: true } : {}),
     // Passed straight through. Nothing is assembled here — see `BrowserPdfRenderer`.
-    ...(options.pdf ? { pdf: { render: options.pdf.render } } : {}),
+    ...(options.pdf ? { pdf: options.pdf } : {}),
   };
 }
 

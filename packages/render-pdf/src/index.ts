@@ -11,9 +11,11 @@
 import { DiagnosticBag, DiagnosticCode, type MarkForgeDocument } from "@markforge/ir";
 import { isSelfContained } from "./code.js";
 import { missingCharacters } from "./glyphs.js";
+import type { PdfDesign } from "./look.js";
 import { toTypst, type TypstDocument } from "./typst.js";
 
 export { str } from "./code.js";
+export type { PdfDesign } from "./look.js";
 export { toTypst, type Loss, type TypstDocument, type TypstOptions } from "./typst.js";
 
 const RENDERER = { kind: "adapter" as const, name: "@markforge/render-pdf", version: "0.1.0" };
@@ -35,6 +37,7 @@ export interface PdfRenderOptions {
   /** Without fonts the compiler uses whatever it has, which is reported. */
   fonts?: readonly PdfFont[];
   title?: string;
+  design?: PdfDesign;
 }
 
 export interface PdfRenderResult {
@@ -47,7 +50,7 @@ export interface PdfRenderResult {
 export async function renderPdf(doc: MarkForgeDocument, options: PdfRenderOptions): Promise<PdfRenderResult> {
   const diagnostics = new DiagnosticBag(RENDERER);
   const fonts = options.fonts ?? [];
-  const title = options.title === undefined ? {} : { title: options.title };
+  const title = { ...(options.title === undefined ? {} : { title: options.title }), ...(options.design ? { design: options.design } : {}) };
   const compile = async (source: string): Promise<Uint8Array> => {
     if (!isSelfContained(source)) throw new Error("the document contains text this version cannot print safely");
     return options.compile(source, fonts);

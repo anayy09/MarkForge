@@ -50,8 +50,16 @@ async function load(
   return render;
 }
 
+/**
+ * Tries once more past the browser's cache. A private window has a small one, and a file this
+ * size can fail for no other reason than not fitting in it.
+ */
 async function download(url: string, onBytes?: (received: number) => void): Promise<Uint8Array> {
-  const response = await fetch(url);
+  return fetchBytes(url, "default", onBytes).catch(() => fetchBytes(url, "no-store", onBytes));
+}
+
+async function fetchBytes(url: string, cache: RequestCache, onBytes?: (received: number) => void): Promise<Uint8Array> {
+  const response = await fetch(url, { cache });
   if (!response.ok) throw new Error("The PDF part could not be downloaded. Check your connection and try again.");
   // Asking for the reader locks the body, so only when it will be used.
   const reader = onBytes ? response.body?.getReader() : undefined;

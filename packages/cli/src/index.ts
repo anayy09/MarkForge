@@ -255,6 +255,18 @@ function wordOptions(
   };
 }
 
+/** The part of the Word options a PDF has too. */
+function pdfDesign({ look, page, header, footer, tableOfContents, titleBlock }: NonNullable<ConvertOptions["docx"]>): NonNullable<NonNullable<ConvertOptions["pdf"]>["design"]> {
+  return {
+    ...(look ? { look } : {}),
+    ...(page ? { page } : {}),
+    ...(header ? { header } : {}),
+    ...(footer ? { footer } : {}),
+    ...(tableOfContents ? { tableOfContents } : {}),
+    ...(titleBlock === undefined ? {} : { titleBlock }),
+  };
+}
+
 const REVISIONS = { clean: "clean", insertions: "showInsertions", all: "showAll" } as const;
 
 /** Options that mean nothing for this conversion. Said aloud, or they look broken. */
@@ -262,9 +274,10 @@ function unusedOptions(opts: Record<string, unknown>, from: Format, to: Format):
   const used = (names: Record<string, string>): string[] =>
     Object.entries(names).filter(([key]) => opts[key] !== undefined && opts[key] !== (key === "titleBlock")).map(([, name]) => name);
   return [
-    ...(to === "docx" ? [] : used({
-      referenceDoc: "--reference-doc", look: "--look", pageSize: "--page-size", landscape: "--landscape", toc: "--toc",
-      titleBlock: "--no-title-block", pageNumbers: "--page-numbers", onMissingStyle: "--on-missing-style",
+    ...(to === "docx" ? [] : used({ referenceDoc: "--reference-doc", onMissingStyle: "--on-missing-style" })),
+    // A PDF always has page numbers, so asking for them is not a mistake.
+    ...(to === "docx" || to === "pdf" ? [] : used({
+      look: "--look", pageSize: "--page-size", landscape: "--landscape", toc: "--toc", titleBlock: "--no-title-block", pageNumbers: "--page-numbers",
     })),
     ...(to === "md" ? [] : used({ mdFlavor: "--md-flavor", images: "--images", imageDir: "--image-dir", overwrite: "--overwrite", keepComments: "--keep-comments" })),
     ...(to === "md" || to === "docx" ? [] : used({ revisions: "--revisions" })),
@@ -290,12 +303,12 @@ const convertCommand = program
       .choices(["md", "docx", "html", "pptx", "xlsx", "pdf"]),
   )
   .option("--reference-doc <path>", "Word file whose styles the output uses")
-  .addOption(new Option("--look <name>", "built-in look for Word output").choices(["report", "academic", "minimal"]))
-  .addOption(new Option("--page-size <size>", "page size for Word output").choices(["letter", "a4"]))
-  .option("--landscape", "turn the pages of Word output sideways")
-  .option("--toc", "add a table of contents to Word output")
-  .option("--no-title-block", "do not write the front matter as a title at the top of Word output")
-  .option("--page-numbers", "number the pages of Word output")
+  .addOption(new Option("--look <name>", "built-in look for Word and PDF output").choices(["report", "academic", "minimal"]))
+  .addOption(new Option("--page-size <size>", "page size for Word and PDF output").choices(["letter", "a4"]))
+  .option("--landscape", "turn the pages of Word or PDF output sideways")
+  .option("--toc", "add a table of contents to Word or PDF output")
+  .option("--no-title-block", "do not write the front matter as a title at the top of Word or PDF output")
+  .option("--page-numbers", "number the pages of Word output; a PDF always has numbers")
   .addOption(
     new Option("--images <mode>", "pictures in Markdown output: files beside it, embedded in the text, or left out (default: files)")
       .choices(["files", "embed", "omit"]),
@@ -424,7 +437,7 @@ convertCommand
         // The reader is always present in the Node build; anything the user opted into
         // is layered over it. Merged here rather than inside `buildAssist` so that
         // `--no-llm` staying the default and PDFs being readable stay independent.
-        pdf: { render: nodePdfRenderer },
+        pdf: { render: nodePdfRenderer, design: pdfDesign(wordOptions(opts, config, undefined)) },
         assist: { readPdf: nodePdfReader, ...assist.assist },
       });
 

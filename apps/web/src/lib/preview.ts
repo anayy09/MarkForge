@@ -2,6 +2,8 @@
 
 import { engine } from "@/lib/engine";
 import { findPicture, isRemote, type Picture } from "@/lib/pictures";
+import type { Paper } from "@/lib/word-preview-colour";
+import type { Plan } from "@/lib/word-preview-pages";
 
 /**
  * Every preview on the site, as a document for a frame that can do nothing but be looked at.
@@ -101,38 +103,66 @@ export async function markdownToHtml(
   return new TextDecoder().decode(result.bytes);
 }
 
-/**
- * The finished Word file, drawn from its own bytes.
- *
- * `docx-preview` builds elements with this page's `document`, so what it builds is never
- * attached here: it is turned back into text and shown in the frame like everything else.
- * It cannot run in the worker, which has no document at all.
- */
-async function wordToHtml(bytes: Uint8Array): Promise<string> {
-  const { renderAsync } = await import("docx-preview");
-  const body = document.createElement("div");
-  const styles = document.createElement("div");
-  await renderAsync(new Blob([bytes as Uint8Array<ArrayBuffer>]), body, styles, {
-    // Addresses made by this page mean nothing inside the frame.
-    useBase64URL: true,
-    // A document embedded in a document, which our writer never produces.
-    renderAltChunks: false,
-    ignoreLastRenderedPageBreak: false,
-  });
-  return `${styles.innerHTML}${body.innerHTML}`;
+export { READING_CSS } from "@/lib/word-preview-reading";
+
+/** Between pages and around them. */
+export const PAGE_GAP = 20;
+/** Longer than any document has taken. After it the text is shown without being cut into pages. */
+const LAYOUT_LIMIT = 15_000;
+
+export interface WordFrame {
+  srcdoc: string;
+  /** What the frame needs to show a whole page with the space around it. */
+  width: number;
+  /** The same for the first page. */
+  height: number;
 }
 
-const PAGE_GAP = 20;
-
-/** The finished Word file, ready for a frame, and the width the frame needs to show a page. */
-export async function wordFrame(bytes: Uint8Array): Promise<{ srcdoc: string; width: number }> {
-  const html = await wordToHtml(bytes);
-  const desk = getComputedStyle(document.documentElement).getPropertyValue("--sunken").trim();
+/**
+ * The finished Word file, ready for a frame, on white paper or on dark.
+ *
+ * The paper changes only this drawing. Nothing is painted behind the pages, so the site's own
+ * background shows through.
+ */
+export async function wordFrame(bytes: Uint8Array, options: { paper?: Paper } = {}): Promise<WordFrame> {
+  const { drawWord } = await import("@/lib/word-preview");
+  const { html, plan, width, height } = await drawWord(bytes, options.paper ?? "white");
+  // A frame is only see-through when it follows the same colour scheme as the page around it.
+  const scheme = getComputedStyle(document.documentElement).colorScheme;
   const { srcdoc } = await frameDocument(html, {
-    css: `body{margin:0;background:${desk}}.docx-wrapper.docx-wrapper{background:none;padding:${PAGE_GAP}px}`,
+    css: `:root{color-scheme:${scheme}}body{margin:0;background:none}.docx-wrapper{gap:${PAGE_GAP}px;padding:${PAGE_GAP}px}`,
   });
-  const points = /<section[^>]*\bwidth:\s*([\d.]+)pt/.exec(html)?.[1];
-  return { srcdoc, width: (points ? (Number(points) * 96) / 72 : 816) + 2 * PAGE_GAP };
+  return { srcdoc: await laidOut(srcdoc, plan), width: width + 2 * PAGE_GAP, height: height + 2 * PAGE_GAP };
+}
+
+/**
+ * Lays the document out where nobody sees it, and cuts it into pages.
+ *
+ * This frame may be reached from the page, which has to measure it. It still runs no script: that
+ * takes `allow-scripts`, which no frame here has, and its policy is the same as the visible one's.
+ */
+async function laidOut(srcdoc: string, plan: Plan): Promise<string> {
+  const frame = document.createElement("iframe");
+  frame.setAttribute("sandbox", "allow-same-origin");
+  frame.setAttribute("aria-hidden", "true");
+  frame.tabIndex = -1;
+  frame.style.cssText = "position:fixed;left:-10000px;top:0;width:2800px;height:1000px;border:0;visibility:hidden";
+  try {
+    const loaded = new Promise<boolean>((resolve) => {
+      frame.onload = () => resolve(true);
+      setTimeout(() => resolve(false), LAYOUT_LIMIT);
+    });
+    frame.srcdoc = srcdoc;
+    document.body.append(frame);
+    const doc = (await loaded) ? frame.contentDocument : null;
+    if (!doc) return srcdoc;
+    await Promise.race([doc.fonts.ready, new Promise((resolve) => setTimeout(resolve, 1000))]);
+    const { layOut } = await import("@/lib/word-preview-pages");
+    layOut(doc, plan);
+    return `<!doctype html>${doc.documentElement.outerHTML}`;
+  } finally {
+    frame.remove();
+  }
 }
 
 /**

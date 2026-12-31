@@ -22,9 +22,19 @@ ending the worker. It is still the bundle the surface parity check measures.
 **Every preview is a sandboxed frame with no script and its own content policy.** That replaces the
 list of forbidden tags: what cannot run needs no filter to catch it.
 
-**The Word preview draws the real output with `docx-preview`.** It is Apache-2.0 licensed and loaded only
-when a Word preview is shown. The page calls it an approximation, because only Word knows how Word
-lays out a page.
+**The Word preview draws the real output, with the looks worked out by the page.** `docx-preview`
+(Apache-2.0, loaded only when a Word preview is shown) builds the structure. It draws only what a file
+says outright, and a Word file leaves most of its looks to styles, table conditions and numbering. The
+page works those out first, in the order Word applies them, and draws equations itself as MathML. The
+page calls the result an approximation, because only Word knows how Word lays out a page.
+
+**The PDF writer is fetched when PDF is chosen, without a question.** The finished pages are drawn with
+pdf.js, because the viewer in the browser cannot be sized or themed. The Word pages stay until the first
+PDF page is ready.
+
+**One hidden frame may be measured by the page.** Breaking a document into pages needs its real layout, so
+it is laid out once in a frame with `allow-same-origin`. That frame has no `allow-scripts` and the same
+content policy as the visible one, so nothing in the document can run there either.
 
 **Nothing leaves the page unless the user sends it.** PDF, Excel and PowerPoint input ask before
 uploading. The server only reads the file, in a process that is ended at the time limit, and the page

@@ -1,6 +1,5 @@
 import type { Diagnostic, MarkForgeDocument } from "@markforge/ir";
 import type { Finding } from "@/lib/engine-protocol";
-import type { OutputFormat } from "@/lib/formats";
 
 /** Turning what the engine recorded into what a person reads after a conversion. */
 
@@ -54,13 +53,6 @@ export function findingsOf(document: MarkForgeDocument, diagnostics: readonly Di
 export const isChange = (f: Pick<Finding, "lossy" | "severity" | "degraded">): boolean =>
   f.lossy || f.degraded || f.severity === "error";
 
-/** The option on this page that changes what a notice is about. The notice names none, because every surface shows it. */
-export function optionFor(f: Pick<Finding, "code" | "message">, to: OutputFormat): string | undefined {
-  if (f.code === "MF-DOCX-0083" && to === "md") return 'To include them, switch on "Keep reviewer comments" under More options.';
-  if (/tracked changes/i.test(f.message) && (to === "md" || to === "docx")) return 'To see them, change "Tracked changes" under More options.';
-  return undefined;
-}
-
 function placeOf(document: MarkForgeDocument, d: Diagnostic, node: AnyNode | undefined): string | undefined {
   const provenance = document.provenance as unknown as
     | Record<string, { locator?: Diagnostic["locator"] }>
@@ -86,7 +78,8 @@ function textOf(node: AnyNode): string {
   if (typeof node.value === "string") return node.value;
   let out = "";
   for (const c of node.children ?? []) {
-    out += textOf(c);
+    // Cells and items are words apart on the page, and would run together here.
+    out += out && /^(tableRow|tableCell|listItem|paragraph)$/.test(c.type) ? ` ${textOf(c)}` : textOf(c);
     if (out.length > 200) break;
   }
   return out;

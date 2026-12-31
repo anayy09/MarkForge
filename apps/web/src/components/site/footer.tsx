@@ -1,37 +1,23 @@
-import { DOCS, REPO_URL } from "@/lib/links";
+"use client";
 
-/**
- * One line.
- *
- * This was three columns of nine links, which is a site map for a site with three pages. A
- * footer that size is a navigation surface, and a navigation surface at the bottom of a page
- * is where links go to be scrolled past. What survives is the licence, the source, and the
- * two pages someone might want after using it: where to report a problem, and the known limits.
- */
-const LINKS = [
-  { label: "Source code", href: REPO_URL },
-  { label: "Report a problem", href: `${REPO_URL}/issues/new` },
-  { label: "Known limits", href: DOCS.limits },
-];
+import Link from "next/link";
+import { useState } from "react";
+import { REPO_URL } from "@/lib/links";
+import { forgetEverything } from "@/lib/storage";
 
 export function SiteFooter() {
+  const [cleared, setCleared] = useState(false);
+  const link = "inline-flex min-h-11 items-center underline-offset-4 hover:text-ink hover:underline";
   return (
-    <footer className="rule-t mt-20">
-      <div className="mx-auto flex max-w-[1400px] flex-col gap-3 px-5 py-8 sm:flex-row sm:items-center lg:px-8">
-        <p className="text-[12px] text-ink-faint">Free and open source, under the Apache 2.0 licence.</p>
-        <nav className="flex items-center gap-5 sm:ml-auto">
-          {LINKS.map((link) => (
-            <a
-              key={link.label}
-              href={link.href}
-              target="_blank"
-              rel="noreferrer noopener"
-              className="text-[12px] text-ink-muted transition-colors hover:text-accent"
-            >
-              {link.label}
-            </a>
-          ))}
-        </nav>
+    <footer className="relative z-10 bg-sheet px-5 pb-8 pt-2 text-[14.5px] text-muted sm:px-7">
+      <div className="mx-auto flex max-w-[1120px] flex-wrap items-center gap-x-7">
+        <p className="mr-auto max-sm:w-full max-sm:pt-3">Free and open source</p>
+        <Link href="/help" className={link}>What does not convert well</Link>
+        <a href={`${REPO_URL}/issues/new`} target="_blank" rel="noreferrer noopener" className={link}>Report a problem</a>
+        <a href={REPO_URL} target="_blank" rel="noreferrer noopener" className={link}>Source code</a>
+        <button type="button" className={link} onClick={() => void forgetEverything().then(() => setCleared(true))}>
+          <span aria-live="polite">{cleared ? "Saved data cleared" : "Clear saved data"}</span>
+        </button>
       </div>
     </footer>
   );

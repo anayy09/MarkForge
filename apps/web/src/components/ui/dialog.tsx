@@ -3,18 +3,10 @@
 import { useEffect, useRef, type ReactNode } from "react";
 
 /**
- * A modal, on the platform's own element: it keeps the keyboard inside, closes on Escape, and
- * hides the page behind it from screen readers. Focus goes back to whatever opened it.
+ * A question over the page, on the platform's own element: it keeps the keyboard inside, closes on
+ * Escape, and hides the page behind it from screen readers. Focus goes back to what opened it.
  */
-export function Dialog({
-  title,
-  onClose,
-  children,
-}: {
-  title: string;
-  onClose: () => void;
-  children: ReactNode;
-}) {
+export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -39,10 +31,10 @@ export function Dialog({
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="m-auto w-[calc(100%-2rem)] max-w-lg rounded-panel border border-rule bg-surface p-0 text-ink shadow-[0_24px_60px_-12px_rgb(var(--shadow-tint)/0.22)] backdrop:bg-ink/25 backdrop:backdrop-blur-sm"
+      className="rise m-auto w-[calc(100%-2rem)] max-w-[490px] rounded-[32px] bg-sheet p-0 text-ink shadow-floating backdrop:bg-veil backdrop:backdrop-blur-[3px]"
     >
-      <div className="p-6">
-        <h2 className="text-[15px] font-medium text-ink">{title}</h2>
+      <div className="p-7 sm:p-9">
+        <h2 className="text-[25px] font-extrabold leading-tight tracking-tight">{title}</h2>
         {children}
       </div>
     </dialog>

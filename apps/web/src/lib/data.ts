@@ -18,43 +18,6 @@ export interface SampleInfo {
   file: string;
   from: "md" | "docx" | "html";
   label: string;
-  note: string;
-}
-
-export interface DiagnosticSummary {
-  code: string;
-  severity: "info" | "warning" | "error";
-  message: string;
-  lossy: boolean;
-  construct?: string;
-  retained?: { as: string; ref: string };
-}
-
-export interface WorkedExample {
-  input: string;
-  from: string;
-  to: string;
-  source: string | null;
-  output: string;
-  diagnostics: DiagnosticSummary[];
-}
-
-export interface BaselineEntry {
-  fixture: string;
-  loop: string;
-  structural: number;
-  textSensitive: number;
-  textInsensitive: number;
-  tableF1: number;
-  tableContentF1: number;
-  spanF1: number;
-  census?: { nodeType: string; expected: number; actual: number }[];
-}
-
-export interface Baselines {
-  version: number;
-  tolerance: number;
-  entries: BaselineEntry[];
 }
 
 /**
@@ -84,23 +47,8 @@ export interface AgentifySampleDoc {
   label: string;
 }
 
-/** A real compile of the sample corpus, run by `prepare-assets.mjs` at build time. */
-export interface AgentifyExample {
-  documents: number;
-  units: number;
-  tracedSentences: number;
-  traceability: number;
-  files: { path: string; tokens: number }[];
-  excerpt: string;
-}
-
 export const getTargets = (): TargetSummary[] => read<TargetSummary[]>("targets.json");
 export const getAgentifySample = (): AgentifySampleDoc[] =>
   read<AgentifySampleDoc[]>("agentify-sample/manifest.json");
-export const getAgentifyExample = (): AgentifyExample =>
-  read<AgentifyExample>("agentify-example.json");
-export const getBaselines = (): Baselines => read<Baselines>("baselines.json");
 export const getFlavors = (): FlavorData => read<FlavorData>("flavors.json");
 export const getSamples = (): SampleInfo[] => read<SampleInfo[]>("samples/manifest.json");
-export const getExamples = (): Record<string, WorkedExample> =>
-  read<Record<string, WorkedExample>>("examples.json");
