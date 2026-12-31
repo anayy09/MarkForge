@@ -275,7 +275,7 @@ export function inferTableHeaders(doc: MarkForgeDocument): PassResult {
       for (const cell of cells) cell["isHeader"] = true;
       changed += 1;
     }
-    if (table["headerRowCount"] === undefined) return;
+    if (!table["headerRowCount"]) return;
     // Bold on every header cell is how the header was drawn. Kept, it would be bold twice.
     const filled = cells.filter((c) => textContent(c).trim() !== "");
     if (filled.length > 0 && filled.every((c) => c.children?.length === 1 && c.children[0]!.type === "strong")) {

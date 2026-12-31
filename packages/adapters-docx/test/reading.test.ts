@@ -229,7 +229,9 @@ describe("tables", () => {
     const table = (look: string): string => `<w:tbl><w:tblPr><w:tblStyle w:val="Grid4"/><w:tblLook w:firstRow="${look}"/></w:tblPr><w:tr>${cell("1")}</w:tr></w:tbl>`;
     const styles = withStyles(style("Grid4", "Grid Table 4", '<w:tblStylePr w:type="firstRow"><w:rPr><w:b/></w:rPr></w:tblStylePr>', "table"));
     expect(read(table("1"), { styles }).shape).toBe('table(tr(th("1")))');
-    expect(read(table("0"), { styles }).shape).toBe('table(tr(th()) tr(td("1")))');
+    const off = read(table("0"), { styles });
+    expect(off.shape).toBe('table(tr(td("1")))');
+    expect((off.document.body.children[0] as unknown as { headerRowCount: unknown }).headerRowCount).toBe(0);
   });
 
   it("reads column alignment from the cells below the header", () => {

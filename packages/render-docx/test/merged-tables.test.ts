@@ -93,7 +93,6 @@ describe("merged cells in the DOCX writer", () => {
 
     const { bytes } = renderDocx(doc, { onMissingStyle: "synthesize" });
     const after = cellsOf(parseDocx(bytes).document);
-    // The reader may put an empty heading row above a table that has none; the wide cell is the last.
-    expect(after.at(-1)).toEqual({ rowSpan: 1, colSpan: 3, isHeader: false, text: "Wide" });
+    expect(after).toEqual([{ rowSpan: 1, colSpan: 3, isHeader: false, text: "Wide" }]);
   });
 });

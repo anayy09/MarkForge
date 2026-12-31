@@ -680,15 +680,8 @@ function parseTable(tbl: XmlElement, state: ParseState, locator: string): AnyNod
     return only === "center" || only === "right" ? only : null;
   });
   if (align.some((a) => a !== null)) node["align"] = align;
-  // Switched off, it says the first row is not a heading. Markdown cannot say that, and would make
-  // it one, unless the heading is there and blank. A table with merged cells is written as HTML,
-  // which can do without.
-  const merged = rows.some((r) => (r.children ?? []).some((c) => Number(c["colSpan"] ?? 1) > 1 || Number(c["rowSpan"] ?? 1) > 1));
-  if (headerRow === false && !merged) {
-    rows.unshift({ type: "tableRow", children: Array.from({ length: columns }, () => makeCell([], { isHeader: true })) });
-    headerRows = 1;
-  }
-  if (headerRows > 0) node["headerRowCount"] = headerRows;
+  // Zero is not the same as nothing here: Header Row was switched off, so nobody should guess.
+  if (headerRows > 0 || headerRow === false) node["headerRowCount"] = headerRows;
   state.evidence.set(node, { origin: "styleCascade" });
   state.locators.set(node, locator);
   return node;

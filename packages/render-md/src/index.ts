@@ -471,14 +471,17 @@ function table(node: AnyNode, ctx: Context): AnyNode {
       at(node),
     );
   }
-  return {
-    type: "table",
-    align: node["align"] ?? [],
-    children: (node.children ?? []).map((row) => ({
-      type: "tableRow",
-      children: (row.children ?? []).map((cell) => ({ type: "tableCell", children: cellContent(cell.children ?? [], ctx) })),
-    })),
-  };
+  const rows: AnyNode[] = (node.children ?? []).map((row) => ({
+    type: "tableRow",
+    children: (row.children ?? []).map((cell) => ({ type: "tableCell", children: cellContent(cell.children ?? [], ctx) })),
+  }));
+  // Markdown makes the first row a heading whatever it holds. Where the document says it is not
+  // one, a blank heading above it keeps it an ordinary row.
+  if (node["headerRowCount"] === 0 && rows.length > 0) {
+    const columns = Math.max(...rows.map((row) => row.children!.length));
+    rows.unshift({ type: "tableRow", children: Array.from({ length: columns }, () => ({ type: "tableCell", children: [] })) });
+  }
+  return { type: "table", align: node["align"] ?? [], children: rows };
 }
 
 /** One line of phrasing from a cell, its paragraphs separated by breaks. */

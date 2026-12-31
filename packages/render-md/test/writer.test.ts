@@ -74,6 +74,13 @@ describe("tables", () => {
     );
   });
 
+  it("puts a blank heading above a table that says it has none, and only then", () => {
+    const row = tableRow([cell(t("x")), cell(t("y"))]);
+    const bare = table([row]);
+    expect(write([bare])).toBe("| x   | y   |\n| --- | --- |\n");
+    expect(write([{ ...bare, headerRowCount: 0 }])).toBe("|     |     |\n| --- | --- |\n| x   | y   |\n");
+  });
+
   it("escapes a bar in text, code and maths", () => {
     const out = write([grid(cell(t("a|b")), cell({ type: "inlineCode", value: "c|d" }, t(" "), { type: "inlineMath", value: "|x|" }))]);
     expect(out).toContain("| a\\|b | `c\\|d` $\\|x\\|$ |");
