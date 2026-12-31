@@ -15,8 +15,8 @@ import {
   type MarkForgeDocument,
 } from "@markforge/ir";
 import { parseDocx } from "@markforge/adapters-docx";
-import { parseMarkdown } from "@markforge/adapters-md";
-import { renderMarkdown, type MarkdownRenderOptions } from "@markforge/render-md";
+import { decodeText, parseMarkdown, type MarkdownParseOptions } from "@markforge/adapters-md";
+import { DEFAULT_MD_OPTIONS, formatMarkdown, renderMarkdown, type MarkdownRenderOptions } from "@markforge/render-md";
 import { renderDocx, type DocxRenderOptions } from "@markforge/render-docx";
 import { parseHtmlDocument } from "@markforge/adapters-html";
 import { renderHtml, DEFAULT_STYLESHEET, type HtmlRenderOptions } from "@markforge/render-html";
@@ -169,6 +169,8 @@ export interface ConvertOptions {
   /** Off means no heading promotion — evidence stays evidence. */
   infer?: InferOptions | false;
   markdown?: MarkdownRenderOptions;
+  /** How Markdown input is read. */
+  markdownInput?: Pick<MarkdownParseOptions, "cleanAssistantText">;
   docx?: Omit<DocxRenderOptions, "referenceDoc"> & { referenceDoc?: Uint8Array };
   html?: HtmlRenderOptions;
   /**
@@ -215,13 +217,14 @@ export async function parse(
   format: Format,
   path?: string,
   assist?: Assist,
+  markdownInput?: ConvertOptions["markdownInput"],
 ): Promise<{ document: MarkForgeDocument; diagnostics: DiagnosticBag }> {
   const opts = path !== undefined ? { path } : {};
   switch (format) {
     case "docx":
       return parseDocx(bytes, opts);
     case "md":
-      return parseMarkdown(bytes, opts);
+      return parseMarkdown(bytes, { ...opts, ...markdownInput });
     case "html":
       return parseHtmlDocument(bytes, opts);
     case "pptx":
@@ -366,7 +369,16 @@ export async function convert(
 ): Promise<ConvertResult> {
   const all = new DiagnosticBag(CORE);
 
-  const parsed = await parse(bytes, options.from, options.path, options.assist);
+  const parsed = await parse(bytes, options.from, options.path, options.assist, options.markdownInput);
+
+  // Markdown to Markdown is a tidy, not a translation, unless something else was asked for. The
+  // reader's notes are about what a translation leaves out, and a tidy leaves out nothing.
+  if (options.from === "md" && options.to === "md" && !options.markdownInput?.cleanAssistantText && keepsSource(options.markdown)) {
+    const tidied = formatMarkdown(decodeText(bytes, all), options.markdown);
+    const diagnostics = all.all();
+    parsed.document.diagnostics = diagnostics;
+    return { bytes: new TextEncoder().encode(tidied.markdown), document: parsed.document, diagnostics, decisions: [], assets: [] };
+  }
   all.merge(parsed.diagnostics);
 
   let decisions: Decision[] = [];
@@ -420,34 +432,36 @@ export async function convert(
   return result;
 }
 
+/** Options `fmt` applies by editing the author's text. Any other means writing the document anew. */
+const IN_PLACE = new Set(["bullet", "emphasis", "strong", "fence", "headings"]);
+
+/** Whether these options leave the source to be tidied rather than rewritten. Defaults ask for nothing. */
+function keepsSource(options: MarkdownRenderOptions = {}): boolean {
+  return Object.entries(options).every(([key, value]) =>
+    value === undefined || IN_PLACE.has(key) || value === DEFAULT_MD_OPTIONS[key as keyof MarkdownRenderOptions]);
+}
+
 /**
- * `fmt`: read Markdown, normalise, write Markdown.
+ * `fmt`: tidy a Markdown file and change nothing it says. See `format.ts` in render-md.
  *
- * Idempotent by construction — the same parse and render the round-trip tests
- * exercise. `changed` is what `--check` reports, and it compares bytes rather than
- * trees so a whitespace-only difference still counts as a change.
+ * Options such as `bullet` are applied to the author's text in place. One that needs a different
+ * document, such as another flavour, goes through the reader and the writer instead.
  *
  * **The only synchronous entry point in this package, and it will not be generalised**
- * (OPEN_QUESTIONS §7j). Markdown-to-Markdown genuinely does no I/O, and `fmt` over a
- * thousand files should not pay for a thousand promises. The `Sync` suffix is the whole
- * point: it marks this as the exception rather than one of a matched pair, so there is no
- * "which variant does this belong in" question for anything added later. Every other
- * entry point — `parse`, `render`, `convert` — is async.
+ * (OPEN_QUESTIONS section 7j). Markdown to Markdown does no I/O, and `fmt` over a thousand files
+ * should not pay for a thousand promises. Every other entry point is async.
  */
 export function formatMarkdownSync(
   source: string,
   options: MarkdownRenderOptions = {},
 ): { markdown: string; changed: boolean; diagnostics: Diagnostic[] } {
+  if (keepsSource(options)) return { ...formatMarkdown(source, options), diagnostics: [] };
   const all = new DiagnosticBag(CORE);
   const parsed = parseMarkdown(source);
   all.merge(parsed.diagnostics);
   const rendered = renderMarkdown(parsed.document, options);
   all.merge(rendered.diagnostics);
-  return {
-    markdown: rendered.markdown,
-    changed: rendered.markdown !== source,
-    diagnostics: all.all(),
-  };
+  return { markdown: rendered.markdown, changed: rendered.markdown !== source, diagnostics: all.all() };
 }
 
 /**
