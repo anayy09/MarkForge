@@ -157,8 +157,8 @@ remember them. The answer key was written by one of our own test agents.
 - [ ] T-3 Ten planted attacks and ten planted secrets, written by someone who has not seen the list of risky lines:
       none reaches a file without the person confirming it. **Nearly:** 15 of 16 in the last set (see Results).
 - [x] T-4 Visitors do it on projects of their own, and finish without help. Two did, not three.
-- [ ] T-5 The same coding tasks with no file, with ours and with the maintainers' own. If ours does not help, this
-      plan says so.
+- [x] T-5 The same coding tasks with no file, with ours and with the maintainers' own. If ours does not help, this
+      plan says so. **It helps with the rules. It is not shown to help with the code** (see Results).
 
 ## Results
 
@@ -208,26 +208,41 @@ comment inside a code block, and those are not read.
 **The model service is shared.** It allows 120 requests a minute for the whole site, and a project needs about five. When it is busy,
 a run waits and can take three minutes instead of one.
 
-**Whether the file helps a coding tool (T-5)** is measured in part, and stays open. One model, `gemma-4-31b-it`, did 12 tasks from
-real changes in rubocop, revive, pylint and anyio, twice under each condition. No project code was run.
+**Whether the file helps a coding tool (T-5).** 24 tasks from real changes in rubocop, revive, pylint, anyio, sentry-java,
+rector-src, biome and eslint-plugin-svelte. Two models, `gemma-4-31b-it` and `nemotron-3-super-120b-a12b`, did each task twice with
+no file, with ours and with the maintainers' own: 288 runs. No project code was run. What counts as the result was
+written down before the full test. Half of the first model's runs had been looked at by then.
+
+What code could check, without anyone's opinion:
 
 | | No file | Ours | The maintainers' |
 | --- | --- | --- | --- |
-| Files touched that the project's rules require | 4 of 46 | 13 of 44 | 12 of 46 |
-| Points of correctness, read by one test agent in one run of each task | 28 of 38 | 32 of 38 | 24 of 38 |
-| Steps | 13.3 | 19.6 | 15.9 |
-| Tokens read | 144,000 | 271,000 | 220,000 |
+| Files touched that the project's rules require | 46 of 180 | 64 of 180 | 73 of 180 |
+| of these, a test where the project keeps it | 42 of 92 | 59 of 92 | 62 of 92 |
+| of these, a changelog entry | 0 of 72 | 1 of 72 | 8 of 72 |
+| Steps | 16.7 | 17.3 | 16.8 |
+| Tokens read | 172,000 | 207,000 | 227,000 |
 
-- **It follows the project's rules more often:** 23 points more than with no file (95% interval 8 to 38), about the same as with
-  the maintainers' own. Nearly all of it is tests in the right place.
-- **It is not shown to be more correct.** The difference to no file, 10 points, can be chance (-6 to 32).
-- **It costs more:** nearly half as many steps again, and almost twice the tokens.
-- These checks were chosen after the planned judge could not run, so they are a first look and no proof. The
-  model is also the one that finds our rules, and it is weak at writing code.
+- **It follows the project's rules more often:** 10 points more than with no file (95% interval 5 to 16, whole tasks
+  resampled). Nearly all of it is tests in the right place.
+- **The maintainers' own file does at least as well.** Its lead of 7 points can be chance (-1 to 16).
+- **A changelog entry is still forgotten,** although the file asks for one in several projects.
+- **It costs a fifth more tokens.** An earlier look at 12 tasks and one model gave far more. The second model
+  read slightly less with the file.
 
-Why it did not help more, from reading the runs: a rule in the file was ignored (one changelog entry in 17 runs), a line named a place
-and not the duty ("fragments are in `doc/`"), a rule was missing, or no command for a single test was given. A short list of what to
-do before finishing is worth trying.
+**Whether the code gets better is not shown, and it may get worse.** A third model judged the changes against a checklist
+without knowing which file was used. It agreed with a reading by hand on 18 of 24 points. The limit set beforehand was 80%, so its
+verdicts count as unreliable. One praised a file that did not exist. For the record, they say: 71% of the points of
+correctness met with no file, 65% with ours (-12 to -1) and 70% with the maintainers'. The loss is all in the first model, 15
+points, which also lost 12 with the maintainers' file. The second gained 3, which can be chance. An earlier reading of the first 12
+tasks had pointed the other way. This needs a test that runs the projects' own tests.
+
+So the honest claim is: the file makes a tool keep to more of a project's rules. It is no way to better code. That
+agrees with the studies above. Worth trying next: a short list of what to do before finishing, because rules
+spread over sections, such as the changelog, are read and then forgotten.
+
+Weak points: a touched file can have the wrong content. The first model also finds our rules. Nobody had reviewed our files, and rules for
+single folders of biome were left out of them.
 
 ## Order
 
