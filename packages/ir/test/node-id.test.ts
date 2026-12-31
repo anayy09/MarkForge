@@ -156,7 +156,7 @@ describe("node ids", () => {
 describe("salient attributes", () => {
   it("declares an allowlist for every node type in the schema", () => {
     const types = knownNodeTypes();
-    expect(types.length).toBe(53);
+    expect(types.length).toBe(54);
     for (const t of types) expect(salientAttrsFor(t).length).toBeGreaterThan(0);
   });
 
