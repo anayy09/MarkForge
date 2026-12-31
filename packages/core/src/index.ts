@@ -206,7 +206,7 @@ export interface ConvertOptions {
   infer?: InferOptions | false;
   markdown?: MarkdownRenderOptions;
   /** How Markdown input is read. */
-  markdownInput?: Pick<MarkdownParseOptions, "cleanAssistantText">;
+  markdownInput?: Pick<MarkdownParseOptions, "cleanAssistantText" | "keepLineBreaks">;
   docx?: Omit<DocxRenderOptions, "referenceDoc"> & { referenceDoc?: Uint8Array };
   html?: HtmlRenderOptions;
   /**

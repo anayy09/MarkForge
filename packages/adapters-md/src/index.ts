@@ -53,6 +53,11 @@ export interface MarkdownParseOptions {
    * instead of literal asterisks. Off by default, because it changes what the file says.
    */
   cleanAssistantText?: boolean;
+  /**
+   * Every line ending is a line break. Off by default, because Markdown joins the lines of a
+   * paragraph and files wrapped at 80 columns count on it. Poems and addresses do not.
+   */
+  keepLineBreaks?: boolean;
 }
 
 export interface MarkdownParseResult {
@@ -130,6 +135,7 @@ export function parseMarkdown(
 
   const body: AnyNode = { type: "root", children: convertFlow(parsed.tree.children ?? [], ctx) };
   doc.body = body as unknown as MarkForgeDocument["body"];
+  if (options.keepLineBreaks) breakLines(body);
   body.children = checkFootnotes(body, diagnostics);
   removeControlCharacters(body, diagnostics);
   report(ctx, parsed.unclosedMath);
@@ -353,6 +359,16 @@ function splitLines(children: AnyNode[]): AnyNode[][] {
 
 const joinLines = (lines: AnyNode[][]): AnyNode[] =>
   mergeText(lines.flatMap((line, i): AnyNode[] => (i === 0 ? line : [{ type: "text", value: "\n" }, ...line])));
+
+/** Turns the line endings left in text into breaks. HTML has none left: its reader reads them as spaces. */
+function breakLines(node: AnyNode): void {
+  if (!node.children) return;
+  for (const child of node.children) breakLines(child);
+  node.children = trimAroundBreaks(node.children.flatMap((child): AnyNode[] =>
+    child.type === "text"
+      ? String(child["value"]).split("\n").flatMap((value, i): AnyNode[] => [...(i > 0 ? [{ type: "break" }] : []), { ...child, value }])
+      : [child]));
+}
 
 const ALERT = /^\[!([A-Za-z][\w-]*)\][+-]?[ \t]*/;
 const ALERT_KINDS = new Set(["note", "tip", "warning", "caution", "important"]);

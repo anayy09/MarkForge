@@ -214,6 +214,16 @@ describe("blocks other tools write as text", () => {
   });
 });
 
+describe("line endings", () => {
+  it("are breaks when asked for, inside marks and quotes too", () => {
+    const source = "Roses\n**are\nred**\n\n> Jane\n> Leeds\n\n- a\n  b";
+    expect(read(source, { keepLineBreaks: true }).shape).toEqual([
+      'paragraph["Roses" break strong["are" break "red"]]', 'blockquote[paragraph["Jane" break "Leeds"]]', 'list[listItem[paragraph["a" break "b"]]]',
+    ]);
+    expect(shape("Roses\nare red")).toEqual(['paragraph["Roses are red"]']);
+  });
+});
+
 describe("the bytes of a text file", () => {
   const utf16 = (text: string): Uint8Array => new Uint8Array([0xff, 0xfe, ...[...text].flatMap((c) => [c.charCodeAt(0) & 255, c.charCodeAt(0) >> 8])]);
 
