@@ -577,7 +577,7 @@ function parseTable(tbl: XmlElement, state: ParseState, locator: string): AnyNod
 
   // Table Design > Header Row, on a style that has something to show for it, is the author
   // saying the first row is a heading. "Repeat Header Rows" is the other way to say it.
-  if (headerRows === 0 && rows.length > 1 && styledHeaderRow(tbl, state)) {
+  if (headerRows === 0 && styledHeaderRow(tbl, state)) {
     headerRows = 1;
     for (const cell of rows[0]!.children ?? []) cell["isHeader"] = true;
   }

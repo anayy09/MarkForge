@@ -208,6 +208,13 @@ describe("tables", () => {
     );
   });
 
+  it("believes Header Row in the table's design when its style draws one, even for a single row", () => {
+    const table = (look: string): string => `<w:tbl><w:tblPr><w:tblStyle w:val="Grid4"/><w:tblLook w:firstRow="${look}"/></w:tblPr><w:tr>${cell("1")}</w:tr></w:tbl>`;
+    const styles = withStyles(style("Grid4", "Grid Table 4", '<w:tblStylePr w:type="firstRow"><w:rPr><w:b/></w:rPr></w:tblStylePr>', "table"));
+    expect(read(table("1"), { styles }).shape).toBe('table(tr(th("1")))');
+    expect(read(table("0"), { styles }).shape).toBe('table(tr(td("1")))');
+  });
+
   it("reads column alignment from the cells below the header", () => {
     const { document } = read(`<w:tbl><w:tr>${cell("A", "center")}${cell("B")}</w:tr><w:tr>${cell("x")}${cell("1", "right")}</w:tr></w:tbl>`);
     expect((document.body.children[0] as unknown as { align: unknown }).align).toEqual([null, "right"]);
