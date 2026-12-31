@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { CaretDown, FileText, Plus, Warning, X } from "@phosphor-icons/react";
-import type { Dropped, PreparedProject, Rule, RuleSection } from "@markforge/browser";
+import type { Dropped, Outdated, PreparedProject, Rule, RuleSection } from "@markforge/browser";
 import { RuleText, doubtText, hasLines, placeOf } from "@/components/agents/rule-text";
 import { SECTIONS } from "@/components/agents/sections";
 import { Box } from "@/components/agents/send-dialog";
 import { Button, IconButton } from "@/components/ui/button";
-import type { Decision } from "@/lib/use-agent-project";
+import { keyOf, type Decision } from "@/lib/use-agent-project";
 import { cn } from "@/lib/cn";
 
 /** Every line beside its proof, and the ones that need a person first. */
@@ -20,6 +20,9 @@ export function Review({
   dropped,
   project,
   isWithModel,
+  outdated,
+  settled,
+  onDecideLine,
   message,
   questionCount,
   onDecide,
@@ -36,6 +39,10 @@ export function Review({
   dropped: readonly Dropped[];
   project: PreparedProject | undefined;
   isWithModel: boolean;
+  /** Lines of their own file that no longer fit, and what was decided about them. */
+  outdated: readonly Outdated[];
+  settled: ReadonlyMap<string, boolean>;
+  onDecideLine: (line: Outdated, isOut: boolean) => void;
   message: string | null;
   questionCount: number;
   onDecide: (id: string, change: Partial<Decision>) => void;
@@ -51,6 +58,13 @@ export function Review({
   const current = rules.find((r) => r.id === selected);
   const text = (r: Rule): string => decisions.get(r.id)?.text ?? r.text;
   const removed = isWithModel ? (project?.removed ?? []) : [];
+  const own = (project?.existing ?? []).find((f) => !f.path.includes("/") && !/^\s*@\S+\s*$/.test(f.text))?.path;
+  const known = dropped.filter((d) => d.why === "known").length;
+  const open = undecided.length + outdated.filter((o) => !settled.has(keyOf(o))).length;
+  const isOut = [...settled.values()].some(Boolean);
+  const folders = [...new Set(rules.flatMap((r) => (r.folder !== undefined && !decisions.get(r.id)?.isForAll ? [r.folder] : [])))].sort();
+  const isListed = (r: Rule): boolean => !decide.includes(r.id) || decisions.has(r.id);
+  const row = (r: Rule) => <Row key={r.id} rule={r} text={text(r)} isUsed={decisions.get(r.id)?.isUsed ?? false} isSelected={r.id === selected} onToggle={() => onDecide(r.id, { isUsed: !decisions.get(r.id)?.isUsed })} onSelect={() => setSelected(r.id)} />;
   const lost = dropped.filter((d) => d.why === "noQuote" || d.why === "notReal").length;
 
   return (
@@ -58,9 +72,9 @@ export function Review({
       <section aria-label="Your rules" className="relative min-w-0 flex-1 overflow-y-auto rounded-t-[28px] bg-sheet px-3 pb-32 pt-6 shadow-raised lg:max-w-[880px]">
         <div className="flex flex-wrap items-end gap-3 px-4">
           <div className="mr-auto">
-            <h1 className="headline text-[30px] sm:text-[34px]">{rules.length === 1 ? "1 rule found" : `${rules.length} rules found`}</h1>
+            <h1 className="headline text-[30px] sm:text-[34px]">{`${rules.length} ${own ? "new " : ""}${rules.length === 1 ? "rule" : "rules"} found`}</h1>
             <p className="mt-1 text-[17px] text-muted" role="status">
-              {!isWithModel ? "Found in your settings files. Your documents were not read." : undecided.length === 0 ? "Everything is decided. Change what you like." : undecided.length === 1 ? "1 needs your decision. The rest are ready." : `${undecided.length} need your decision. The rest are ready.`}
+              {!isWithModel ? "Found in your settings files. Your documents were not read." : open === 0 ? "Everything is decided. Change what you like." : open === 1 ? "1 line needs your decision. The rest are ready." : `${open} lines need your decision. The rest are ready.`}
             </p>
           </div>
           <Button look="soft" onClick={() => setIsAdding(true)}><Plus size={17} weight="bold" />Add a rule</Button>
@@ -69,6 +83,23 @@ export function Review({
         {message ? <p role="alert" className="mx-4 mt-4 rounded-2xl bg-warn-wash px-4 py-3 text-warn">{message}</p> : null}
         {isAdding ? <AddRule onAdd={(s, t) => { setSelected(onAdd(s, t)); setIsAdding(false); }} onClose={() => setIsAdding(false)} /> : null}
 
+        {own ? <p className="mx-4 mt-4 rounded-2xl bg-track px-4 py-3">Your {own} stays as you wrote it. The lines you choose here are added to it{known > 0 ? `, and ${known === 1 ? "one line that it has already is" : `${known} lines that it has already are`} not shown` : ""}.</p> : null}
+        {outdated.length > 0 ? (
+          <ul aria-label="No longer true" className="grid gap-2.5 px-3 pt-5">
+            {outdated.map((o) => (settled.has(keyOf(o)) ? null : (
+              <li key={keyOf(o)} className="grid gap-2.5 rounded-[20px] bg-warn-wash p-4">
+                <p className="break-words text-[16.5px] font-semibold"><RuleText text={o.text.replace(/^[-*+]\s+/, "")} className="bg-sheet/70" /></p>
+                <p className="flex items-start gap-2 text-[14.5px] text-warn"><Warning size={18} weight="bold" className="mt-0.5 shrink-0" />{`${o.path} says this. ${doubtText({ kind: "conflict", why: o.why })}.`}</p>
+                {o.now ? <p className="text-[14.5px] text-muted">The source says now: <RuleText text={o.now} className="bg-sheet/70" /></p> : null}
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button className="bg-sheet" onClick={() => onDecideLine(o, false)}>Keep it</Button>
+                  <Button className="bg-sheet" onClick={() => onDecideLine(o, true)}>Take it out</Button>
+                  <span className="ml-auto text-[14.5px] text-muted">{o.path}, line {o.line}</span>
+                </div>
+              </li>
+            )))}
+          </ul>
+        ) : null}
         {first.length > 0 ? (
           <ul aria-label="Need your decision" className="grid gap-2.5 px-3 pt-5">
             {first.map((r) => {
@@ -91,14 +122,22 @@ export function Review({
         ) : null}
 
         {SECTIONS.map(({ id, title }) => {
-          const mine = rules.filter((r) => r.section === id && (!decide.includes(r.id) || decisions.has(r.id)));
+          const mine = rules.filter((r) => r.section === id && isListed(r) && (r.folder === undefined || decisions.get(r.id)?.isForAll));
           return mine.length > 0 ? (
             <div key={id}>
               <h2 className="px-4 pb-1 pt-5 text-[18px] font-extrabold">{title}</h2>
-              <ul>{mine.map((r) => <Row key={r.id} rule={r} text={text(r)} isUsed={decisions.get(r.id)?.isUsed ?? false} isSelected={r.id === selected} onToggle={() => onDecide(r.id, { isUsed: !decisions.get(r.id)?.isUsed })} onSelect={() => setSelected(r.id)} />)}</ul>
+              <ul>{mine.map(row)}</ul>
             </div>
           ) : null;
         })}
+
+        {folders.map((folder) => (
+          <div key={folder}>
+            <h2 className="px-4 pt-6 text-[18px] font-extrabold">Only for <code className="break-all font-mono text-[0.92em]">{folder}</code></h2>
+            <p className="px-4 pb-1 text-[14.5px] text-muted">These go into that folder&apos;s own file, which tools read when they work there.</p>
+            <ul>{rules.filter((r) => r.folder === folder && isListed(r) && !decisions.get(r.id)?.isForAll).map(row)}</ul>
+          </div>
+        ))}
 
         {needless.length + lost + removed.length > 0 ? (
           <details className="group mx-4 mt-6 text-muted">
@@ -113,14 +152,14 @@ export function Review({
         ) : null}
       </section>
 
-      {current ? <Source key={current.id} rule={current} text={text(current)} isUsed={decisions.get(current.id)?.isUsed} project={project} onDecide={onDecide} onClose={() => setSelected(null)} /> : (
+      {current ? <Source key={current.id} rule={current} text={text(current)} isUsed={decisions.get(current.id)?.isUsed} isForAll={decisions.get(current.id)?.isForAll ?? false} project={project} onDecide={onDecide} onClose={() => setSelected(null)} /> : (
         <p className="grid w-[440px] shrink-0 place-items-center pb-28 text-center text-muted max-lg:hidden">Click a line to see where it came from</p>
       )}
 
       <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center pb-6 max-md:pb-3.5 lg:right-[490px]">
         <div role="toolbar" aria-label="Your file" className="pointer-events-auto flex items-center gap-1 rounded-full bg-sheet p-2 shadow-floating">
           <span className="px-4 font-semibold text-muted max-sm:px-3">{used} of {rules.length}<span className="max-sm:hidden"> in your file</span></span>
-          <Button look="main" className="px-6" disabled={used === 0} onClick={onNext}>Next: {questionCount} questions</Button>
+          <Button look="main" className="px-6" disabled={used === 0 && !isOut && !own} onClick={onNext}>{questionCount === 0 ? "Make my file" : questionCount === 1 ? "Next: 1 question" : `Next: ${questionCount} questions`}</Button>
         </div>
       </div>
     </main>
@@ -143,7 +182,7 @@ function Row({ rule, text, isUsed, isSelected, onToggle, onSelect }: { rule: Rul
 const LINES_AROUND = 9;
 
 /** The passage a line came from, and the line itself, to change. On a phone it covers the list. */
-function Source({ rule, text, isUsed, project, onDecide, onClose }: { rule: Rule; text: string; isUsed: boolean | undefined; project: PreparedProject | undefined; onDecide: (id: string, change: Partial<Decision>) => void; onClose: () => void }) {
+function Source({ rule, text, isUsed, isForAll, project, onDecide, onClose }: { rule: Rule; text: string; isUsed: boolean | undefined; isForAll: boolean; project: PreparedProject | undefined; onDecide: (id: string, change: Partial<Decision>) => void; onClose: () => void }) {
   const [typed, setTyped] = useState(text);
   const source = rule.sources[0];
   const mark = useRef<HTMLSpanElement>(null);
@@ -182,7 +221,7 @@ function Source({ rule, text, isUsed, project, onDecide, onClose }: { rule: Rule
         {excerpt ? (
           <pre tabIndex={0} aria-label="The passage" className="min-h-[120px] flex-1 overflow-y-auto whitespace-pre-wrap break-words px-6 pb-4 font-mono text-[14px] leading-[1.7] text-muted">
             {excerpt.map(({ line, isQuoted }, i) => (
-              <span key={i}>{isQuoted && line.trim() ? <span ref={mark} className="rounded bg-mark px-0.5 text-ink">{line}</span> : line}{"\n"}</span>
+              <span key={i}>{isQuoted && line.trim() ? <Quoted line={line} quote={source?.quote ?? ""} markRef={mark} /> : line}{"\n"}</span>
             ))}
           </pre>
         ) : null}
@@ -190,14 +229,22 @@ function Source({ rule, text, isUsed, project, onDecide, onClose }: { rule: Rule
           {rule.doubts.map((d) => <p key={`${d.kind}${d.why}`} className="flex items-start gap-2 text-[14.5px] text-warn"><Warning size={18} weight="bold" className="mt-0.5 shrink-0" />{doubtText(d)}</p>)}
           <label htmlFor="line" className="font-bold">This line in your file</label>
           <textarea id="line" rows={3} value={typed} onChange={(e) => { setTyped(e.target.value); onDecide(rule.id, { text: e.target.value, isUsed: isUsed ?? true }); }} className="w-full resize-none rounded-2xl border border-control bg-sheet px-4 py-3 text-[16.5px]" />
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {isUsed ? <Button look="soft" onClick={() => onDecide(rule.id, { isUsed: false })}><X size={16} weight="bold" />Leave it out</Button> : <Button look="main" onClick={() => onDecide(rule.id, { isUsed: true })}>Use it</Button>}
             {typed !== rule.text && rule.from !== "person" ? <Button onClick={() => { setTyped(rule.text); onDecide(rule.id, { text: rule.text }); }}>Undo my change</Button> : null}
+            {rule.folder !== undefined ? <Button onClick={() => onDecide(rule.id, { isForAll: !isForAll })}>{isForAll ? "Only for its folder" : "Use it everywhere"}</Button> : null}
           </div>
         </div>
       </aside>
     </>
   );
+}
+
+/** Only the words that were quoted, where they stand in the line as they are. A long paragraph is one line. */
+function Quoted({ line, quote, markRef }: { line: string; quote: string; markRef: RefObject<HTMLSpanElement | null> }) {
+  const at = quote.length > 3 ? line.indexOf(quote) : -1;
+  const marked = (text: string) => <span ref={markRef} className="rounded bg-mark px-0.5 text-ink">{text}</span>;
+  return at === -1 ? marked(line) : <>{line.slice(0, at)}{marked(quote)}{line.slice(at + quote.length)}</>;
 }
 
 function AddRule({ onAdd, onClose }: { onAdd: (section: RuleSection, text: string) => void; onClose: () => void }) {

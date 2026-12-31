@@ -110,6 +110,11 @@ describe("the questions", () => {
     expect(known).toEqual(["What should an AI tool never touch?", "What do newcomers get wrong most often?"]);
   });
 
+  it("does not ask about what their own file says", () => {
+    const asked = questionsFor([], "Never edit legacy/.\n`pnpm test` runs all tests\nPull requests need one approval.").map((q) => q.ask);
+    expect(asked).toEqual(["What do newcomers get wrong most often?", "Nothing says how to run a single test. How do you do it?"]);
+  });
+
   it("turns an answer into a line, and a command into code", () => {
     const [never, wrong, single] = questionsFor([]);
     expect(never!.say("the legacy folder")).toBe("Never touch the legacy folder.");

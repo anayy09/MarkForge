@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AgentProject, AgentRules, AgentSource, ChosenFile, FileChoice, ProposedRule, Review, Rule, RuleSection } from "@markforge/browser";
+import type { AgentProject, AgentRules, AgentSource, ChosenFile, FileChoice, MadeFile, Outdated, ProposedRule, Review, Rule, RuleSection } from "@markforge/browser";
 import type { MarkForgeDocument } from "@markforge/ir";
 import type { TargetSummary } from "@/lib/data";
 import { engine } from "@/lib/engine";
@@ -25,13 +25,20 @@ export interface Decision {
   isUsed: boolean;
   /** What the person made of the line. */
   text?: string;
+  /** Set when a rule of one folder was moved to the whole project. */
+  isForAll?: boolean;
 }
+
+/** A line of the file that is there. */
+export const keyOf = (o: Outdated): string => `${o.path}:${o.line}`;
 
 export interface Loaded {
   files: ChosenFile[];
   choice: FileChoice;
   project: AgentProject;
   sources: AgentSource[];
+  /** What an earlier run noted about its sources. */
+  record?: string;
 }
 
 const EMPTY: AgentRules = { rules: [], needless: [], dropped: [], start: [], decide: [] };
@@ -47,7 +54,9 @@ export function useAgentProject(targets: readonly TargetSummary[]) {
   const [decisions, setDecisions] = useState<ReadonlyMap<string, Decision>>(new Map());
   const [answers, setAnswers] = useState<readonly string[]>([]);
   const [isWithModel, setIsWithModel] = useState(true);
-  const [made, setMade] = useState<{ path: string; content: string }[]>([]);
+  /** Outdated lines that were settled: true to take the line out. */
+  const [settled, setSettled] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const [made, setMade] = useState<{ files: MadeFile[]; record: MadeFile } | null>(null);
   // What was found and decided is in this page only, so leaving it is asked about.
   const isWorkAtRisk = phase === "working" || phase === "rules" || phase === "questions";
   useEffect(() => {
@@ -83,8 +92,9 @@ export function useAgentProject(targets: readonly TargetSummary[]) {
       }
       const sources = await Promise.all(choice.chosen.map(async (c): Promise<AgentSource> => ({ ...c, bytes: new Uint8Array(await byPath.get(c.path)!.arrayBuffer()) })));
       const here = sources.filter((s) => !isServerRead(s.path));
-      const project = await engine.run({ kind: "agentRead", sources: here, tree: choice.tree });
-      setLoaded({ files: choice.chosen, choice, project, sources });
+      const record = await byPath.get(".markforge/agent-rules.json")?.text();
+      const project = await engine.run({ kind: "agentRead", sources: here, tree: choice.tree, ...(record !== undefined ? { record } : {}) });
+      setLoaded({ files: choice.chosen, choice, project, sources, ...(record !== undefined ? { record } : {}) });
       go("send");
     } catch (e) {
       setMessage(e instanceof Error ? e.message : "This project could not be read.");
@@ -110,17 +120,19 @@ export function useAgentProject(targets: readonly TargetSummary[]) {
     setOwn([]);
     setAnswers([]);
     setDecisions(new Map());
+    setSettled(new Map());
     setIsWithModel(withModel);
     setStep("settings");
     go("working");
     try {
-      const wanted = loaded.sources.filter((s) => !without.has(s.path) && (withModel || !isServerRead(s.path)));
+      const wanted = loaded.sources.filter((s) => (!without.has(s.path) || isOwnFile(s.path)) && (withModel || !isServerRead(s.path)));
       const sources = await Promise.all(wanted.map(async (s) => (isServerRead(s.path) && withModel ? { ...s, document: await readOnServer(s, mine.signal) } : s)));
-      const read = await engine.run({ kind: "agentRead", sources, tree: loaded.choice.tree }, { signal: mine.signal });
+      const read = await engine.run({ kind: "agentRead", sources, tree: loaded.choice.tree, ...(loaded.record !== undefined ? { record: loaded.record } : {}) }, { signal: mine.signal });
       setLoaded({ ...loaded, project: read });
       let result = await settle(read.project, []);
       if (withModel) {
-        const files = read.sent;
+        // Their own agent file is needed here even when it is not to be sent, or it would be written over.
+        const files = read.sent.filter((f) => !without.has(f.path));
         const already = result.rules.map((r) => r.text);
         setStep("reading");
         const first = await ask<{ rules: ProposedRule[]; model: string }>({ step: "find", files, already }, mine.signal);
@@ -169,22 +181,34 @@ export function useAgentProject(targets: readonly TargetSummary[]) {
 
   const rules = [...found.rules, ...own];
   const undecided = found.decide.filter((id) => !decisions.has(id));
+  const outdated = loaded?.project.outdated ?? [];
+  const decideLine = useCallback((o: Outdated, isOut: boolean) => setSettled((now) => new Map(now).set(keyOf(o), isOut)), []);
 
   const finish = useCallback(async () => {
+    if (!loaded) return;
     const used = [...found.rules, ...own].flatMap((r) => {
       const d = decisions.get(r.id);
       const text = (d?.text ?? r.text).replace(/\s+/g, " ").trim();
-      return d?.isUsed && text !== "" ? [{ ...r, text }] : [];
+      if (!d?.isUsed || text === "") return [];
+      const { folder, ...rest } = r;
+      return [{ ...rest, text, ...(folder !== undefined && !d.isForAll ? { folder } : {}) }];
     });
-    const said = questionsFor(found.rules).flatMap((q, i) => (answers[i] ?? "").split("\n").map((l) => l.trim()).filter((l) => l !== "").map((l) => written(q.section, q.say(l))));
+    const said = questionsFor(found.rules, theirs(loaded)).flatMap((q, i) => (answers[i] ?? "").split("\n").map((l) => l.trim()).filter((l) => l !== "").map((l) => written(q.section, q.say(l))));
+    const without = new Map<string, Set<number>>();
+    for (const o of loaded.project.outdated) if (settled.get(keyOf(o))) (without.get(o.path) ?? without.set(o.path, new Set()).get(o.path)!).add(o.line);
     try {
-      setMade(await engine.run({ kind: "agentWrite", rules: [...used, ...said], profiles: targets.filter((t) => t.id === "agents-md" || t.id === "claude-md"), ...(loaded ? { project: loaded.project.project } : {}) }));
+      const result = await engine.run({ kind: "agentWrite", rules: [...used, ...said], project: loaded.project.project, without, profiles: targets.filter((t) => t.id === "agents-md"), ...(loaded.record !== undefined ? { record: loaded.record } : {}) });
+      if (result.files.length === 0) {
+        setMessage("Your files would stay as they are. Choose a line, or answer a question, to change something.");
+        return;
+      }
+      setMade(result);
       setMessage(null);
       go("done");
     } catch (e) {
       setMessage(e instanceof Error ? e.message : "The file could not be made.");
     }
-  }, [answers, decisions, found, own, go, loaded, targets]);
+  }, [answers, decisions, found, own, go, loaded, settled, targets]);
 
   const reset = useCallback(() => {
     working.current?.abort();
@@ -196,12 +220,15 @@ export function useAgentProject(targets: readonly TargetSummary[]) {
       setOwn([]);
       setDecisions(new Map());
       setAnswers([]);
-      setMade([]);
+      setSettled(new Map());
+      setMade(null);
     });
   }, []);
 
-  return { phase, step, message, setMessage, isReading, isModelThere, isWithModel, loaded, found, rules, undecided, decisions, answers, setAnswers, made, open, start, stop, decide, addOwn, finish, reset, go };
+  return { phase, step, message, setMessage, isReading, isModelThere, isWithModel, loaded, found, rules, undecided, decisions, answers, setAnswers, outdated, settled, decideLine, made, open, start, stop, decide, addOwn, finish, reset, go };
 }
+
+const isOwnFile = (path: string): boolean => /^(?:[^./][^/]*\/)*(?:AGENTS|CLAUDE)\.md$/.test(path);
 
 /** A line a person wrote. It has no source, and needs none. */
 const written = (section: RuleSection, text: string): Rule => ({ id: `own_${Math.random().toString(36).slice(2, 12)}`, section, text, sources: [], from: "person", doubts: [] });
@@ -218,14 +245,17 @@ const isCommand = (s: string): boolean => /^[\w./-]+(?:\s[\w./:<>@="'*-]+)*$/.te
 const quoted = (s: string): string => (isCommand(s) ? `\`${s}\`` : s);
 
 /** What no file can answer, and what these files happen not to say. Five at most. */
-export function questionsFor(rules: readonly Rule[]): Question[] {
-  const all = rules.map((r) => r.text).join("\n");
+/** What the agent files that are there say. Nobody is asked about something they wrote down already. */
+export const theirs = (loaded: Loaded | null): string => (loaded?.project.project.existing ?? []).map((f) => f.text).join("\n");
+
+export function questionsFor(rules: readonly Rule[], written = ""): Question[] {
+  const all = `${rules.map((r) => r.text).join("\n")}\n${written}`;
   const asks: (Question & { isAsked: boolean })[] = [
-    { isAsked: true, section: "rules", ask: "What should an AI tool never touch?", example: "For example: the billing folder", say: (a) => (/^(?:never|do not|don't)\b/i.test(a) ? sentence(a) : `Never touch ${sentence(a.replace(/^(The|My|Our|Any|All|Anything|Everything)\b/, (w) => w.toLowerCase()))}`) },
+    { isAsked: !/\b(?:never|do not|don't) (?:touch|edit|change|modify)\b/i.test(written), section: "rules", ask: "What should an AI tool never touch?", example: "For example: the billing folder", say: (a) => (/^(?:never|do not|don't)\b/i.test(a) ? sentence(a) : `Never touch ${sentence(a.replace(/^(The|My|Our|Any|All|Anything|Everything)\b/, (w) => w.toLowerCase()))}`) },
     { isAsked: true, section: "rules", ask: "What do newcomers get wrong most often?", example: "For example: they forget to run the code generator", say: (a) => `Often done wrong: ${sentence(a)}` },
     { isAsked: !/\bone (?:test|file)|single test|specific test|test (?:file|<)|<file>|<path>/i.test(all), section: "testing", ask: "Nothing says how to run a single test. How do you do it?", example: "For example: pnpm test src/cart.test.ts", say: (a) => `Run a single test like this: ${quoted(a)}.`.replace("..", ".") },
-    { isAsked: !/\bRun the tests\b|\btests? with\b/i.test(all), section: "commands", ask: "Nothing says how to run the tests. How do you do it?", example: "For example: make test", say: (a) => `Run the tests like this: ${quoted(a)}.`.replace("..", ".") },
-    { isAsked: !rules.some((r) => r.section === "pullRequests"), section: "pullRequests", ask: "What has to be true before a change is accepted?", example: "For example: a test, and one approval", say: (a) => `Before a change is accepted: ${sentence(a)}` },
+    { isAsked: !/\bRun the tests\b|\btests? with\b|\b(?:npm|pnpm|yarn|bun|make|just|cargo|go|composer|mix|dotnet|mvn|gradlew?|rake)\s+(?:run\s+)?tests?\b|\b(?:pytest|tox|rspec|phpunit|ctest)\b/i.test(all), section: "commands", ask: "Nothing says how to run the tests. How do you do it?", example: "For example: make test", say: (a) => `Run the tests like this: ${quoted(a)}.`.replace("..", ".") },
+    { isAsked: !rules.some((r) => r.section === "pullRequests") && !/\bpull requests?\b/i.test(written), section: "pullRequests", ask: "What has to be true before a change is accepted?", example: "For example: a test, and one approval", say: (a) => `Before a change is accepted: ${sentence(a)}` },
   ];
   return asks.filter((q) => q.isAsked).map(({ isAsked: _, ...q }) => q);
 }

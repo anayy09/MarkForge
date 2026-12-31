@@ -11,14 +11,15 @@ export const RuleText = ({ text, className = "bg-track" }: { text: string; class
 const LEAD: Record<Doubt["kind"], (why: string) => string> = {
   risky: (why) => `It ${why}`,
   hidden: (why) => `It ${why}`,
-  conflict: (why) => (/^(?:says|does not)/.test(why) ? `It ${why}` : why),
+  conflict: (why) => (/^(?:says|does not|came)/.test(why) ? `It ${why}` : why),
   unsaid: (why) => `The second model did not find this in your files: ${why}`,
   meaning: (why) => `The second model has a doubt: ${why}`,
 };
 
 export const doubtText = (d: Doubt): string => {
   const said = LEAD[d.kind](d.why.replace(/\.$/, ""));
-  return `${said.charAt(0).toUpperCase()}${said.slice(1)}`;
+  // A file keeps its name as it is.
+  return /^\S*\.\w/.test(said) ? said : `${said.charAt(0).toUpperCase()}${said.slice(1)}`;
 };
 
 const OFFICE = /\.(?:docx|pdf|pptx|xlsx|html?)$/i;

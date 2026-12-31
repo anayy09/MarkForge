@@ -10,7 +10,7 @@ import { SiteFooter } from "@/components/site/footer";
 import { SiteNav } from "@/components/site/nav";
 import { Button } from "@/components/ui/button";
 import type { TargetSummary } from "@/lib/data";
-import { questionsFor, useAgentProject } from "@/lib/use-agent-project";
+import { questionsFor, theirs, useAgentProject } from "@/lib/use-agent-project";
 import { useFiles } from "@/lib/use-files";
 import { usePageDrop } from "@/lib/use-page-drop";
 
@@ -49,7 +49,7 @@ export function AgentFiles({ targets, example }: { targets: readonly TargetSumma
   };
 
   if (p.phase !== "start" && p.phase !== "send") {
-    const questions = questionsFor(p.found.rules);
+    const questions = questionsFor(p.found.rules, theirs(p.loaded));
     return (
       <div className="flex h-dvh flex-col overflow-hidden">
         <SiteNav />
@@ -58,15 +58,15 @@ export function AgentFiles({ targets, example }: { targets: readonly TargetSumma
           {p.phase === "rules" ? (
             <Review
               rules={p.rules} decide={p.found.decide} undecided={p.undecided} decisions={p.decisions} needless={p.found.needless} dropped={p.found.dropped}
-              project={p.loaded?.project.project} isWithModel={p.isWithModel} message={p.message} questionCount={questions.length}
-              onDecide={p.decide} onAdd={p.addOwn} onNext={() => p.go("questions")} onReset={p.reset}
+              project={p.loaded?.project.project} isWithModel={p.isWithModel} outdated={p.outdated} settled={p.settled} onDecideLine={p.decideLine} message={p.message} questionCount={questions.length}
+              onDecide={p.decide} onAdd={p.addOwn} onNext={() => (questions.length === 0 ? void p.finish() : p.go("questions"))} onReset={p.reset}
             />
           ) : null}
           {p.phase === "questions" ? (
             <Questions questions={questions} answers={p.answers} message={p.message} onBack={() => p.go("rules")} onDone={() => void p.finish()}
               onAnswer={(index, text) => p.setAnswers((now) => questions.map((_, i) => (i === index ? text : now[i] ?? "")))} />
           ) : null}
-          {p.phase === "done" ? <Finished files={p.made} onBack={() => p.go("rules")} onReset={p.reset} /> : null}
+          {p.phase === "done" && p.made ? <Finished files={p.made.files} record={p.made.record} isShortened={[...p.settled.values()].some(Boolean)} onBack={() => p.go("rules")} onReset={p.reset} /> : null}
         </div>
       </div>
     );

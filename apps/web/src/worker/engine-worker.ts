@@ -62,14 +62,15 @@ async function handle(
     case "agentChoose":
       return engine().chooseAgentFiles(request.files, request.ignores);
     case "agentRead":
-      return engine().readAgentProject(request.sources, request.tree);
+      return engine().readAgentProject(request.sources, request.tree, request.record);
     case "agentSettle":
       return engine().settleAgentRules(request.project, request.proposed, request.review);
     case "agentWrite":
-      return engine().writeAgentFiles(request.rules, {
+      return engine().writeAgentFiles(request.rules, request.project, {
         // Resolved and checked against the schema by prepare-assets.mjs, and untouched since.
-        profiles: request.profiles as Parameters<ReturnType<typeof engine>["writeAgentFiles"]>[1]["profiles"],
-        ...(request.project ? { project: request.project } : {}),
+        profiles: request.profiles as Parameters<ReturnType<typeof engine>["writeAgentFiles"]>[2]["profiles"],
+        without: request.without,
+        ...(request.record !== undefined ? { record: request.record } : {}),
       });
     case "zip":
       return zip(request.files);
