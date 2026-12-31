@@ -12,17 +12,18 @@
  * enforce against. With no assist supplied this is `--no-llm`, which is the default, and
  * every stage below still runs.
  */
-import { DiagnosticBag, DiagnosticCode, type Diagnostic } from "@markforge/ir";
+import { DiagnosticBag, DiagnosticCode, sha256Hex, type Diagnostic } from "@markforge/ir";
 import { applyModelOpinion, classifyByRules } from "./classify.js";
 import { extractUnits, type SourceDocument } from "./extract.js";
 import { deduplicate, type Adjudicator, type DedupResult, type Embedder } from "./dedup.js";
 import { detectConflicts, type ConflictReport } from "./conflicts.js";
 import { planBudget, type BudgetPlan } from "./budget.js";
-import { assemble, type EmittedFile } from "./assemble.js";
+import { assemble, pointerTo, type EmittedFile } from "./assemble.js";
 import { dropUnsupported, verify, type UnsupportedSentence, type VerificationResult } from "./verify.js";
 import { buildManifest, type ProvenanceManifest } from "./emit.js";
 import { counterDescription, type Registry, type TargetProfile } from "./targets.js";
-import type { ContextUnit, DocumentRole } from "./units.js";
+import { makeUnit, type ContextUnit, type DocumentRole, type UnitCategory, type UnitSource } from "./units.js";
+import type { ProjectFile, Rule, RuleSection, RuleSource } from "./project/rules.js";
 
 const AGENTIFY = { kind: "rule" as const, name: "@markforge/agentify", version: "0.1.0" };
 
@@ -58,6 +59,8 @@ export interface CompileOptions {
   conflicts?: "report" | "failOnConflict";
   /** `--budget`, overriding every target's primary budget. */
   budgetOverride?: number;
+  /** Whether CLAUDE.md only points to AGENTS.md when both are asked for. Default true. */
+  pointer?: boolean;
   /** How far a model opinion must beat the prior to win (SPEC §10.2). */
   roleMargin?: number;
   assist?: AgentifyAssist;
@@ -207,6 +210,23 @@ export async function compile(
     );
   }
 
+  return write({ units, sources: sourceRecords, conflicts, merges: deduped.merges, perSource, diagnostics }, options);
+}
+
+/** The files, from units that are settled. */
+function write(
+  input: {
+    units: ContextUnit[];
+    sources: { path: string; contentHash: string; role: string }[];
+    conflicts: ConflictReport;
+    merges: DedupResult["merges"];
+    perSource: RunReport["sources"];
+    diagnostics: DiagnosticBag;
+  },
+  options: CompileOptions,
+): CompileResult {
+  const { units, sources: sourceRecords, conflicts, merges, perSource, diagnostics } = input;
+
   // --- §10.5 Budget and assemble, §10.6 Verify, per target.
   const results: TargetResult[] = [];
   const drops: UnsupportedSentence[] = [];
@@ -236,6 +256,10 @@ export async function compile(
       });
       verification = verify(files, profile, units, required, diagnostics);
     }
+
+    // Claude Code reads AGENTS.md only through CLAUDE.md, or when there is none. One line keeps the
+    // two from saying different things later.
+    if (targetId === "claude-md" && options.targets.includes("agents-md") && options.pointer !== false) files = [pointerTo("AGENTS.md", files, profile)];
 
     results.push({ target: targetId, profile, files, plan, verification });
     reportTargets.push({
@@ -271,13 +295,48 @@ export async function compile(
     manifest,
     diagnostics: diagnostics.all(),
     drops,
-    merges: deduped.merges,
+    merges,
     passed,
     report: {
       sources: perSource,
-      merges: deduped.merges.length,
+      merges: merges.length,
       conflicts: conflicts.conflicts.length,
       targets: reportTargets,
     },
   };
 }
+
+/**
+ * The files, from rules a person has settled (`project/`). Nothing is extracted, merged or judged
+ * here: that is done. What is written still goes through the gate, and the manifest still says
+ * where every line comes from.
+ */
+export function compileRules(rules: readonly Rule[], options: Pick<CompileOptions, "registry" | "targets" | "budgetOverride"> & { files?: readonly ProjectFile[] }): CompileResult {
+  const units = rules.map((rule, rank): ContextUnit => ({
+    ...makeUnit({
+      category: UNIT_OF[rule.section], text: rule.text, documentRole: "unknown", authority: 1, confidence: 1, source: sourceOf(rule.sources[0]),
+      producedBy: { kind: "rule", name: `agentify/${rule.from}`, version: "0.1.0" },
+    }),
+    sources: rule.sources.length > 0 ? rule.sources.map(sourceOf) : [sourceOf(undefined)],
+    rank,
+  }));
+  const paths = [...new Set(units.flatMap((u) => u.sources.map((s) => s.path)))];
+  return write(
+    {
+      units, merges: [], perSource: [], diagnostics: new DiagnosticBag(AGENTIFY),
+      sources: paths.map((path) => ({ path, contentHash: sha256Hex(options.files?.find((f) => f.path === path)?.text ?? ""), role: "unknown" })),
+      conflicts: detectConflicts([], new DiagnosticBag(AGENTIFY)),
+    },
+    options,
+  );
+}
+
+const UNIT_OF: Record<RuleSection, UnitCategory> = {
+  commands: "task", layout: "layout", rules: "rule", testing: "testing", style: "style", environment: "setup", pullRequests: "pullRequest", readFirst: "reading",
+};
+
+/** A line a person wrote names them as its source. */
+const sourceOf = (s: RuleSource | undefined): UnitSource =>
+  s
+    ? { sourceId: `s_${sha256Hex(s.path).slice(0, 16)}` as UnitSource["sourceId"], nodeIds: [], locator: { kind: "markdown", line: s.line } as UnitSource["locator"], order: s.line, path: s.path, quote: s.quote }
+    : { sourceId: "s_person" as UnitSource["sourceId"], nodeIds: [], locator: { kind: "text" } as UnitSource["locator"], order: 0, path: "(written by a person)" };

@@ -77,6 +77,8 @@ export interface StructuredRequest {
   /** Task name: names the cache directory and the failure diagnostic. */
   task: string;
   role: Role;
+  /** Instead of the role's model, for a task measured with one in particular. */
+  model?: { name: string; thinking?: boolean };
   prompt: LoadedPrompt;
   /** The filled user message. An array carries images for the vision role. */
   user: string | ContentPart[];
@@ -145,7 +147,8 @@ export async function callStructured<T>(
   request: StructuredRequest,
   deps: StructuredDeps,
 ): Promise<StructuredResult<T>> {
-  const model = deps.models[request.role];
+  const model = request.model?.name ?? deps.models[request.role];
+  const thinking = request.model?.thinking;
   const mode: "guided" | "prompted" = deps.guidedDecoding ? "guided" : "prompted";
   const maxTokens = request.maxTokens ?? deps.defaultMaxTokens ?? DEFAULT_MAX_TOKENS;
   const validate = validatorFor(request.schema);
@@ -175,6 +178,7 @@ export async function callStructured<T>(
       // The prompt's content digest, not just its version: see prompts.ts.
       promptDigest: request.prompt.digest,
       ...(deps.seed !== undefined ? { seed: deps.seed } : {}),
+      ...(thinking !== undefined ? { thinking } : {}),
     };
     const key = cacheKey({
       task: request.task,
@@ -216,6 +220,7 @@ export async function callStructured<T>(
           messages,
           temperature: 0,
           maxTokens,
+          ...(thinking !== undefined ? { thinking } : {}),
           ...(deps.seed !== undefined ? { seed: deps.seed } : {}),
           ...(deps.guidedDecoding
             ? { jsonSchema: { name: schemaName(request.task), schema: request.schema } }

@@ -102,6 +102,9 @@ export const DEFAULT_MODELS = {
   embed: "nomic-embed-text-v1.5",
 } as const;
 
-export const DEFAULT_BASE_URL = "https://api.ai.it.ufl.edu/v1";
+export const DEFAULT_BASE_URL = "https://api.navigator.ai.ufl.edu/v1";
 export const DEFAULT_API_KEY_ENV = "MODEL_API_KEY";
 export const DEFAULT_CACHE_DIR = ".markforge/llm-cache";
+
+export { AGENT_MODELS, findRules, reviewRules } from "./agent-rules.js";
+export type { AgentModel, FoundRule, RuleReview, RuleVerdict, SentFile } from "./agent-rules.js";
