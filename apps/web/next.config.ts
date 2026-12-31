@@ -105,7 +105,7 @@ const WORKER_POLICY = "default-src 'none'; script-src 'self' 'unsafe-eval'; conn
  *
  * ## Nor is the reader behind /api/read
  *
- * It runs in a thread, which starts from a file on disk, so `scripts/build-read-worker.mjs`
+ * It runs in a process of its own, which starts from a file on disk, so `scripts/build-read-worker.mjs`
  * writes it as one file. That file loads pdf.js and its fonts from where the PDF reader has them.
  * Next sees neither path, so both are named for the tracer below. A missing font directory fails
  * silently: glyphs of the standard fonts drop with no notice.
@@ -119,7 +119,7 @@ const nextConfig: NextConfig = {
   // This app ships no photography: everything it shows is an artifact the engine produced.
   images: { unoptimized: true },
 
-  // The thread that reads the file is started by its path, which the tracer cannot see either.
+  // The process that reads the file is started by its path, which the tracer cannot see either.
   outputFileTracingIncludes: { "/api/read": [...pdfjsGlobs, "./.generated/**"] },
 
   env: {

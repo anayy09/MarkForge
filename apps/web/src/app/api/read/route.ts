@@ -1,5 +1,5 @@
 import { createRateLimit, isSameOrigin, readBody, readFailure } from "@/lib/read-guard";
-import { readInThread } from "@/server/read-thread";
+import { readInProcess } from "@/server/read-process";
 
 /**
  * The one thing the browser cannot do: read a PDF, a PPTX or an XLSX.
@@ -61,7 +61,7 @@ export async function POST(request: Request): Promise<Response> {
   if (body.length === 0) return fail(400, "This file is empty.");
 
   try {
-    return Response.json(await readInThread(body, from, TIME_LIMIT_MS), {
+    return Response.json(await readInProcess(body, from, TIME_LIMIT_MS), {
       headers: { "Cache-Control": "no-store" },
     });
   } catch (e) {

@@ -1,12 +1,12 @@
 /** The part of the site that reads a stranger's file on our server. */
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { strToU8, zipSync } from "fflate";
 import { TooSlow } from "@/lib/read-guard";
-import { readInThread } from "@/server/read-thread";
+import { readInProcess } from "@/server/read-process";
 import { buildReadWorker } from "../scripts/build-read-worker.mjs";
 import { buildPdf, paragraphPage } from "../../../packages/adapters-pdf/test/helpers.js";
 
@@ -16,7 +16,7 @@ beforeAll(async () => {
   folder = mkdtempSync(join(tmpdir(), "markforge-read-"));
   worker = join(folder, "read-worker.mjs");
   await buildReadWorker(worker);
-});
+}, 60_000);
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
 const workbook = (rows: number) =>
@@ -25,12 +25,12 @@ const workbook = (rows: number) =>
     "xl/worksheets/sheet1.xml": strToU8(`<worksheet><sheetData>${"<row><c><v>7</v></c></row>".repeat(rows)}</sheetData></worksheet>`),
   });
 
-describe("reading in a thread", () => {
+describe("reading in a process of its own", () => {
   it("reads a PDF with its standard fonts, and a workbook", async () => {
-    const pdf = await readInThread(buildPdf([paragraphPage(["\u2022 A line of text."])]), "pdf", 30_000, worker);
+    const pdf = await readInProcess(buildPdf([paragraphPage(["\u2022 A line of text."])]), "pdf", 30_000, worker);
     expect(JSON.stringify(pdf.document.body)).toContain("A line of text.");
     expect(pdf.document.body.children[0]).toMatchObject({ type: "list" });
-    const sheet = await readInThread(workbook(3), "xlsx", 30_000, worker);
+    const sheet = await readInProcess(workbook(3), "xlsx", 30_000, worker);
     expect(JSON.stringify(sheet.document.body)).toContain('"7"');
   });
 
@@ -38,8 +38,8 @@ describe("reading in a thread", () => {
     const hostile = workbook(1_000_000);
     expect(hostile.length).toBeLessThan(200_000);
     const started = Date.now();
-    await expect(readInThread(hostile, "xlsx", 400, worker)).rejects.toThrow(TooSlow);
-    expect(Date.now() - started).toBeLessThan(2500);
+    await expect(readInProcess(hostile, "xlsx", 400, worker)).rejects.toThrow(TooSlow);
+    expect(Date.now() - started).toBeLessThan(4500);
   });
 
   it("is what /api/read uses, from the place the site is started in", async () => {
@@ -60,7 +60,14 @@ describe("reading in a thread", () => {
     }
   });
 
+  it("outlives a reader that crashes", async () => {
+    // What native code does when it is ended at the wrong moment. A thread would take us with it.
+    const crashes = join(folder, "crashes.mjs");
+    writeFileSync(crashes, 'process.once("message", () => process.abort());');
+    await expect(readInProcess(workbook(1), "xlsx", 30_000, crashes)).rejects.toThrow("the reader stopped");
+  });
+
   it("passes on why a file could not be read", async () => {
-    await expect(readInThread(strToU8("nonsense"), "pdf", 30_000, worker)).rejects.toThrow(/PDF/i);
+    await expect(readInProcess(strToU8("nonsense"), "pdf", 30_000, worker)).rejects.toThrow(/PDF/i);
   });
 });

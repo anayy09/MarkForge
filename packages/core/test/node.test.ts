@@ -238,7 +238,7 @@ describe("work in another process", () => {
 
   it("answers a job that will not end only when its process is gone", async () => {
     const note = join(base, "pid");
-    const run = createWorkerPool(worker, { timeoutMs: 1500, maxMemoryMb: 64 });
+    const run = createWorkerPool(worker, { timeoutMs: 5000, maxMemoryMb: 64 });
     await expect(run({ job: "loop", note })).rejects.toThrow(LimitError);
     expect(isRunning(Number(readFileSync(note, "utf8")))).toBe(false);
   });

@@ -1,8 +1,8 @@
 /**
- * The thread that reads PDF, PowerPoint and Excel files for /api/read, as one file.
+ * The process that reads PDF, PowerPoint and Excel files for /api/read, as one file.
  *
- * A thread, because reading never pauses: a time limit in the same thread as the work cannot
- * fire until the work is over. One file, because a thread starts from a file on disk, and what
+ * A process of its own, because reading never pauses: a time limit beside the work cannot fire
+ * until the work is over. One file, because a process starts from a file on disk, and what
  * Next leaves on disk is its own bundle and not the modules this needs.
  */
 import { mkdirSync } from "node:fs";
