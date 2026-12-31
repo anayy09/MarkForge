@@ -23,7 +23,9 @@ import { dropUnsupported, verify, type UnsupportedSentence, type VerificationRes
 import { buildManifest, type ProvenanceManifest } from "./emit.js";
 import { counterDescription, type Registry, type TargetProfile } from "./targets.js";
 import { makeUnit, type ContextUnit, type DocumentRole, type UnitCategory, type UnitSource } from "./units.js";
+import { filesOf, folderOf, inFolder, recordOf, type MadeFile, type RuleRecord } from "./project/existing.js";
 import type { ProjectFile, Rule, RuleSection, RuleSource } from "./project/rules.js";
+import type { PreparedProject } from "./project/settle.js";
 
 const AGENTIFY = { kind: "rule" as const, name: "@markforge/agentify", version: "0.1.0" };
 
@@ -329,6 +331,32 @@ export function compileRules(rules: readonly Rule[], options: Pick<CompileOption
     },
     options,
   );
+}
+
+/**
+ * All agent files of a project: what is there, with the new rules in it, and a pair for each folder
+ * that has rules of its own. `without` names lines of the files that are there which a person took out.
+ */
+export function writeProject(
+  rules: readonly Rule[],
+  project: Pick<PreparedProject, "files" | "existing">,
+  options: Pick<CompileOptions, "registry" | "budgetOverride"> & { without?: ReadonlyMap<string, ReadonlySet<number>>; record?: RuleRecord },
+): { files: MadeFile[]; record: RuleRecord; passed: boolean } {
+  let passed = true;
+  const write = (mine: readonly Rule[]): string => {
+    const made = compileRules(mine, { registry: options.registry, targets: ["agents-md"], files: project.files, ...(options.budgetOverride !== undefined ? { budgetOverride: options.budgetOverride } : {}) });
+    passed &&= made.passed;
+    return made.results[0]?.files[0]?.content ?? "";
+  };
+  const folders = [...new Set(["", ...rules.map((r) => r.folder ?? ""), ...project.existing.map((f) => folderOf(f.path))])].sort();
+  const pairs = folders.map((folder) => ({ folder, rules: rules.filter((r) => (r.folder ?? "") === folder) }));
+  const before = new Map(project.existing.map((f) => [f.path, f.text]));
+  return {
+    // A file that would be the same is no file to write.
+    files: pairs.flatMap((p) => filesOf(p.folder, p.rules, project.existing, write, options.without)).filter((f) => before.get(f.path) !== f.content),
+    record: recordOf(pairs.map((p) => ({ path: inFolder(p.folder, "AGENTS.md"), rules: p.rules })), options.record),
+    passed,
+  };
 }
 
 const UNIT_OF: Record<RuleSection, UnitCategory> = {

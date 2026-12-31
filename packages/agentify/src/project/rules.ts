@@ -43,6 +43,8 @@ export interface Rule {
   /** For a command: whether the project's own checks run it. */
   runsInCi?: boolean;
   doubts: Doubt[];
+  /** The part of a large project it is for. Absent for the whole project. */
+  folder?: string;
   /** Whether an agent would likely go wrong without it, by the second reader. */
   isKey?: boolean;
 }

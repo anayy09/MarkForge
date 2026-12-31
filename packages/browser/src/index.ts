@@ -381,4 +381,4 @@ export type {
 
 export { chooseAgentFiles, readAgentProject, settleAgentRules, writeAgentFiles } from "./agent-files.js";
 export type { AgentProject, AgentRules, AgentSource } from "./agent-files.js";
-export type { ChosenFile, Doubt, Dropped, FileChoice, LeftOut, ListedFile, PreparedProject, ProposedRule, Removed, Review, Rule, RuleSection } from "@markforge/agentify";
+export type { ChosenFile, Doubt, Dropped, FileChoice, LeftOut, ListedFile, MadeFile, Outdated, PreparedProject, ProposedRule, Removed, Review, Rule, RuleSection } from "@markforge/agentify";
