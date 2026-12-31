@@ -1,39 +1,39 @@
 /** Word's equation markup to TeX. */
-import { attr, boolVal, childElements, childNamed, childrenNamed, parseXml, textOf, val, type XmlElement } from "@markforge/ooxml";
+import { attr, boolVal, childElements, childNamed, childrenNamed, parseXml, table, textOf, val, type XmlElement } from "@markforge/ooxml";
 import { plainLetter } from "./formula.js";
 import { commandFor, FUNCTIONS } from "./symbols.js";
 
-const ACCENTS: Record<string, string> = {
+const ACCENTS = table<string>({
   "\u0302": "hat", "^": "hat", "\u030c": "check", "\u0303": "tilde", "~": "tilde", "\u0301": "acute", "\u0300": "grave",
   "\u0306": "breve", "\u0307": "dot", "\u0308": "ddot", "\u20db": "dddot", "…": "dddot", "\u20dc": "ddddot", "\u030a": "mathring",
   "\u20d7": "vec", "→": "vec", "\u20d1": "vec", "\u20d6": "overleftarrow", "\u20e1": "overleftrightarrow",
   "\u0305": "bar", "¯": "bar", "‾": "bar", "\u0304": "bar",
-};
+});
 /** What each accent is called when it spans several letters. */
-const WIDE_ACCENTS: Record<string, string> = { hat: "widehat", tilde: "widetilde", vec: "overrightarrow", bar: "overline" };
+const WIDE_ACCENTS = table<string>({ hat: "widehat", tilde: "widetilde", vec: "overrightarrow", bar: "overline" });
 
-const BIG_OPERATORS: Record<string, string> = {
+const BIG_OPERATORS = table<string>({
   "∫": "\\int", "∬": "\\iint", "∭": "\\iiint", "∮": "\\oint", "∯": "\\oiint", "∰": "\\oiiint", "∑": "\\sum", "∏": "\\prod", "∐": "\\coprod",
   "⋃": "\\bigcup", "⋂": "\\bigcap", "⋁": "\\bigvee", "⋀": "\\bigwedge", "⨁": "\\bigoplus", "⨂": "\\bigotimes", "⨀": "\\bigodot",
   "⨄": "\\biguplus", "⨆": "\\bigsqcup",
-};
-const DELIMITERS: Record<string, string> = {
+});
+const DELIMITERS = table<string>({
   "(": "(", ")": ")", "[": "[", "]": "]", "{": "\\{", "}": "\\}", "|": "|", "∣": "|", "‖": "\\|", "∥": "\\|",
   "⟨": "\\langle", "⟩": "\\rangle", "〈": "\\langle", "〉": "\\rangle", "⌊": "\\lfloor", "⌋": "\\rfloor", "⌈": "\\lceil", "⌉": "\\rceil", "/": "/",
-};
-const MATRIX_ENVIRONMENTS: Record<string, string> = {
+});
+const MATRIX_ENVIRONMENTS = table<string>({
   "()": "pmatrix", "[]": "bmatrix", "{}": "Bmatrix", "||": "vmatrix", "∣∣": "vmatrix", "‖‖": "Vmatrix", "∥∥": "Vmatrix", "{": "cases",
-};
-const LABELLED_ARROWS: Record<string, string> = {
+});
+const LABELLED_ARROWS = table<string>({
   "→": "xrightarrow", "⟶": "xrightarrow", "←": "xleftarrow", "⟵": "xleftarrow", "⇒": "xRightarrow", "⇐": "xLeftarrow",
   "↔": "xleftrightarrow", "⇔": "xLeftrightarrow", "⇌": "xrightleftharpoons", "↪": "xhookrightarrow", "↩": "xhookleftarrow", "↦": "xmapsto",
-};
-const GROUP_SIGNS: Record<string, [above: string, below: string]> = {
+});
+const GROUP_SIGNS = table<[above: string, below: string]>({
   "⏞": ["overbrace", "overbrace"], "⏟": ["underbrace", "underbrace"], "⏜": ["overparen", "overparen"], "⏝": ["underparen", "underparen"],
-};
-const ALPHABETS: Record<string, string> = {
+});
+const ALPHABETS = table<string>({
   "double-struck": "mathbb", script: "mathcal", fraktur: "mathfrak", "sans-serif": "mathsf", monospace: "mathtt",
-};
+});
 /** The sizes `\big` and its relatives stand for, in em, largest first. */
 const BIG_SIZES: [number, string][] = [[2.7, "Bigg"], [2.1, "bigg"], [1.5, "Big"], [0, "big"]];
 /** Matches `BASE_SIZE` in the writer: half-points a fixed-size delimiter is measured in. */
@@ -75,8 +75,17 @@ const escapeText = (s: string): string => s.replace(/[\\{}$%#_&^~]/g, (c) => TEX
 
 const group = (tex: string): string => `{${tex}}`;
 
+/** Commands TeX replaces by several others, so that a script would take in only the first. */
+const LONG_COMMANDS = new Set([...FUNCTIONS, "ldots", "cdots", "vdots", "ddots", "neq", "notin"]);
+
 /** A script of one letter, digit or symbol needs no braces: `x_i^2`. */
-const script = (tex: string): string => (/^(?:[a-zA-Z0-9]|\\[a-zA-Z]+)$/.test(tex) ? tex : group(tex));
+function script(tex: string): string {
+  const command = /^\\([a-zA-Z]+)$/.exec(tex)?.[1];
+  return /^[a-zA-Z0-9]$/.test(tex) || (command !== undefined && !LONG_COMMANDS.has(command)) ? tex : group(tex);
+}
+
+/** A stroke through the character before it. */
+const STROKE = "\u0338";
 
 /** TeX accepts one letter or one command as a script's base. Most others need braces. */
 function scriptBase(tex: string, element: XmlElement | undefined): string {
@@ -198,9 +207,12 @@ class OmmlReader {
 
   private characters(text: string): string {
     return join(
-      ...[...text].map((char) => {
+      ...(text.normalize("NFC").match(/.\u0338?/gsu) ?? []).map((char): string => {
         const command = commandFor(char);
         if (command !== undefined) return command;
+        // Most struck-out signs have no name of their own: `\not\subset`.
+        const [struck, stroke] = char.normalize("NFD");
+        if (stroke === STROKE) return join("\\not", this.characters(struck!));
         const styled = plainLetter(char);
         if (styled) {
           const { alphabet, bold, italic } = styled.style;
@@ -237,6 +249,8 @@ class OmmlReader {
     const wrap = (command: string, letters: RegExp): string =>
       join(...text.split(letters).filter(Boolean).map((s) => (letters.test(s) ? `\\${command}{${this.characters(s)}}` : this.characters(s))));
     const lettersAndDigits = /([\p{L}\p{N}]+)/u;
+
+    if (text.normalize("NFC").includes(STROKE)) return this.characters(text);
 
     const alphabet = script === undefined ? undefined : ALPHABETS[script];
     if (alphabet) return wrap(alphabet, lettersAndDigits);

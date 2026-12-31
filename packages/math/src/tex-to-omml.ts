@@ -124,6 +124,8 @@ class OmmlWriter {
 
   private run(text: string, style: LetterStyle, options: { words?: boolean; size?: number } = {}): string {
     if (text === "") return "";
+    // Temml writes `\not=` as an equals sign and a stroke. Word would draw the two side by side.
+    const composed = text.normalize("NFC");
     let math = "";
     if (options.words) math = "<m:nor/>";
     else {
@@ -134,7 +136,7 @@ class OmmlWriter {
     }
     return element(
       "r",
-      `${math ? element("rPr", math) : ""}${runProperties(style, this.color, options.size)}<m:t xml:space="preserve">${encodeEntities(text)}</m:t>`,
+      `${math ? element("rPr", math) : ""}${runProperties(style, this.color, options.size)}<m:t xml:space="preserve">${encodeEntities(composed)}</m:t>`,
     );
   }
 

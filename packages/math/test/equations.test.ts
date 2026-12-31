@@ -255,6 +255,27 @@ describe("equation numbers", () => {
   });
 });
 
+describe("signs with a stroke, and scripts that are commands", () => {
+  // Temml writes a sign and a combining stroke, which Word draws as two things side by side.
+  it.each([
+    ["a \\not= b", "≠", "a\\neq b"],
+    ["a \\not\\in B", "∉", "a\\notin B"],
+    ["A \\not\\subset B", "⊄", "A\\not\\subset B"],
+    ["A \\not\\equiv B", "≢", "A\\not\\equiv B"],
+    ["\\not x", "x\u0338", "\\not x"],
+  ])("%s is one character in Word and comes back", (tex, sign, tidy) => {
+    expect(letters(omml(tex))).toContain(sign);
+    expect(back(tex)).toBe(tidy);
+  });
+
+  // `x_\min` stops with an error in TeX: a script takes one token, and `\min` is several.
+  it.each(["x_{\\min}", "x^{\\max}", "y_{\\log}", "a_{\\ldots}"])("keeps the braces of %s", (tex) => {
+    expect(back(tex)).toBe(tex);
+  });
+
+  it("still writes a plain symbol without them", () => expect(back("x_{\\infty}^{\\alpha}")).toBe("x_\\infty^\\alpha"));
+});
+
 describe("TeX to Typst", () => {
   const typst = (tex: string): string => {
     const r = texToTypst(tex, { display: true });
