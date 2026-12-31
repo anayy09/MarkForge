@@ -1058,6 +1058,7 @@ Exit codes:
 | 3 | `fmt --check` found files needing changes |
 | 4 | Fidelity regression against baseline (`check`) |
 | 5 | Agentify verification gate failed: traceability below `required`, or a scaffolding violation |
+| 6 | `agentify --check` found lines in an agent file that no longer fit the project |
 
 Every code in this table has a test that produces it — `describe("SPEC §8 exit codes")` in
 `packages/cli/test/cli.test.ts`, added 2026-08-02. Two of them had none before: 4 had no
@@ -1355,7 +1356,12 @@ the settings files that say how it runs. Output is `AGENTS.md`, and a `CLAUDE.md
    person accepts it. Without a person, `--llm` lists it and leaves it out, unless `--include-held` is given.
 8. **Write.** At most 40 lines to start with. `AGENTS.md` passes the gate of §10.6, with the quote as the source.
 
-The command MUST NOT replace an `AGENTS.md` or `CLAUDE.md` that MarkForge has no record of writing.
+**Files that are there (ADR-0028).** New lines MUST be added to an `AGENTS.md` that exists, and every other byte of it
+MUST stay. A rule MUST NOT name an agent file as its source. In a project of two or more packages, at least three rules
+from one package's own files go into `<package>/AGENTS.md`.
+
+**Without a model.** `--settings-only` writes what the settings files say. `--check` writes nothing: it names each line of the
+agent files whose command, path, version or recorded source is gone, and exits 6 when there is one.
 
 ---
 

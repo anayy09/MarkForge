@@ -145,9 +145,9 @@ remember them. The answer key was written by one of our own test agents.
 
 ### 5. Living with a file
 
-- [ ] E-1 Open a project that has an `AGENTS.md`: what a person wrote stays, and additions are shown as such.
-- [ ] E-2 The GitHub Action says which rules have lost their source, and suggests a change. It commits nothing.
-- [ ] E-3 Rules for one folder of a large project go into that folder's own file.
+- [x] E-1 Open a project that has an `AGENTS.md`: what a person wrote stays, and additions are shown as such.
+- [x] E-2 The GitHub Action says which rules have lost their source, and suggests a change. It commits nothing.
+- [x] E-3 Rules for one folder of a large project go into that folder's own file.
 
 ### 6. Proof
 

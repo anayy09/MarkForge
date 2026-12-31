@@ -38,6 +38,7 @@ behalf and is open to reversal at review.
 | [0025](0025-html-is-read-by-a-standard-parser.md) | HTML is read by a standard parser, and what we write is made safe | Accepted |
 | [0026](0026-the-page-converts-in-a-worker.md) | The web page converts in a worker and previews what it made | Accepted |
 | [0027](0027-the-website-asks-a-model-for-agent-files.md) | The website asks a language model for agent files, and proves what it says | Accepted |
+| [0028](0028-what-a-person-wrote-in-an-agent-file-stays.md) | What a person wrote in an agent file stays, and a changed source is pointed out | Accepted |
 
 ## Records that deviate from the brief
 
