@@ -21,7 +21,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import type { DiagnosticBag, MarkForgeDocument } from "@markforge/ir";
-import { renderPdf, type PdfFont } from "@markforge/render-pdf";
+import { renderPdf, type PdfDesign, type PdfFont } from "@markforge/render-pdf";
 
 /**
  * The fonts in `fonts/`. Libertinus Serif is the text, Libertinus Math the equations, and DejaVu
@@ -82,9 +82,9 @@ export async function createNodeCompiler(dir = fontsDir()): Promise<(source: str
 
 /** The PDF writer every Node surface gives to `@markforge/core`, which declares its shape. */
 export function createNodePdfRenderer(options: { fontsDir?: string } = {}) {
-  return async function renderPdfNode(document: MarkForgeDocument): Promise<{ bytes: Uint8Array; diagnostics: DiagnosticBag }> {
+  return async function renderPdfNode(document: MarkForgeDocument, design?: PdfDesign): Promise<{ bytes: Uint8Array; diagnostics: DiagnosticBag }> {
     const compile = await createNodeCompiler(options.fontsDir);
-    const { bytes, diagnostics } = await renderPdf(document, { compile, fonts: loadShippedFonts(options.fontsDir) });
+    const { bytes, diagnostics } = await renderPdf(document, { compile, fonts: loadShippedFonts(options.fontsDir), ...(design ? { design } : {}) });
     return { bytes, diagnostics };
   };
 }

@@ -132,8 +132,8 @@ export async function loadPdfRenderer(
   // `fonts` is handed to `renderPdf` as well as to the compiler. It reaches the compiler
   // through `init` above; passing it here too is what keeps the *diagnostics* identical to
   // the Node surfaces', which emit no font warning because they supply a non-empty array.
-  const render: BrowserPdfRenderer = async (document) => {
-    const r = await renderPdf(document, { compile, fonts: options.fonts });
+  const render: BrowserPdfRenderer = async (document, design) => {
+    const r = await renderPdf(document, { compile, fonts: options.fonts, ...(design ? { design } : {}) });
     return { bytes: r.bytes, diagnostics: r.diagnostics };
   };
 

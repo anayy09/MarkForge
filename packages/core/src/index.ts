@@ -197,7 +197,14 @@ export type PdfReader = (
  */
 export type PdfRenderer = (
   document: MarkForgeDocument,
+  design?: PdfDesign,
 ) => Promise<{ bytes: Uint8Array; diagnostics: DiagnosticBag }>;
+
+/**
+ * What a PDF shares with a Word file: the look, the page and what is printed around the text.
+ * Without it a PDF has the Report look on A4 with page numbers.
+ */
+export type PdfDesign = Pick<DocxRenderOptions, "look" | "page" | "pageNumbers" | "header" | "footer" | "tableOfContents" | "titleBlock">;
 
 export interface ConvertOptions {
   from?: Format;
@@ -215,7 +222,7 @@ export interface ConvertOptions {
    */
   images?: ImageOptions;
   /** The PDF writer. Absent means this build cannot write PDFs, and `render` says so by name. */
-  pdf?: { render: PdfRenderer };
+  pdf?: { render: PdfRenderer; design?: PdfDesign };
   /** Collect the inference decision log for `--explain`. */
   explain?: boolean;
   /** Optional, opt-in, and off by default. See `Assist`. */
@@ -379,7 +386,7 @@ export async function render(
             `an ambient one). Convert to md, docx, or html instead.`,
         );
       }
-      return await options.pdf.render(document);
+      return await options.pdf.render(document, options.pdf.design);
     }
     case "pptx":
     case "xlsx":
