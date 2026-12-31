@@ -34,7 +34,7 @@ export interface ConvertRequest {
   path: string;
   options?: Pick<
     BrowserConvertOptions,
-    "markdown" | "html" | "docx" | "infer" | "parse" | "referenceDoc"
+    "markdown" | "html" | "docx" | "infer" | "markdownInput" | "referenceDoc"
   >;
   /** Blobs, because sending one costs nothing: the bytes are read only when used. */
   pictures?: Picture[];

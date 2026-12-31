@@ -83,7 +83,7 @@ export function requestFor(
       ...(to === "docx" ? { docx: wordOptions(settings.docx, region, template !== null) } : {}),
       ...(to === "docx" && template ? { referenceDoc: template.bytes } : {}),
       ...(settings.infer ? {} : { infer: false as const }),
-      ...(settings.tidyAssistant && source.from === "md" ? { parse: { cleanAssistantText: true } } : {}),
+      ...(settings.tidyAssistant && source.from === "md" ? { markdownInput: { cleanAssistantText: true } } : {}),
     },
   };
 }

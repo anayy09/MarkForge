@@ -143,14 +143,14 @@ export interface BrowserConvertOptions {
    */
   images?: ConvertOptions["images"];
   /** Reader options. `cleanAssistantText` tidies text copied from an AI chat (Markdown input). */
-  parse?: BrowserParseOptions;
+  markdownInput?: BrowserMarkdownInputOptions;
   /** `false` means no heading promotion: evidence stays evidence (the CLI's `--no-infer`). */
   infer?: ConvertOptions["infer"];
   /** Collect the inference decision log, the CLI's `--explain`. */
   explain?: boolean;
 }
 
-export interface BrowserParseOptions {
+export interface BrowserMarkdownInputOptions {
   cleanAssistantText?: boolean;
 }
 
@@ -238,7 +238,7 @@ export async function convertInBrowser(
     ...(options.markdown ? { markdown: options.markdown } : {}),
     ...(options.html ? { html: options.html } : {}),
     ...(options.images ? { images: options.images } : {}),
-    ...(options.parse ? { parse: options.parse } : {}),
+    ...(options.markdownInput ? { markdownInput: options.markdownInput } : {}),
     ...(options.infer !== undefined ? { infer: options.infer } : {}),
     ...(options.explain ? { explain: true } : {}),
     // Passed straight through. Nothing is assembled here — see `BrowserPdfRenderer`.
