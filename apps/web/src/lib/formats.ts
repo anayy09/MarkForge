@@ -1,10 +1,15 @@
-import type { BrowserInputFormat, BrowserOutputFormat } from "@markforge/browser";
+import type { BrowserInputFormat } from "@markforge/browser";
 
 export type Format = "md" | "docx" | "html" | "pptx" | "xlsx" | "pdf";
 export type OutputFormat = "md" | "docx" | "html" | "pdf";
 
-/** Where a format can be read. `server` means the bytes have to leave the browser. */
-export type ReadSite = "browser" | "server" | "no";
+/**
+ * Formats that work in the engine and are not good enough to offer yet.
+ *
+ * This list is the only switch. Delete an entry and the format appears in the file picker, the
+ * drop zone, the messages and the "convert to" row; nothing else has to change.
+ */
+const NOT_OFFERED: readonly string[] = ["html input", "xlsx input", "pptx input", "pdf output"];
 
 export interface FormatInfo {
   id: Format;
@@ -13,88 +18,87 @@ export interface FormatInfo {
   mime: string;
   /** Text formats can be shown and edited in the source pane. Binary ones cannot. */
   text: boolean;
-  read: ReadSite;
-  write: boolean;
-  /**
-   * Why a format is not readable here, in the engine's own words. Quoted from
-   * `packages/browser/src/index.ts`'s REFUSAL table so the UI and the engine cannot disagree
-   * about the reason.
-   */
-  readNote?: string;
-  writeNote?: string;
+  /** `server` means the file has to be sent to our server to be read, after asking. */
+  read: "browser" | "server";
 }
 
 export const FORMATS: Record<Format, FormatInfo> = {
   md: {
     id: "md", label: "Markdown", ext: "md", mime: "text/markdown; charset=utf-8",
-    text: true, read: "browser", write: true,
+    text: true, read: "browser",
   },
   docx: {
-    id: "docx", label: "DOCX", ext: "docx",
+    id: "docx", label: "Word", ext: "docx",
     mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    text: false, read: "browser", write: true,
+    text: false, read: "browser",
   },
   html: {
     id: "html", label: "HTML", ext: "html", mime: "text/html; charset=utf-8",
-    text: true, read: "browser", write: true,
+    text: true, read: "browser",
   },
   pdf: {
     id: "pdf", label: "PDF", ext: "pdf", mime: "application/pdf",
-    text: false, read: "server", write: true,
-    readNote:
-      "Reading a PDF needs the pdf.js adapter, which still reaches for node:module, node:path " +
-      "and node:zlib. It is not browser-capable, only deferred.",
-    writeNote:
-      "Written here through the Typst compiler, compiled to WebAssembly and fetched on demand.",
+    text: false, read: "server",
   },
   pptx: {
-    id: "pptx", label: "PPTX", ext: "pptx",
+    id: "pptx", label: "PowerPoint", ext: "pptx",
     mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-    text: false, read: "server", write: false,
-    readNote:
-      "PPTX is readable in Node but is left out of the browser bundle, to keep the eager " +
-      "download to the DOCX, Markdown and HTML path.",
-    writeNote:
-      "Nobody asked MarkForge to generate a presentation, and building it on speculation " +
-      "would be machinery with no user.",
+    text: false, read: "server",
   },
   xlsx: {
-    id: "xlsx", label: "XLSX", ext: "xlsx",
+    id: "xlsx", label: "Excel", ext: "xlsx",
     mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    text: false, read: "server", write: false,
-    readNote:
-      "XLSX is readable in Node but is left out of the browser bundle, for the same reason " +
-      "as PPTX.",
-    writeNote:
-      "Nobody asked MarkForge to generate a spreadsheet, and building it on speculation " +
-      "would be machinery with no user.",
+    text: false, read: "server",
   },
 };
 
-export const INPUT_FORMATS = ["md", "docx", "html", "pptx", "xlsx", "pdf"] as const;
-export const OUTPUT_FORMATS = ["md", "docx", "html", "pdf"] as const;
+const ALL_INPUTS = ["md", "docx", "html", "pdf", "pptx", "xlsx"] as const;
+const ALL_OUTPUTS = ["docx", "md", "html", "pdf"] as const;
 
-/** Formats the engine reads without a server. Mirrors BROWSER_INPUT_FORMATS. */
-export const BROWSER_READS: readonly BrowserInputFormat[] = ["md", "docx", "html"];
-export const BROWSER_WRITES: readonly BrowserOutputFormat[] = ["md", "docx", "html", "pdf"];
+export const INPUT_FORMATS = ALL_INPUTS.filter((f) => !NOT_OFFERED.includes(`${f} input`));
+export const OUTPUT_FORMATS = ALL_OUTPUTS.filter((f) => !NOT_OFFERED.includes(`${f} output`));
 
+const EXTENSIONS: Record<string, Format> = {
+  md: "md", markdown: "md", mdown: "md", mkd: "md", txt: "md", text: "md",
+  html: "html", htm: "html",
+  docx: "docx", dotx: "docx",
+  pdf: "pdf", pptx: "pptx", xlsx: "xlsx",
+};
+
+/** Plain text counts as Markdown: every text file is one, and people save it as `.txt`. */
 export function formatFromName(name: string): Format | undefined {
-  const ext = name.toLowerCase().split(".").pop() ?? "";
-  if (ext === "md" || ext === "markdown") return "md";
-  if (ext === "htm" || ext === "html") return "html";
-  if (ext === "docx" || ext === "pptx" || ext === "xlsx" || ext === "pdf") return ext;
-  return undefined;
+  const file = name.split(/[\\/]/).pop() ?? name;
+  const dot = file.lastIndexOf(".");
+  if (dot < 0) return undefined;
+  const ext = file.slice(dot + 1).toLowerCase();
+  return Object.hasOwn(EXTENSIONS, ext) ? EXTENSIONS[ext] : undefined;
 }
 
-export function isOutputFormat(f: Format): f is OutputFormat {
-  return f === "md" || f === "docx" || f === "html" || f === "pdf";
+/** For the file picker: everything readable here, plus archives and the pictures beside it. */
+export const PICKER_ACCEPT = [
+  ...Object.entries(EXTENSIONS)
+    .filter(([, f]) => (INPUT_FORMATS as readonly Format[]).includes(f))
+    .map(([ext]) => `.${ext}`),
+  ".zip",
+  "image/*",
+].join(",");
+
+/** What someone loading this format most likely wants out of it. */
+export function defaultTarget(from: Format): OutputFormat {
+  return from === "md" || from === "html" ? "docx" : "md";
+}
+
+export const readInBrowser = (f: Format): f is BrowserInputFormat => FORMATS[f].read === "browser";
+
+export function withExtension(name: string, ext: string): string {
+  return `${name.replace(/\.[^./\\]+$/, "")}.${ext}`;
 }
 
 /* --------------------------------------------------------------------------------------
- * Renderer options
+ * Settings
  *
- * Values and defaults are the renderer's own, loaded from public/markforge/flavors.json,
- * which prepare-assets.mjs writes from the built package. Nothing here is retyped.
+ * Markdown values and defaults are the renderer's own, loaded from public/markforge/flavors.json,
+ * which prepare-assets.mjs writes from the built package. Nothing there is retyped here.
  */
 
 export interface FlavorPresetInfo {
@@ -117,6 +121,8 @@ export interface FlavorData {
   presets: FlavorPresetInfo[];
 }
 
+export type RevisionMode = "clean" | "showInsertions" | "showAll";
+
 export interface MarkdownSettings {
   flavor: string;
   headings: "atx" | "setext";
@@ -128,9 +134,9 @@ export interface MarkdownSettings {
   revisionMode: RevisionMode;
   lineWidth: number;
   tables: "auto" | "gfm" | "html";
+  images: "files" | "embed" | "omit";
+  comments: boolean;
 }
-
-export type RevisionMode = "clean" | "showInsertions" | "showAll";
 
 export interface HtmlSettings {
   fullDocument: boolean;
@@ -139,26 +145,34 @@ export interface HtmlSettings {
   lang: string;
 }
 
-export interface DocxSettings {
-  onMissingStyle: "warn" | "error" | "synthesize";
+export type Look = "report" | "academic" | "minimal";
+export type PageSize = "letter" | "a4";
+export type Margins = "normal" | "narrow" | "wide";
+
+export interface WordSettings {
+  look: Look;
+  /** `auto` is the paper of the reader's region, or the template's own when there is one. */
+  pageSize: PageSize | "auto";
+  orientation: "portrait" | "landscape";
+  margins: Margins;
+  pageNumbers: boolean;
+  tableOfContents: boolean;
+  titleBlock: boolean;
+  header: string;
+  footer: string;
   revisionMode: RevisionMode;
 }
 
 export interface Settings {
   markdown: MarkdownSettings;
   html: HtmlSettings;
-  docx: DocxSettings;
-  /** The CLI's `--no-infer`. Off means headings are never promoted from evidence. */
+  docx: WordSettings;
+  /** Off means bold or large text is never turned into a heading. */
   infer: boolean;
+  /** Tidy text copied from an AI chat before converting it. */
+  tidyAssistant: boolean;
 }
 
-/**
- * The renderer defaults for everything except Markdown.
- *
- * Markdown's come from flavors.json. These two do not have an exported defaults object to
- * read, so they are written here and are the only retyped defaults in the app. `title` and
- * `lang` are empty because the renderer's default is to omit them, not to guess.
- */
 export const HTML_DEFAULTS: HtmlSettings = {
   fullDocument: true,
   headingIds: true,
@@ -166,22 +180,37 @@ export const HTML_DEFAULTS: HtmlSettings = {
   lang: "",
 };
 
-/**
- * `synthesize`, not `warn`.
- *
- * `@markforge/core` forces this for every surface: a reader that stopped at a missing style
- * would make four surfaces disagree depending on which reference document each was given.
- */
-export const DOCX_DEFAULTS: DocxSettings = {
-  onMissingStyle: "synthesize",
+export const WORD_DEFAULTS: WordSettings = {
+  look: "report",
+  pageSize: "auto",
+  orientation: "portrait",
+  margins: "normal",
+  pageNumbers: false,
+  tableOfContents: false,
+  titleBlock: true,
+  header: "",
+  footer: "",
   revisionMode: "clean",
 };
 
-export const REVISION_MODES = [
-  { value: "clean", label: "clean", note: "accept insertions, drop deletions" },
-  { value: "showInsertions", label: "showInsertions", note: "mark what was added" },
-  { value: "showAll", label: "showAll", note: "mark both" },
-] as const;
+export const MARGIN_MM: Record<Margins, number> = { normal: 25.4, narrow: 12.7, wide: 38 };
+
+/** Regions where paper is US Letter. Everywhere else it is A4. */
+const LETTER_REGIONS = new Set([
+  "US", "CA", "MX", "PH", "CL", "CO", "VE", "CR", "SV", "GT", "NI", "PA", "DO", "PR",
+]);
+
+export function pageSizeForRegion(languages: readonly string[]): PageSize {
+  for (const tag of languages) {
+    try {
+      const region = new Intl.Locale(tag).maximize().region;
+      if (region) return LETTER_REGIONS.has(region) ? "letter" : "a4";
+    } catch {
+      // Not a language tag. Try the next one.
+    }
+  }
+  return "a4";
+}
 
 /** The effective Markdown options for a flavour, before any user override. */
 export function effectiveMarkdown(data: FlavorData, flavor: string): MarkdownSettings {
@@ -194,9 +223,7 @@ export function effectiveMarkdown(data: FlavorData, flavor: string): MarkdownSet
  *
  * The renderer resolves `{ ...DEFAULT_MD_OPTIONS, ...preset.stringify, ...options }`, so an
  * explicit value wins over the flavour that would otherwise have set it. Sending every field
- * would therefore pin the flavour's own spelling choices to whatever the panel happened to
- * show, and a conversion left entirely on defaults would stop being byte-identical to the
- * one the CLI does with no flags. Sending only overrides keeps both properties.
+ * would pin the flavour's own spelling to whatever the panel happened to show.
  */
 export function markdownOverrides(
   data: FlavorData,
@@ -221,29 +248,44 @@ export function htmlOverrides(current: HtmlSettings): Record<string, unknown> {
   return out;
 }
 
-export function docxOverrides(current: DocxSettings): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  if (current.onMissingStyle !== DOCX_DEFAULTS.onMissingStyle) {
-    out["onMissingStyle"] = current.onMissingStyle;
-  }
-  if (current.revisionMode !== DOCX_DEFAULTS.revisionMode) out["revisionMode"] = current.revisionMode;
-  return out;
-}
+/**
+ * The Word writer's options.
+ *
+ * With the user's own Word file as the style, only what they changed is sent: page size, margins
+ * and look are that file's business, and sending a default would override it.
+ */
+export function wordOptions(
+  current: WordSettings,
+  region: PageSize,
+  hasTemplate: boolean,
+): Record<string, unknown> {
+  const page: Record<string, unknown> = {};
+  if (current.pageSize !== "auto") page["size"] = current.pageSize;
+  else if (!hasTemplate) page["size"] = region;
+  if (current.orientation !== WORD_DEFAULTS.orientation) page["orientation"] = current.orientation;
+  if (current.margins !== WORD_DEFAULTS.margins) page["marginMm"] = MARGIN_MM[current.margins];
 
-export function countOverrides(data: FlavorData, s: Settings): number {
-  return (
-    Object.keys(markdownOverrides(data, s.markdown)).length +
-    Object.keys(htmlOverrides(s.html)).length +
-    Object.keys(docxOverrides(s.docx)).length +
-    (s.infer ? 0 : 1)
-  );
+  return {
+    ...(hasTemplate ? {} : { look: current.look }),
+    ...(Object.keys(page).length ? { page } : {}),
+    ...(current.pageNumbers ? { pageNumbers: true } : {}),
+    ...(current.tableOfContents ? { tableOfContents: true } : {}),
+    ...(current.titleBlock ? {} : { titleBlock: false }),
+    ...(current.header.trim() ? { header: current.header.trim() } : {}),
+    ...(current.footer.trim() ? { footer: current.footer.trim() } : {}),
+    ...(current.revisionMode !== "clean" ? { revisionMode: current.revisionMode } : {}),
+  };
 }
 
 export function defaultSettings(data: FlavorData): Settings {
   return {
     markdown: effectiveMarkdown(data, data.defaults.flavor),
     html: { ...HTML_DEFAULTS },
-    docx: { ...DOCX_DEFAULTS },
+    docx: { ...WORD_DEFAULTS },
     infer: true,
+    tidyAssistant: false,
   };
 }
+
+export const isDefault = (data: FlavorData, s: Settings): boolean =>
+  JSON.stringify(s) === JSON.stringify(defaultSettings(data));

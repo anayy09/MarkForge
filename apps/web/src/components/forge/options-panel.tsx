@@ -1,290 +1,459 @@
 "use client";
 
-import { ArrowCounterClockwise } from "@phosphor-icons/react";
+import { useRef, useState } from "react";
+import { ArrowCounterClockwise, CaretDown, UploadSimple } from "@phosphor-icons/react";
 import { ControlGroup, NumberField, Select, TextField, Toggle } from "@/components/ui/controls";
-import { Chip } from "@/components/ui/primitives";
 import {
-  REVISION_MODES,
-  countOverrides,
   defaultSettings,
   effectiveMarkdown,
+  isDefault,
   type FlavorData,
+  type Format,
   type MarkdownSettings,
   type OutputFormat,
+  type PageSize,
   type Settings,
+  type WordSettings,
 } from "@/lib/formats";
+import type { Template } from "@/lib/storage";
 
 /**
- * Every renderer option the browser surface can express, and nothing it cannot.
+ * The choices for the chosen result, and only those.
  *
- * The panel shows the options for the *target* format only. Showing all three at once was the
- * first draft and it made the DOCX writer's `onMissingStyle` look like it had some bearing on
- * a Markdown conversion, which is exactly the kind of quiet wrongness the rest of this
- * project spends its effort avoiding.
+ * What most people would want to change is on top. Everything that needs an explanation is
+ * under "More options", closed, because a panel full of switches reads as work to be done.
  */
 export function OptionsPanel({
+  from,
   to,
   settings,
   flavors,
+  region,
+  template,
   onChange,
+  onTemplate,
+  onRemoveTemplate,
+  onForget,
 }: {
+  from: Format | null;
   to: OutputFormat;
   settings: Settings;
   flavors: FlavorData;
+  region: PageSize;
+  template: Template | null;
   onChange: (next: Settings) => void;
+  onTemplate: (file: File) => void;
+  onRemoveTemplate: () => void;
+  onForget: () => void;
 }) {
-  const changed = countOverrides(flavors, settings);
-  const set = <K extends keyof Settings>(key: K, value: Settings[K]) =>
-    onChange({ ...settings, [key]: value });
+  // Closed on a phone, where it would sit between the result and what happened to it.
+  const [open, setOpen] = useState(false);
   const setMd = (patch: Partial<MarkdownSettings>) =>
-    set("markdown", { ...settings.markdown, ...patch });
-
-  const preset = flavors.presets.find((p) => p.id === settings.markdown.flavor);
+    onChange({ ...settings, markdown: { ...settings.markdown, ...patch } });
+  const setWord = (patch: Partial<WordSettings>) =>
+    onChange({ ...settings, docx: { ...settings.docx, ...patch } });
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="rule-b flex h-9 shrink-0 items-center gap-2 px-3">
-        <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-ink-faint">
+      <header className="rule-b flex h-10 shrink-0 items-center gap-2 px-3">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+          className="flex flex-1 items-center gap-2 py-2 font-mono text-[11px] uppercase tracking-[0.14em] text-ink-faint lg:hidden"
+        >
+          <CaretDown size={12} className={open ? "" : "-rotate-90"} />
+          Options
+        </button>
+        <span className="hidden font-mono text-[11px] uppercase tracking-[0.14em] text-ink-faint lg:inline">
           Options
         </span>
-        {changed > 0 ? (
-          <>
-            <Chip mono tone="accent">
-              {changed} changed
-            </Chip>
-            <button
-              type="button"
-              onClick={() => onChange(defaultSettings(flavors))}
-              className="ml-auto flex items-center gap-1 rounded-chip px-1.5 py-1 text-[11px] text-ink-muted transition-colors hover:bg-sunken hover:text-ink"
-            >
-              <ArrowCounterClockwise size={11} />
-              Reset
-            </button>
-          </>
-        ) : (
-          <span className="ml-auto text-[11px] text-ink-faint">all defaults</span>
+        {isDefault(flavors, settings) ? null : (
+          <button
+            type="button"
+            onClick={() => onChange(defaultSettings(flavors))}
+            className="ml-auto flex items-center gap-1 rounded-chip px-1.5 py-1 text-[11px] text-ink-muted transition-colors hover:bg-sunken hover:text-ink"
+          >
+            <ArrowCounterClockwise size={11} />
+            Reset
+          </button>
         )}
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <ControlGroup title="Pipeline">
-          <Toggle
-            label="Infer structure"
-            help="Off keeps evidence as evidence: bold 16pt text stays a bold paragraph instead of becoming a heading. The CLI spells this --no-infer."
-            checked={settings.infer}
-            onChange={(v) => set("infer", v)}
-          />
-        </ControlGroup>
-
-        {to === "md" ? (
-          <>
-            <ControlGroup title="Markdown flavour">
-              <Select
-                label="Flavour"
-                help={
-                  preset
-                    ? `Decides what can be expressed at all, not only how it is spelled.`
-                    : undefined
-                }
-                value={settings.markdown.flavor}
-                options={flavors.presets.map((p) => ({ value: p.id, label: p.displayName }))}
-                onChange={(flavor) => set("markdown", effectiveMarkdown(flavors, flavor))}
-              />
-              {preset ? <SyntaxMatrix preset={preset.syntax} /> : null}
-            </ControlGroup>
-
-            <ControlGroup title="Tables">
-              <Select
-                label="Merged cells"
-                help="A pipe table cannot express a merge. auto keeps such tables as HTML and loses nothing; gfm flattens them and reports the loss."
-                value={settings.markdown.tables}
-                options={[
-                  { value: "auto", label: "auto", note: "HTML only when merged" },
-                  { value: "gfm", label: "gfm", note: "always pipes, lossy" },
-                  { value: "html", label: "html", note: "always HTML" },
-                ]}
-                onChange={(tables) => setMd({ tables })}
-              />
-            </ControlGroup>
-
-            <ControlGroup title="Spelling">
-              <Select
-                label="Headings"
-                value={settings.markdown.headings}
-                options={[
-                  { value: "atx", label: "atx", note: "# Heading" },
-                  { value: "setext", label: "setext", note: "underlined, levels 1 and 2 only" },
-                ]}
-                onChange={(headings) => setMd({ headings })}
-              />
-              <div className="grid grid-cols-2 gap-3">
-                <Select
-                  label="Bullet"
-                  value={settings.markdown.bullet}
-                  options={[
-                    { value: "-", label: "-" },
-                    { value: "*", label: "*" },
-                    { value: "+", label: "+" },
-                  ]}
-                  onChange={(bullet) => setMd({ bullet })}
-                />
-                <Select
-                  label="Fence"
-                  value={settings.markdown.fence}
-                  options={[
-                    { value: "`", label: "`" },
-                    { value: "~", label: "~" },
-                  ]}
-                  onChange={(fence) => setMd({ fence })}
-                />
-                <Select
-                  label="Emphasis"
-                  value={settings.markdown.emphasis}
-                  options={[
-                    { value: "_", label: "_" },
-                    { value: "*", label: "*" },
-                  ]}
-                  onChange={(emphasis) => setMd({ emphasis })}
-                />
-                <Select
-                  label="Strong"
-                  value={settings.markdown.strong}
-                  options={[
-                    { value: "*", label: "**" },
-                    { value: "_", label: "__" },
-                  ]}
-                  onChange={(strong) => setMd({ strong })}
-                />
-              </div>
-              <Select
-                label="List indent"
-                value={settings.markdown.listIndent}
-                options={[
-                  { value: "one", label: "one", note: "one space past the marker" },
-                  { value: "tab", label: "tab" },
-                  { value: "mixed", label: "mixed" },
-                ]}
-                onChange={(listIndent) => setMd({ listIndent })}
-              />
-              <NumberField
-                label="Reflow width"
-                help="0 never reflows. Any other value rewraps paragraphs, which makes a one-word edit produce a diff spanning every following line."
-                value={settings.markdown.lineWidth}
-                min={0}
-                max={200}
-                onChange={(lineWidth) => setMd({ lineWidth })}
-              />
-            </ControlGroup>
-
-            <ControlGroup title="Tracked changes">
-              <Select
-                label="Revision mode"
-                value={settings.markdown.revisionMode}
-                options={REVISION_MODES.map((m) => ({ value: m.value, label: m.label, note: m.note }))}
-                onChange={(revisionMode) => setMd({ revisionMode })}
-              />
-            </ControlGroup>
-          </>
-        ) : null}
-
-        {to === "html" ? (
-          <ControlGroup title="HTML">
+      <div className={`min-h-0 flex-1 overflow-y-auto lg:block ${open ? "" : "hidden"}`}>
+        {from === null || from === "md" ? (
+          <ControlGroup title="Your text">
             <Toggle
-              label="Full document"
-              help="Off emits a fragment: no doctype, no head, no stylesheet."
-              checked={settings.html.fullDocument}
-              onChange={(fullDocument) => set("html", { ...settings.html, fullDocument })}
-            />
-            <Toggle
-              label="Heading ids"
-              help="Adds a stable id to every heading so fragments can link to it."
-              checked={settings.html.headingIds}
-              onChange={(headingIds) => set("html", { ...settings.html, headingIds })}
-            />
-            <TextField
-              label="Title"
-              help="Empty uses the document's own metadata, or omits the element."
-              placeholder="Quarterly review"
-              value={settings.html.title}
-              onChange={(title) => set("html", { ...settings.html, title })}
-            />
-            <TextField
-              label="Language"
-              help="Written to the lang attribute. Empty omits it rather than guessing."
-              placeholder="en"
-              value={settings.html.lang}
-              onChange={(lang) => set("html", { ...settings.html, lang })}
+              label="Tidy up AI answers"
+              help="Removes citation marks and stray symbols from text copied out of an AI chat, and reads its equations."
+              checked={settings.tidyAssistant}
+              onChange={(tidyAssistant) => onChange({ ...settings, tidyAssistant })}
             />
           </ControlGroup>
         ) : null}
 
         {to === "docx" ? (
-          <ControlGroup title="DOCX">
+          <WordOptions
+            settings={settings.docx}
+            set={setWord}
+            region={region}
+            template={template}
+            onTemplate={onTemplate}
+            onRemoveTemplate={onRemoveTemplate}
+          />
+        ) : null}
+
+        {to === "md" ? (
+          <ControlGroup title="Markdown">
             <Select
-              label="Missing style"
-              help="What to do when the reference document does not define a style the writer needs. Measured on a real publisher template: 8 of the 38 Pandoc names were present, so synthesize is the common path, not the edge case."
-              value={settings.docx.onMissingStyle}
-              options={[
-                { value: "synthesize", label: "synthesize", note: "create it" },
-                { value: "warn", label: "warn", note: "use Normal, report it" },
-                { value: "error", label: "error", note: "refuse" },
-              ]}
-              onChange={(onMissingStyle) => set("docx", { ...settings.docx, onMissingStyle })}
+              label="Written for"
+              value={settings.markdown.flavor}
+              options={flavors.presets.map((p) => ({ value: p.id, label: p.displayName }))}
+              onChange={(flavor) =>
+                onChange({
+                  ...settings,
+                  markdown: { ...effectiveMarkdown(flavors, flavor), images: settings.markdown.images },
+                })
+              }
             />
             <Select
-              label="Revision mode"
-              value={settings.docx.revisionMode}
-              options={REVISION_MODES.map((m) => ({ value: m.value, label: m.label, note: m.note }))}
-              onChange={(revisionMode) => set("docx", { ...settings.docx, revisionMode })}
+              label="Pictures"
+              help={
+                settings.markdown.images === "embed"
+                  ? "One file, but a large one, and some programs do not show such pictures."
+                  : settings.markdown.images === "omit"
+                    ? "Only their descriptions are kept."
+                    : "When there are pictures, the download is a .zip with the text and a folder."
+              }
+              value={settings.markdown.images}
+              options={[
+                { value: "files", label: "In a folder beside the text" },
+                { value: "embed", label: "Inside the text" },
+                { value: "omit", label: "Leave them out" },
+              ]}
+              onChange={(images) => setMd({ images })}
             />
           </ControlGroup>
         ) : null}
 
-        {to === "pdf" ? (
-          <ControlGroup title="PDF">
-            <p className="text-[12px] leading-relaxed text-ink-muted">
-              The Typst renderer takes no options here yet. ADR-0003 promises a template per
-              style profile and none exists, so offering a profile selector would advertise a
-              distinction that does not exist. All three profiles render the same.
-            </p>
+        {to === "html" ? (
+          <ControlGroup title="HTML">
+            <TextField
+              label="Page title"
+              help="Empty uses the title of your document."
+              value={settings.html.title}
+              onChange={(title) => onChange({ ...settings, html: { ...settings.html, title } })}
+            />
+            <Toggle
+              label="Complete web page"
+              help="Off gives only the content, to paste into a page you already have."
+              checked={settings.html.fullDocument}
+              onChange={(fullDocument) =>
+                onChange({ ...settings, html: { ...settings.html, fullDocument } })
+              }
+            />
           </ControlGroup>
         ) : null}
+
+        <details className="rule-t group px-4 py-4">
+          <summary className="flex cursor-pointer list-none items-center gap-2 text-[12px] font-medium text-ink">
+            <CaretDown size={12} className="-rotate-90 text-ink-faint transition-transform group-open:rotate-0" />
+            More options
+          </summary>
+          <div className="mt-4 space-y-3.5">
+            {to === "docx" ? <MoreWord settings={settings.docx} set={setWord} /> : null}
+            {to === "md" ? <MoreMarkdown settings={settings.markdown} set={setMd} /> : null}
+            {to === "html" ? (
+              <TextField
+                label="Language"
+                help="A code such as en or de. Empty uses the one in your document."
+                value={settings.html.lang}
+                onChange={(lang) => onChange({ ...settings, html: { ...settings.html, lang } })}
+              />
+            ) : null}
+            {from !== "md" ? (
+              <Toggle
+                label="Find headings by their look"
+                help="Treats a short line in large or bold type as a heading, for documents made without heading styles."
+                checked={settings.infer}
+                onChange={(infer) => onChange({ ...settings, infer })}
+              />
+            ) : null}
+          </div>
+        </details>
+
+        <div className="rule-t px-4 py-4">
+          <p className="text-[11px] leading-relaxed text-ink-muted">
+            Your text, these options and your style file are remembered on this device only.
+          </p>
+          <button
+            type="button"
+            onClick={onForget}
+            className="mt-1.5 rounded-chip text-[12px] text-accent underline-offset-4 hover:underline"
+          >
+            Forget everything saved here
+          </button>
+        </div>
       </div>
     </div>
   );
 }
 
-/**
- * What the chosen flavour can express.
- *
- * This is the part of a flavour that is not cosmetic. `commonmark` has no tables at all, so
- * choosing it turns a table into something else, and the panel should say that before the
- * conversion does.
- */
-function SyntaxMatrix({ preset }: { preset: FlavorData["presets"][number]["syntax"] }) {
-  const rows: [string, string | false | boolean][] = [
-    ["tables", preset.tables],
-    ["footnotes", preset.footnotes],
-    ["math", preset.math],
-    ["admonitions", preset.admonitions],
-    ["front matter", preset.frontMatter],
-  ];
+const REVISIONS = [
+  { value: "clean", label: "Accept all changes" },
+  { value: "showInsertions", label: "Mark what was added" },
+  { value: "showAll", label: "Mark what was added and removed" },
+] as const;
+
+const PAGE: Record<PageSize, string> = { letter: "US Letter", a4: "A4" };
+
+function WordOptions({
+  settings,
+  set,
+  region,
+  template,
+  onTemplate,
+  onRemoveTemplate,
+}: {
+  settings: WordSettings;
+  set: (patch: Partial<WordSettings>) => void;
+  region: PageSize;
+  template: Template | null;
+  onTemplate: (file: File) => void;
+  onRemoveTemplate: () => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const sizes = (["letter", "a4"] as const).map((value) => ({ value, label: PAGE[value] }));
+
   return (
-    <dl className="mt-1 space-y-1">
-      {rows.map(([label, value]) => (
-        <div key={label} className="flex items-baseline justify-between gap-2">
-          <dt className="text-[11px] text-ink-muted">{label}</dt>
-          <dd
-            className={
-              value === false
-                ? "font-mono text-[11px] text-ink-faint line-through"
-                : "font-mono text-[11px] text-ink"
-            }
-          >
-            {value === false ? "cannot express" : value === true ? "yes" : String(value)}
-          </dd>
+    <ControlGroup title="Word file">
+      {template ? (
+        <div>
+          <p className="text-[12px] font-medium text-ink">Style</p>
+          <p className="mt-1 break-words rounded-panel bg-accent-wash px-2.5 py-2 text-[12px] leading-snug text-ink">
+            From your file {template.name}
+          </p>
+          <div className="mt-1.5 flex gap-3 text-[12px] text-accent">
+            <button type="button" className="underline-offset-4 hover:underline" onClick={() => input.current?.click()}>
+              Change
+            </button>
+            <button type="button" className="underline-offset-4 hover:underline" onClick={onRemoveTemplate}>
+              Remove
+            </button>
+          </div>
         </div>
-      ))}
-    </dl>
+      ) : (
+        <div>
+          <Select
+            label="Style"
+            value={settings.look}
+            options={[
+              { value: "report", label: "Report", note: "blue headings" },
+              { value: "academic", label: "Academic", note: "serif, black" },
+              { value: "minimal", label: "Minimal", note: "plain" },
+            ]}
+            onChange={(look) => set({ look })}
+          />
+          <button
+            type="button"
+            onClick={() => input.current?.click()}
+            className="mt-2 flex items-center gap-1.5 rounded-chip text-[12px] text-accent underline-offset-4 hover:underline"
+          >
+            <UploadSimple size={12} />
+            Use my own Word file as the style
+          </button>
+        </div>
+      )}
+      <input
+        ref={input}
+        type="file"
+        tabIndex={-1}
+        aria-hidden
+        className="hidden"
+        accept=".docx,.dotx"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) onTemplate(file);
+          e.target.value = "";
+        }}
+      />
+
+      {template ? (
+        <Select
+          label="Page size"
+          value={settings.pageSize}
+          options={[{ value: "auto", label: "As in my Word file" }, ...sizes]}
+          onChange={(pageSize) => set({ pageSize })}
+        />
+      ) : (
+        <Select
+          label="Page size"
+          value={settings.pageSize === "auto" ? region : settings.pageSize}
+          options={sizes}
+          onChange={(pageSize) => set({ pageSize })}
+        />
+      )}
+      <Toggle
+        label="Page numbers"
+        checked={settings.pageNumbers}
+        onChange={(pageNumbers) => set({ pageNumbers })}
+      />
+      <Toggle
+        label="Table of contents"
+        help="Word fills in the page numbers when the file is opened."
+        checked={settings.tableOfContents}
+        onChange={(tableOfContents) => set({ tableOfContents })}
+      />
+    </ControlGroup>
+  );
+}
+
+function MoreWord({ settings, set }: { settings: WordSettings; set: (patch: Partial<WordSettings>) => void }) {
+  return (
+    <>
+      <Toggle
+        label="Title, author and date at the top"
+        help="Taken from the block between --- lines at the start of the Markdown, when there is one."
+        checked={settings.titleBlock}
+        onChange={(titleBlock) => set({ titleBlock })}
+      />
+      <Select
+        label="Direction"
+        value={settings.orientation}
+        options={[
+          { value: "portrait", label: "Portrait" },
+          { value: "landscape", label: "Landscape" },
+        ]}
+        onChange={(orientation) => set({ orientation })}
+      />
+      <Select
+        label="Margins"
+        value={settings.margins}
+        options={[
+          { value: "normal", label: "Normal" },
+          { value: "narrow", label: "Narrow" },
+          { value: "wide", label: "Wide" },
+        ]}
+        onChange={(margins) => set({ margins })}
+      />
+      <TextField
+        label="Text at the top of every page"
+        value={settings.header}
+        onChange={(header) => set({ header })}
+      />
+      <TextField
+        label="Text at the bottom of every page"
+        value={settings.footer}
+        onChange={(footer) => set({ footer })}
+      />
+      <Select
+        label="Tracked changes"
+        value={settings.revisionMode}
+        options={REVISIONS}
+        onChange={(revisionMode) => set({ revisionMode })}
+      />
+    </>
+  );
+}
+
+function MoreMarkdown({
+  settings,
+  set,
+}: {
+  settings: MarkdownSettings;
+  set: (patch: Partial<MarkdownSettings>) => void;
+}) {
+  return (
+    <>
+      <Select
+        label="Tables with merged cells"
+        help="Markdown tables cannot merge cells. HTML inside the Markdown can."
+        value={settings.tables}
+        options={[
+          { value: "auto", label: "Keep the merge, as HTML" },
+          { value: "gfm", label: "Split the cells" },
+          { value: "html", label: "Write every table as HTML" },
+        ]}
+        onChange={(tables) => set({ tables })}
+      />
+      <Select
+        label="Tracked changes"
+        value={settings.revisionMode}
+        options={REVISIONS}
+        onChange={(revisionMode) => set({ revisionMode })}
+      />
+      <Toggle
+        label="Keep reviewer comments"
+        help="Comments can name people. They are written where a Markdown viewer does not show them."
+        checked={settings.comments}
+        onChange={(comments) => set({ comments })}
+      />
+      <div className="grid grid-cols-2 gap-3">
+        <Select
+          label="Bullets"
+          value={settings.bullet}
+          options={[
+            { value: "-", label: "- item" },
+            { value: "*", label: "* item" },
+            { value: "+", label: "+ item" },
+          ]}
+          onChange={(bullet) => set({ bullet })}
+        />
+        <Select
+          label="Headings"
+          value={settings.headings}
+          options={[
+            { value: "atx", label: "# Title" },
+            { value: "setext", label: "Underlined" },
+          ]}
+          onChange={(headings) => set({ headings })}
+        />
+        <Select
+          label="Italic"
+          value={settings.emphasis}
+          options={[
+            { value: "_", label: "_text_" },
+            { value: "*", label: "*text*" },
+          ]}
+          onChange={(emphasis) => set({ emphasis })}
+        />
+        <Select
+          label="Bold"
+          value={settings.strong}
+          options={[
+            { value: "*", label: "**text**" },
+            { value: "_", label: "__text__" },
+          ]}
+          onChange={(strong) => set({ strong })}
+        />
+        <Select
+          label="Code blocks"
+          value={settings.fence}
+          options={[
+            { value: "`", label: "```" },
+            { value: "~", label: "~~~" },
+          ]}
+          onChange={(fence) => set({ fence })}
+        />
+        <Select
+          label="List indent"
+          value={settings.listIndent}
+          options={[
+            { value: "one", label: "Narrow" },
+            { value: "tab", label: "Wide" },
+            { value: "mixed", label: "Mixed" },
+          ]}
+          onChange={(listIndent) => set({ listIndent })}
+        />
+      </div>
+      <NumberField
+        label="Break lines at"
+        help="Characters per line. 0 keeps each paragraph on one line."
+        value={settings.lineWidth}
+        min={0}
+        max={200}
+        onChange={(lineWidth) => set({ lineWidth })}
+      />
+    </>
   );
 }

@@ -3,7 +3,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { Check, Copy, DownloadSimple } from "@phosphor-icons/react";
 import { downloadBlob } from "@/lib/download";
-import { markdownToHtml } from "@/lib/preview";
+import { PreviewFrame, useThemeName } from "@/components/ui/preview-frame";
+import { isAbort } from "@/lib/engine";
+import { frameDocument, markdownToHtml, proseCss } from "@/lib/preview";
 import { traceSegments } from "@/lib/use-compile";
 import { cn } from "@/lib/cn";
 
@@ -42,25 +44,31 @@ export function FileView({
 }) {
   const isMarkdown = /\.mdx?$/i.test(path);
   const [view, setView] = useState<View>(isMarkdown ? "traced" : "rendered");
-  const [html, setHtml] = useState<string | null>(null);
+  const [srcdoc, setSrcdoc] = useState<string | null>(null);
+  const theme = useThemeName();
   const [copied, setCopied] = useState(false);
 
   // Non-Markdown outputs (.mcp.json) have nothing to render and nothing to trace, so the
   // toggle is not offered for them and the raw view is the only one.
   useEffect(() => {
     if (!isMarkdown || view !== "rendered") return;
-    let live = true;
+    const controller = new AbortController();
     // Cleared first. A recompile changes `content` under the same path, so the component is
     // not remounted, and holding the previous render until the new one resolves would show
     // the last compile's file as though it were this one's.
-    setHtml(null);
-    void markdownToHtml(content, path).then((out) => {
-      if (live) setHtml(out);
-    });
-    return () => {
-      live = false;
-    };
-  }, [content, path, view, isMarkdown]);
+    setSrcdoc(null);
+    void (async () => {
+      try {
+        const html = await markdownToHtml(content, { path, signal: controller.signal });
+        const frame = await frameDocument(html, { css: proseCss() });
+        if (!controller.signal.aborted) setSrcdoc(frame.srcdoc);
+      } catch (e) {
+        // The file itself is fine: it is what the other view shows, so that is where to go.
+        if (!isAbort(e) && !controller.signal.aborted) setView("traced");
+      }
+    })();
+    return () => controller.abort();
+  }, [content, path, view, isMarkdown, theme]);
 
   useEffect(() => {
     if (!copied) return;
@@ -136,13 +144,12 @@ export function FileView({
         </div>
       </div>
 
+      {view === "rendered" && isMarkdown && srcdoc !== null ? (
+        <PreviewFrame srcdoc={srcdoc} title={`Preview of ${path}`} />
+      ) : (
       <div className="min-h-0 flex-1 overflow-auto px-5 py-4">
         {view === "rendered" && isMarkdown ? (
-          html === null ? (
-            <PreviewSkeleton />
-          ) : (
-            <div className="prose-mf" dangerouslySetInnerHTML={{ __html: html }} />
-          )
+          <PreviewSkeleton />
         ) : (
           <pre className="whitespace-pre-wrap break-words font-mono text-[12.5px] leading-[1.75] text-ink">
             {segments.map((segment, i) =>
@@ -173,6 +180,7 @@ export function FileView({
           </pre>
         )}
       </div>
+      )}
     </div>
   );
 }

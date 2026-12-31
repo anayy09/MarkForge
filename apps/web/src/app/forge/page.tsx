@@ -3,9 +3,9 @@ import { Workbench } from "@/components/forge/workbench";
 import { getFlavors, getSamples } from "@/lib/data";
 
 export const metadata: Metadata = {
-  title: "Forge",
+  title: "Convert",
   description:
-    "Convert documents in your browser, with every diagnostic, the intermediate representation, and the fidelity metrics on screen.",
+    "Paste Markdown or drop a Word file, see the result, and download it. Tables, equations and pictures included, and neither is uploaded.",
 };
 
 /**
