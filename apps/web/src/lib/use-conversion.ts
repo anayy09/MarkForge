@@ -30,8 +30,7 @@ export interface Source {
   edited?: boolean;
   pictures: Picture[];
   /**
-   * Present only for a document the server read. It has been parsed and its headings worked out
-   * already, so only the writing half runs here.
+   * Present only for a document the server read. Everything after reading runs here.
    */
   document?: MarkForgeDocument;
   documentDiagnostics?: Diagnostic[];
@@ -83,7 +82,9 @@ export function requestFor(
       ...(to === "docx" ? { docx: wordOptions(settings.docx, region, template !== null) } : {}),
       ...(to === "docx" && template ? { referenceDoc: template.bytes } : {}),
       ...(settings.infer ? {} : { infer: false as const }),
-      ...(settings.tidyAssistant && source.from === "md" ? { markdownInput: { cleanAssistantText: true } } : {}),
+      ...(source.from === "md" && (settings.tidyAssistant || settings.keepLineBreaks)
+        ? { markdownInput: { cleanAssistantText: settings.tidyAssistant, keepLineBreaks: settings.keepLineBreaks } }
+        : {}),
     },
   };
 }

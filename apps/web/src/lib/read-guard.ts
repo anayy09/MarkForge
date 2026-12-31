@@ -77,15 +77,8 @@ export function createRateLimit(limit = MAX_PER_WINDOW, windowMs = WINDOW_MS) {
   };
 }
 
+/** Reading was stopped at a limit of time or memory. */
 export class TooSlow extends Error {}
-
-export function withTimeLimit<T>(work: Promise<T>, ms: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout>;
-  const limit = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new TooSlow()), ms);
-  });
-  return Promise.race([work, limit]).finally(() => clearTimeout(timer));
-}
 
 /**
  * What to tell the user. The error itself stays here: it can hold paths, package names and

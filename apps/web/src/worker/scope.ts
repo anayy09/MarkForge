@@ -1,4 +1,4 @@
-import type { compileAgentContext, convertInBrowser, render } from "@markforge/browser";
+import type { compileAgentContext, convertInBrowser, finishInBrowser, imageFolderFor } from "@markforge/browser";
 import type { loadPdfRenderer } from "@markforge/browser/pdf";
 import type { FromWorker } from "@/lib/engine-protocol";
 
@@ -13,7 +13,8 @@ export interface EngineScope {
   MarkForge?: {
     convertInBrowser: typeof convertInBrowser;
     compileAgentContext: typeof compileAgentContext;
-    render: typeof render;
+    finishInBrowser: typeof finishInBrowser;
+    imageFolderFor: typeof imageFolderFor;
   };
   MarkForgePdf?: { loadPdfRenderer: typeof loadPdfRenderer };
   MarkForgeTypst?: object;

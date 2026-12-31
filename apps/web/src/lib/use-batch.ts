@@ -2,7 +2,7 @@
 
 import { useCallback, useRef, useState } from "react";
 import { engine, isAbort } from "@/lib/engine";
-import type { ConvertResponse } from "@/lib/engine-protocol";
+import type { ConvertRequest, ConvertResponse } from "@/lib/engine-protocol";
 import type { Picked } from "@/lib/files";
 import { isChange } from "@/lib/findings";
 import {
@@ -67,6 +67,7 @@ export function useBatch() {
       setRunning(true);
 
       const taken = new Set<string>();
+      const folders: string[] = [];
       const update = (i: number, patch: Partial<BatchItem>) =>
         setItems((all) => all.map((item, at) => (at === i ? { ...item, ...patch } : item)));
       setItems((all) => all.map(({ file, path, from }) => ({ file, path, from, state: "waiting" })));
@@ -75,8 +76,12 @@ export function useBatch() {
         if (mine.signal.aborted) return;
         update(i, { state: "working" });
         try {
-          const out = await convertOne(item, to, settings, context, pictures, mine.signal);
           const path = free(withExtension(item.path, FORMATS[to].ext), taken);
+          const folder = path.slice(0, path.lastIndexOf("/") + 1).toLowerCase();
+          const takenFolders = folders.filter((f) => f.startsWith(folder)).map((f) => f.slice(folder.length));
+          const out = await convertOne(item, to, settings, context, pictures, { path, takenFolders }, mine.signal);
+          const own = out.assets[0]?.path.split("/")[0];
+          if (own) folders.push(folder + own.toLowerCase());
           const changed = out.findings.filter(isChange).reduce((n, f) => n + f.count, 0);
           update(i, {
             state: "done",
@@ -108,6 +113,7 @@ async function convertOne(
   settings: Settings,
   context: ConversionContext,
   pictures: Picture[],
+  output: NonNullable<ConvertRequest["output"]>,
   signal: AbortSignal,
 ): Promise<ConvertResponse> {
   if (!readInBrowser(item.from)) {
@@ -119,15 +125,7 @@ async function convertOne(
   if (FORMATS[item.from].text) bytes = new TextEncoder().encode(decodeText(bytes).text);
 
   const request = requestFor({ path: item.path, from: item.from, bytes, pictures }, to, settings, context);
-  if (to === "md") {
-    // Two documents in one folder would otherwise both write `media/image1.png`.
-    const stem = withExtension(item.path.split("/").pop() ?? "document", "").replace(/\.$/, "");
-    request.options = {
-      ...request.options,
-      markdown: { ...request.options?.markdown, imageDir: `${stem.replace(/[^\p{L}\p{N}_-]+/gu, "-")}-media` },
-    };
-  }
-  return engine.run(request, { signal });
+  return engine.run({ ...request, output }, { signal });
 }
 
 /** `notes.md` and `notes.txt` both become `notes.docx`; the second gets a number. */

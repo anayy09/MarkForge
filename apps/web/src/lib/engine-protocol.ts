@@ -25,7 +25,7 @@ export interface AssetUrls {
 export interface ConvertRequest {
   kind: "convert";
   bytes: Uint8Array;
-  /** Set for a document the server read. Only the writing half runs then. */
+  /** Set for a document the server read. Everything after reading runs here. */
   document?: MarkForgeDocument;
   documentDiagnostics?: Diagnostic[];
   from: BrowserInputFormat;
@@ -40,6 +40,8 @@ export interface ConvertRequest {
   pictures?: Picture[];
   /** The user agreed to download pictures from the web. */
   remotePictures?: boolean;
+  /** Where the result goes, when several are packed together: each needs a picture folder of its own. */
+  output?: { path: string; takenFolders: string[] };
   /** The document tree is large, so it is sent back only for the view that shows it. */
   includeDocument?: boolean;
 }

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Diagnostic, MarkForgeDocument } from "@markforge/ir";
 import { isRichPaste } from "@/lib/clipboard";
 import { countsOf, findingsOf, isChange } from "@/lib/findings";
-import { createRateLimit, isSameOrigin, readBody, readFailure, withTimeLimit } from "@/lib/read-guard";
+import { TooSlow, createRateLimit, isSameOrigin, readBody, readFailure } from "@/lib/read-guard";
 import { reportBody, reportUrl } from "@/lib/report";
 import nextConfig from "../next.config";
 
@@ -70,11 +70,10 @@ describe("/api/read refuses before it works", () => {
     const allowed = createRateLimit(2, 1000);
     expect([allowed("a", 0), allowed("a", 1), allowed("a", 2), allowed("b", 3), allowed("a", 1500)]).toEqual([true, true, false, true, true]);
   });
-  it("never repeats the internal error", async () => {
+  it("never repeats the internal error", () => {
     expect(readFailure(new Error("ENOENT /var/task/secret.js")).error).not.toMatch(/ENOENT|var/);
     expect(readFailure(new Error("no text layer")).error).toMatch(/scanned/);
-    const slow = await withTimeLimit(new Promise(() => {}), 5).catch((e: unknown) => readFailure(e));
-    expect(slow).toMatchObject({ status: 504 });
+    expect(readFailure(new TooSlow())).toMatchObject({ status: 504 });
   });
 });
 

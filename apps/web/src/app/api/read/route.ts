@@ -1,18 +1,5 @@
-import { parse, type Format } from "@markforge/core";
-import { inferAll } from "@markforge/infer";
-import {
-  DiagnosticBag,
-  DiagnosticCode,
-  type Diagnostic,
-  type MarkForgeDocument,
-} from "@markforge/ir";
-import {
-  createRateLimit,
-  isSameOrigin,
-  readBody,
-  readFailure,
-  withTimeLimit,
-} from "@/lib/read-guard";
+import { createRateLimit, isSameOrigin, readBody, readFailure } from "@/lib/read-guard";
+import { readInThread } from "@/server/read-thread";
 
 /**
  * The one thing the browser cannot do: read a PDF, a PPTX or an XLSX.
@@ -22,13 +9,13 @@ import {
  * keeps them out of the eager chunk on size grounds, which is a decision recorded in one
  * array rather than an accident of bundling.
  *
- * ## Why this returns the IR and not rendered bytes
+ * ## Why this returns the document and not a finished file
  *
- * `convert` in `@markforge/core` is parse, then infer, then render. This route does the
- * first two and hands the document back, so the client can call `render` from the bundle
- * that surface parity was measured on. Rendering here would introduce a fourth renderer
- * nothing measures, and it could not produce a PDF at all without the Typst NAPI binding
- * this app deliberately does not carry.
+ * `convert` in `@markforge/core` is reading, then everything after it. This route does the
+ * reading and hands the document back, and the page finishes it with `finishConversion` from the
+ * bundle that surface parity was measured on. Writing here would introduce another writer
+ * nothing measures, and it could not produce a PDF at all without the Typst binding this app
+ * deliberately does not carry.
  *
  * ## What this route does not do
  *
@@ -45,7 +32,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const SERVER_ONLY: readonly Format[] = ["pdf", "pptx", "xlsx"];
+const SERVER_ONLY: readonly string[] = ["pdf", "pptx", "xlsx"];
 
 /** Under the platform's own limit, so that the user gets a sentence and not a blank error. */
 const TIME_LIMIT_MS = 45_000;
@@ -65,7 +52,7 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   const from = new URL(request.url).searchParams.get("from") ?? "";
-  if (!(SERVER_ONLY as readonly string[]).includes(from)) {
+  if (!SERVER_ONLY.includes(from)) {
     return fail(400, "This kind of file is read on your own device and does not need the server.");
   }
 
@@ -74,7 +61,7 @@ export async function POST(request: Request): Promise<Response> {
   if (body.length === 0) return fail(400, "This file is empty.");
 
   try {
-    return Response.json(await withTimeLimit(read(body, from as Format), TIME_LIMIT_MS), {
+    return Response.json(await readInThread(body, from, TIME_LIMIT_MS), {
       headers: { "Cache-Control": "no-store" },
     });
   } catch (e) {
@@ -83,49 +70,4 @@ export async function POST(request: Request): Promise<Response> {
     const { status, error } = readFailure(e);
     return fail(status, error);
   }
-}
-
-async function read(
-  body: Uint8Array,
-  from: Format,
-): Promise<{ document: MarkForgeDocument; diagnostics: Diagnostic[] }> {
-  // The reader is a platform capability rather than an opt-in, which is the same reasoning
-  // the CLI records for its own. Imported dynamically so a PPTX request never loads pdf.js.
-  const assist =
-    from === "pdf"
-      ? {
-          readPdf: async (bytes: Uint8Array, options: { path?: string }) =>
-            (await import("@markforge/adapters-pdf")).readPdf(bytes, options),
-        }
-      : undefined;
-
-  // The file's own name is not sent, so it cannot end up in a server log.
-  const parsed = await parse(body, from, `document.${from}`, assist);
-  const inferred = inferAll(parsed.document, {});
-
-  const diagnostics: Diagnostic[] = [
-    ...parsed.diagnostics.all(),
-    ...inferred.diagnostics.all(),
-    ...ambiguityNotice(inferred.ambiguous.length),
-  ];
-  parsed.document.diagnostics = diagnostics;
-  return { document: parsed.document, diagnostics };
-}
-
-/**
- * The diagnostic `convert` emits when headings were too close to call and nothing broke the tie.
- *
- * Reproduced here rather than skipped. Leaving it out would mean a PDF read on the server
- * carried one fewer diagnostic than the same document read anywhere else, which is a
- * difference in what the tool tells you about your document, not an implementation detail.
- */
-function ambiguityNotice(count: number): Diagnostic[] {
-  if (count === 0) return [];
-  const bag = new DiagnosticBag({ kind: "rule", name: "@markforge/web", version: "0.1.0" });
-  bag.info(
-    DiagnosticCode.LLM_DISABLED_AMBIGUITY_STANDS,
-    `${count} line${count === 1 ? "" : "s"} could have been a heading at more than one level. The ` +
-      `most likely level was used, so check the headings in the result.`,
-  );
-  return bag.all();
 }

@@ -3,9 +3,9 @@
 import { useEffect, useState } from "react";
 import { CaretDown, CheckCircle, Info, Warning, WarningOctagon } from "@phosphor-icons/react";
 import { Chip } from "@/components/ui/primitives";
-import { isChange } from "@/lib/findings";
+import { isChange, optionFor } from "@/lib/findings";
 import type { Finding } from "@/lib/engine-protocol";
-import { FORMATS } from "@/lib/formats";
+import { FORMATS, type OutputFormat } from "@/lib/formats";
 import type { Conversion, Status } from "@/lib/use-conversion";
 import { cn } from "@/lib/cn";
 
@@ -109,7 +109,7 @@ export function SummaryRail({
           ) : (
             <ul className="mt-2">
               {changes.map((f) => (
-                <Row key={`${f.code} ${f.message}`} finding={f} />
+                <Row key={`${f.code} ${f.message}`} finding={f} to={result.to} />
               ))}
             </ul>
           )}
@@ -120,7 +120,7 @@ export function SummaryRail({
               </summary>
               <ul className="mt-1">
                 {notes.map((f) => (
-                  <Row key={`${f.code} ${f.message}`} finding={f} />
+                  <Row key={`${f.code} ${f.message}`} finding={f} to={result.to} />
                 ))}
               </ul>
             </details>
@@ -146,14 +146,15 @@ function Small({ onClick, children }: { onClick: () => void; children: React.Rea
 const ICON = { error: WarningOctagon, warning: Warning, info: Info } as const;
 const TONE = { error: "text-danger", warning: "text-accent", info: "text-ink-faint" } as const;
 
-function Row({ finding: f }: { finding: Finding }) {
+function Row({ finding: f, to }: { finding: Finding; to: OutputFormat }) {
+  const option = optionFor(f, to);
   const Icon = ICON[f.severity];
   return (
     <li className="grid grid-cols-[16px_1fr] gap-x-2.5 py-1.5">
       <Icon size={14} className={cn("mt-0.5", TONE[f.severity])} aria-hidden />
       <div className="min-w-0">
         <p className="text-[12px] leading-relaxed text-ink">
-          {f.message} {f.count > 1 ? <Chip tone="neutral">{f.count} times</Chip> : null}
+          {f.message} {option} {f.count > 1 ? <Chip tone="neutral">{f.count} times</Chip> : null}
         </p>
         <p className="mt-0.5 break-words text-[11px] text-ink-faint">
           {f.places.length > 0 ? `${f.places.join(", ")}${f.count > f.places.length ? " and more" : ""}. ` : ""}

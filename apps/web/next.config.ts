@@ -103,27 +103,24 @@ const WORKER_POLICY = "default-src 'none'; script-src 'self' 'unsafe-eval'; conn
  * only dependency is `@markforge/ir`, which reaches `@noble/hashes` and `ajv` and no Markdown
  * parser at all. The hazard above lives in the parsing path, and fidelity is not on it.
  *
- * ## The PDF reader must stay outside the bundle
+ * ## Nor is the reader behind /api/read
  *
- * `@markforge/adapters-pdf` computes pdf.js's `standardFontDataUrl` at runtime through
- * `createRequire(import.meta.url).resolve(...)` (packages/adapters-pdf/src/index.ts:155-160).
- * Bundled, `import.meta.url` becomes a bundle URL and the path is wrong, and the failure is
- * the silent kind: glyphs from the standard-14 fonts drop with no diagnostic. So it is
- * external, and the font directory is traced in explicitly because a runtime-computed path is
- * invisible to the tracer.
+ * It runs in a thread, which starts from a file on disk, so `scripts/build-read-worker.mjs`
+ * writes it as one file. That file loads pdf.js and its fonts from where the PDF reader has them.
+ * Next sees neither path, so both are named for the tracer below. A missing font directory fails
+ * silently: glyphs of the standard fonts drop with no notice.
  */
 const nextConfig: NextConfig = {
   // Tracing must be rooted at the repo, not at apps/web, or it cannot follow pnpm's symlinks
   // into the workspace store and every @markforge/* package comes up missing at runtime.
   outputFileTracingRoot: REPO,
 
-  serverExternalPackages: ["pdfjs-dist", "@markforge/adapters-pdf"],
-
   // No optimiser, and therefore no `sharp` (denied in pnpm-workspace.yaml's allowBuilds).
   // This app ships no photography: everything it shows is an artifact the engine produced.
   images: { unoptimized: true },
 
-  outputFileTracingIncludes: { "/api/read": pdfjsGlobs },
+  // The thread that reads the file is started by its path, which the tracer cannot see either.
+  outputFileTracingIncludes: { "/api/read": [...pdfjsGlobs, "./.generated/**"] },
 
   env: {
     NEXT_PUBLIC_MARKFORGE_ASSETS: assets,

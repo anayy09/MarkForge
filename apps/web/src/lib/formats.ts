@@ -161,6 +161,8 @@ export interface Settings {
   infer: boolean;
   /** Tidy text copied from an AI chat before converting it. */
   tidyAssistant: boolean;
+  /** Every line ending in the Markdown is a line break. */
+  keepLineBreaks: boolean;
 }
 
 export const HTML_DEFAULTS: HtmlSettings = {
@@ -274,6 +276,7 @@ export function defaultSettings(data: FlavorData): Settings {
     docx: { ...WORD_DEFAULTS },
     infer: true,
     tidyAssistant: false,
+    keepLineBreaks: false,
   };
 }
 

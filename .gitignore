@@ -34,6 +34,7 @@ out/
 # a second committed copy is a second thing that can drift — and because check-docs.mjs
 # correctly fails an unignored .docx or .pdf anywhere in the tree.
 apps/web/public/markforge/
+apps/web/.generated/
 
 # --- Dependencies --------------------------------------------------------------
 node_modules/

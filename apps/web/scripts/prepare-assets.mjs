@@ -43,6 +43,7 @@ import { basename, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import * as esbuild from "esbuild";
 import { buildBrowserBundle, buildBrowserPdfBundle } from "../../../scripts/lib/browser-bundle.mjs";
+import { buildReadWorker } from "./build-read-worker.mjs";
 import { hashedName } from "./hashed-name.mjs";
 
 const WEB = fileURLToPath(new URL("..", import.meta.url));
@@ -89,6 +90,8 @@ const [eager, deferred, worker, typst] = await Promise.all([
   buildBrowserPdfBundle(),
   buildForWorker("src/worker/engine-worker.ts"),
   buildForWorker("src/worker/typst-binding.ts", "MarkForgeTypst"),
+  // Not for the browser: the thread /api/read uses. It goes to .generated/, outside public/.
+  buildReadWorker(),
 ]);
 
 // ---------------------------------------------------------------------------------------

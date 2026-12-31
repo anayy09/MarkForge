@@ -50,8 +50,8 @@
  *   was `nodeOnly` because one file in it opened a directory; splitting that out made SPEC
  *   §10 reachable, at 72 KB on this bundle. See the amendment on ADR-0015.
  */
-import { convert, parse, render, formatMarkdownSync, formatFromPath, type Format } from "@markforge/core";
-import type { ConvertOptions, Decision, OutputAsset } from "@markforge/core";
+import { convert, finishConversion, formatFromPath, imageFolderFor, parse, render, type Format } from "@markforge/core";
+import type { ConvertOptions, ConvertResult, Decision, OutputAsset } from "@markforge/core";
 import { authorityOf, compile, registryFromProfiles } from "@markforge/agentify";
 import type {
   CompileResult,
@@ -142,16 +142,15 @@ export interface BrowserConvertOptions {
    * page supplies a resolver over the files the user gave it, and this package fetches nothing.
    */
   images?: ConvertOptions["images"];
-  /** Reader options. `cleanAssistantText` tidies text copied from an AI chat (Markdown input). */
-  markdownInput?: BrowserMarkdownInputOptions;
+  /**
+   * Reader options for Markdown input: `cleanAssistantText` tidies text copied from an AI chat,
+   * `keepLineBreaks` makes every line ending a break.
+   */
+  markdownInput?: ConvertOptions["markdownInput"];
   /** `false` means no heading promotion: evidence stays evidence (the CLI's `--no-infer`). */
   infer?: ConvertOptions["infer"];
   /** Collect the inference decision log, the CLI's `--explain`. */
   explain?: boolean;
-}
-
-export interface BrowserMarkdownInputOptions {
-  cleanAssistantText?: boolean;
 }
 
 /**
@@ -207,8 +206,25 @@ export async function convertInBrowser(
 ): Promise<BrowserConvertResult> {
   const from = options.from ?? (options.path ? (formatFromPath(options.path) as BrowserInputFormat) : undefined);
   if (!from) throw new Error("markforge (browser): `from` is required when `path` does not imply a format");
-  const to = options.to ?? "md";
   assertBrowserFormat(from, "input");
+  // No `assist`. See the module comment: a browser run is a `--no-llm` run.
+  return shown(await convert(bytes, { ...coreOptions(options), from: from as Format }));
+}
+
+/**
+ * Writes a document that was read somewhere else, such as a PDF the site's server read. The rest
+ * of the conversion is the same one `convertInBrowser` runs.
+ */
+export async function finishInBrowser(
+  document: MarkForgeDocument,
+  diagnostics: readonly Diagnostic[],
+  options: Omit<BrowserConvertOptions, "from" | "markdownInput"> = {},
+): Promise<BrowserConvertResult> {
+  return shown(await finishConversion(document, diagnostics, coreOptions(options)));
+}
+
+function coreOptions(options: BrowserConvertOptions): ConvertOptions & { to: Format; path?: string } {
+  const to = options.to ?? "md";
   assertBrowserFormat(to, "output");
 
   if (to === "pdf" && !options.pdf?.render) {
@@ -229,9 +245,7 @@ export async function convertInBrowser(
         }
       : undefined;
 
-  // No `assist`. See the module comment: a browser run is a `--no-llm` run.
-  const result = await convert(bytes, {
-    from: from as Format,
+  return {
     to: to as Format,
     ...(options.path ? { path: options.path } : {}),
     ...(docx ? { docx } : {}),
@@ -243,7 +257,10 @@ export async function convertInBrowser(
     ...(options.explain ? { explain: true } : {}),
     // Passed straight through. Nothing is assembled here — see `BrowserPdfRenderer`.
     ...(options.pdf ? { pdf: { render: options.pdf.render } } : {}),
-  });
+  };
+}
+
+function shown(result: ConvertResult): BrowserConvertResult {
   return {
     bytes: result.bytes,
     document: result.document,
@@ -252,12 +269,6 @@ export async function convertInBrowser(
     assets: result.assets,
     ...(result.explanation !== undefined ? { explanation: result.explanation } : {}),
   };
-}
-
-/** `markforge fmt`, in the browser. Synchronous, matching `formatMarkdownSync`. */
-export function formatMarkdownInBrowser(source: string): { markdown: string; changed: boolean } {
-  const result = formatMarkdownSync(source);
-  return { markdown: result.markdown, changed: result.changed };
 }
 
 /* ------------------------------------------------------------------------------------- *
@@ -356,7 +367,7 @@ export async function compileAgentContext(
   return { ...result, skipped };
 }
 
-export { parse, render };
+export { imageFolderFor, parse, render };
 export type {
   ContextUnit,
   Diagnostic,

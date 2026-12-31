@@ -89,6 +89,14 @@ export function OptionsPanel({
               checked={settings.tidyAssistant}
               onChange={(tidyAssistant) => onChange({ ...settings, tidyAssistant })}
             />
+            {to === "md" ? null : (
+              <Toggle
+                label="Keep my line breaks"
+                help="Markdown joins lines that follow each other into one paragraph. This starts a new line wherever your text does."
+                checked={settings.keepLineBreaks}
+                onChange={(keepLineBreaks) => onChange({ ...settings, keepLineBreaks })}
+              />
+            )}
           </ControlGroup>
         ) : null}
 
@@ -171,7 +179,8 @@ export function OptionsPanel({
                 onChange={(lang) => onChange({ ...settings, html: { ...settings.html, lang } })}
               />
             ) : null}
-            {from !== "md" ? (
+            {/* Only a Word file records how a line looks. Other formats state their headings. */}
+            {from === null || from === "docx" ? (
               <Toggle
                 label="Find headings by their look"
                 help="Treats a short line in large or bold type as a heading, for documents made without heading styles."

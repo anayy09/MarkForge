@@ -55,3 +55,10 @@ function normalise(path: string): string {
   }
   return out.join("/");
 }
+
+/** Two documents can have names that differ only in a space or a bracket, which a folder in an address cannot hold. */
+export function freeFolder(name: string, taken: readonly string[]): string {
+  let candidate = name;
+  for (let n = 2; taken.includes(candidate.toLowerCase()); n++) candidate = `${name}-${n}`;
+  return candidate;
+}

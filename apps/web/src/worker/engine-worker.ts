@@ -10,7 +10,7 @@ import type {
   ToWorker,
 } from "@/lib/engine-protocol";
 import { countsOf, findingsOf } from "@/lib/findings";
-import { findPicture, isRemote } from "@/lib/pictures";
+import { findPicture, freeFolder, isRemote } from "@/lib/pictures";
 import { pdfRenderer } from "@/worker/pdf";
 import { scope } from "@/worker/scope";
 
@@ -82,38 +82,22 @@ async function convert(
   progress: (p: Progress) => void,
 ): Promise<ConvertResponse> {
   const mf = engine();
-  const options = {
-    ...request.options,
+  const { options } = request;
+  const all = {
+    ...options,
+    ...(request.output
+      ? { markdown: { ...options?.markdown, imageDir: freeFolder(mf.imageFolderFor(request.output.path), request.output.takenFolders) } }
+      : {}),
+    to: request.to,
+    path: request.path,
     images: { resolve: pictureResolver(request) },
     ...(request.to === "pdf" && assets
       ? { pdf: { render: await pdfRenderer(assets, progress) } }
       : {}),
   };
-
-  if (request.document) {
-    const { referenceDoc, docx, markdown, html, pdf } = options;
-    const rendered = await mf.render(request.document, request.to, {
-      docx: { ...docx, ...(referenceDoc ? { referenceDoc } : {}) },
-      ...(markdown ? { markdown } : {}),
-      ...(html ? { html } : {}),
-      ...(pdf ? { pdf } : {}),
-    });
-    const diagnostics = [...(request.documentDiagnostics ?? []), ...rendered.diagnostics.all()];
-    return {
-      bytes: rendered.bytes,
-      assets: rendered.assets ?? [],
-      findings: findingsOf(request.document, diagnostics),
-      counts: countsOf(request.document),
-      ...(request.includeDocument ? { document: request.document } : {}),
-    };
-  }
-
-  const result = await mf.convertInBrowser(request.bytes, {
-    ...options,
-    from: request.from,
-    to: request.to,
-    path: request.path,
-  });
+  const result = request.document
+    ? await mf.finishInBrowser(request.document, request.documentDiagnostics ?? [], all)
+    : await mf.convertInBrowser(request.bytes, { ...all, from: request.from });
   return {
     bytes: result.bytes,
     assets: result.assets,

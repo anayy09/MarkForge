@@ -4,7 +4,7 @@ import {
   withExtension, wordOptions,
 } from "@/lib/formats";
 import { adviceFor, decodeText, problemWith, sortFiles } from "@/lib/intake";
-import { findPicture } from "@/lib/pictures";
+import { findPicture, freeFolder } from "@/lib/pictures";
 import { mergeKnown } from "@/lib/storage";
 import { hashedName } from "../scripts/hashed-name.mjs";
 
@@ -64,6 +64,10 @@ describe("finding a picture", () => {
   it("falls back to the file name only when one picture has it", () => {
     expect(findPicture(pictures, "n.md", "elsewhere/a b.png")?.path).toBe("doc/img/a b.png");
     expect(findPicture(pictures, "n.md", "elsewhere/c.png")).toBeUndefined();
+  });
+  it("gives each document of a batch a picture folder of its own", () => {
+    expect(freeFolder("My-report_media", [])).toBe("My-report_media");
+    expect(freeFolder("My-report_media", ["my-report_media", "my-report_media-2"])).toBe("My-report_media-3");
   });
   it("never answers for an address on the web", () => {
     expect(findPicture(pictures, "n.md", "https://x.example/a b.png")).toBeUndefined();

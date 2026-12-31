@@ -50,8 +50,9 @@ The model layer stays out, so a browser compile is exactly a `--no-llm` run: ded
 compares but never merges, because SPEC §10.4 needs a model to adjudicate and
 `docs/AGENTIFY.md` records that cosine alone cannot make that call.
 
-`/api/read` returns the parsed and inferred IR rather than rendered bytes, so the client does
-the render half through the parity-gated bundle. Nothing is uploaded without an explicit
+`/api/read` only reads: it returns the document, and the browser does everything after that with
+`finishInBrowser` from the parity-gated bundle. Reading runs in a thread that is ended when it takes
+too long (`src/server/`, built into `.generated/` by `scripts/build-read-worker.mjs`). Nothing is uploaded without an explicit
 confirmation naming what is sent and what is kept. The route answers only this site's own page, and
 checks size and rate before it reads a body (`src/lib/read-guard.ts`).
 
