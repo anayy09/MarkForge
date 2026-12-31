@@ -27,6 +27,7 @@ import {
   type SourceDocument,
 } from "@markforge/agentify";
 import { ExitCode, formatFromPath, parse, type Format } from "@markforge/core";
+import { printable } from "@markforge/core/node";
 import { nodePdfReader } from "./pdf-reader.js";
 
 /** Formats agentify will ingest. Everything else in a source directory is skipped. */
@@ -51,7 +52,7 @@ export function collectSources(inputs: string[]): string[] {
   const out: string[] = [];
   for (const input of inputs) {
     const path = resolve(input);
-    if (!existsSync(path)) throw new Error(`markforge: no such file or directory: ${input}`);
+    if (!existsSync(path)) throw new Error(`markforge: no such file or directory: ${printable(input)}`);
     if (statSync(path).isDirectory()) {
       for (const entry of readdirSync(path).sort()) {
         const child = join(path, entry);

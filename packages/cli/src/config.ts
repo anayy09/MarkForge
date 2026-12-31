@@ -11,7 +11,8 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { FLAVORS, type ConvertOptions } from "@markforge/core";
-import { reportCoverage } from "@markforge/render-docx";
+import { isNetworkPath } from "@markforge/core/node";
+import { resolveStyle } from "@markforge/render-docx";
 
 export const CONFIG_FILE = "markforge.config.json";
 
@@ -51,6 +52,9 @@ const SETTINGS: Record<string, Check> = {
   "inference.tables": flag,
   "inference.ambiguityMargin": [(v) => typeof v === "number" && v >= 0 && v <= 1, "a number from 0 to 1"],
 };
+
+/** The Word writer looks for some name of its own for every role it knows. */
+const isStyleRole = (role: string): boolean => !(role in Object.prototype) && resolveStyle(role, {}, []).wanted !== role;
 
 const isGroup = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -93,9 +97,8 @@ export async function loadConfig(folder: string, warn: (message: string) => void
   }
   const loaded = config as Config;
   if (loaded.docx?.styleMap !== undefined) {
-    const roles = reportCoverage([]).skeleton;
     const entries = Object.entries(loaded.docx.styleMap);
-    ignored.push(...entries.filter(([role]) => !Object.hasOwn(roles, role)).map(([role]) => `docx.styleMap.${role}`));
+    ignored.push(...entries.filter(([role]) => !isStyleRole(role)).map(([role]) => `docx.styleMap.${role}`));
     // `check --reference-doc` prints a blank for each style the template lacks.
     loaded.docx.styleMap = Object.fromEntries(entries.filter(([, name]) => name !== ""));
   }
@@ -105,6 +108,10 @@ export async function loadConfig(folder: string, warn: (message: string) => void
 
   if (loaded.docx?.referenceDoc !== undefined) {
     loaded.docx.referenceDoc = resolve(dirname(path), loaded.docx.referenceDoc);
+    // The file may have come with the document. See `isNetworkPath` for what opening one gives away.
+    if (isNetworkPath(loaded.docx.referenceDoc) && !isNetworkPath(resolve(folder))) {
+      throw new Error(`${CONFIG_FILE}: "docx.referenceDoc" is on another computer, which a settings file may not ask for. Copy the file here, or name it yourself with --reference-doc.`);
+    }
   }
   return loaded;
 }

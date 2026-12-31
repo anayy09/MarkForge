@@ -254,6 +254,11 @@ describe("what it says when it cannot convert", () => {
     expect((await post("filename=paper.pdf&to=md")).error).toContain("command line tool");
     expect((await post("from=md&to=html&images=all")).error).toContain("files, embed, omit");
   });
+  it("says that pictures beside the document were never sent, not that they are missing", async () => {
+    const res = await fetch(`${base}/convert?from=md&to=docx&json=1`, { method: "POST", body: "![a](a.png)" });
+    const { diagnostics } = (await res.json()) as { diagnostics: { message: string }[] };
+    expect(diagnostics.map((d) => d.message).join()).toContain("only the document itself can be read here");
+  });
   it("reads a .txt file as Markdown", async () => {
     const res = await fetch(`${base}/convert?filename=notes.txt&to=html`, { method: "POST", body: "# Notes" });
     expect(await res.text()).toContain("Notes</h1>");

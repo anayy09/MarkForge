@@ -108,14 +108,14 @@
     },
     {
       "file": "packages/cli/test/cli.test.ts",
-      "line": 294,
+      "line": 321,
       "source": "describe.skipIf(!built)(\"the last two SPEC section 8 subcommands\", () => {",
       "reason": "Runs the built command line tool, because what ships is dist/. Skips only before a build, like every other block in this file.",
       "wouldRunIf": "UNDECLARED"
     },
     {
       "file": "packages/cli/test/cli.test.ts",
-      "line": 424,
+      "line": 451,
       "source": "describe.skipIf(!built)(\"SPEC §8 exit codes\", () => {",
       "reason": "Runs the built command line tool, because what ships is dist/. Skips only before a build, like every other block in this file.",
       "wouldRunIf": "UNDECLARED"

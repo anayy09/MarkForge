@@ -29,7 +29,7 @@ import {
   type Format,
   type PageSetup,
 } from "@markforge/core";
-import { createImageResolver, formatFile, readDocument, writeConversion } from "@markforge/core/node";
+import { createImageResolver, formatFile, printable, readDocument, writeConversion } from "@markforge/core/node";
 import {
   canonicalJsonPretty,
   countNodes,
@@ -78,14 +78,7 @@ function finish(code: number): void {
   setTimeout(() => process.exit(code), 3000).unref();
 }
 
-/**
- * ADR-0021's presets, reachable from a shipped surface.
- *
- * The presets were built and gated — `scripts/check-flavor-distinctness.mjs` proves seven of
- * them render one probe seven different ways — and then reached **no command**. A capability
- * only the test suite can call is the shape of defect this phase exists to close, so it is
- * the same list here rather than a second one that can drift from it.
- */
+/** The Markdown flavours (ADR-0021), from the renderer that has them, so the two lists are one. */
 const FLAVOR_NAMES = Object.keys(FLAVORS).sort();
 
 /** Rejects an unknown flavour rather than silently falling back to GFM. */
@@ -257,12 +250,15 @@ function wordOptions(
     ...(opts["toc"] === true ? { tableOfContents: true } : {}),
     ...(opts["titleBlock"] === false ? { titleBlock: false } : {}),
     ...(opts["pageNumbers"] === true ? { pageNumbers: true } : {}),
+    ...(opts["revisions"] !== undefined ? { revisionMode: REVISIONS[opts["revisions"] as keyof typeof REVISIONS] } : {}),
     ...(referenceDoc ? { referenceDoc } : {}),
   };
 }
 
-/** Options that mean nothing for the format being written. Said aloud, or they look broken. */
-function unusedOptions(opts: Record<string, unknown>, to: Format): string[] {
+const REVISIONS = { clean: "clean", insertions: "showInsertions", all: "showAll" } as const;
+
+/** Options that mean nothing for this conversion. Said aloud, or they look broken. */
+function unusedOptions(opts: Record<string, unknown>, from: Format, to: Format): string[] {
   const used = (names: Record<string, string>): string[] =>
     Object.entries(names).filter(([key]) => opts[key] !== undefined && opts[key] !== (key === "titleBlock")).map(([, name]) => name);
   return [
@@ -270,7 +266,13 @@ function unusedOptions(opts: Record<string, unknown>, to: Format): string[] {
       referenceDoc: "--reference-doc", look: "--look", pageSize: "--page-size", landscape: "--landscape", toc: "--toc",
       titleBlock: "--no-title-block", pageNumbers: "--page-numbers", onMissingStyle: "--on-missing-style",
     })),
-    ...(to === "md" ? [] : used({ mdFlavor: "--md-flavor", images: "--images", imageDir: "--image-dir", keepComments: "--keep-comments" })),
+    ...(to === "md" ? [] : used({ mdFlavor: "--md-flavor", images: "--images", imageDir: "--image-dir", overwrite: "--overwrite", keepComments: "--keep-comments" })),
+    ...(to === "md" || to === "docx" ? [] : used({ revisions: "--revisions" })),
+    // Only these hold pictures. The others keep the address the author wrote.
+    ...(to === "docx" || to === "pdf" ? [] : used({ allowOutsideImages: "--allow-outside-images", allowRemoteImages: "--allow-remote-images" })),
+    ...(from === "md" ? [] : used({ tidy: "--tidy" })),
+    // Markdown to Markdown leaves the author's lines where they are.
+    ...(from === "md" && to !== "md" ? [] : used({ keepLineBreaks: "--keep-line-breaks" })),
   ];
 }
 
@@ -303,6 +305,12 @@ const convertCommand = program
   .option("--allow-outside-images", "let the document use pictures from outside its own folder")
   .option("--allow-remote-images", "download pictures the document links to on the web (https only)")
   .option("--keep-comments", "write reviewer comments into Markdown output")
+  .addOption(
+    new Option("--revisions <which>", "tracked changes in Word and Markdown output: accepted, additions marked, or all marked (default: clean)")
+      .choices(Object.keys(REVISIONS)),
+  )
+  .option("--keep-line-breaks", "start a new line wherever the Markdown input does")
+  .option("--tidy", "clean up Markdown input that was copied from an AI chat")
   .option("--no-infer", "skip structure inference; evidence stays evidence")
   .option("--explain", "print the inference decision log")
   .option("--emit-ir <path>", "also write the IR as canonical JSON")
@@ -339,17 +347,17 @@ convertCommand
       const inputPath = resolve(input);
       const output = String(opts["output"]);
       const outputPath = resolve(output);
-      const bytes = await readDocument(inputPath, input);
+      const bytes = await readDocument(inputPath, printable(input));
 
       const from = (opts["from"] as Format | undefined) ?? formatFromPath(input);
       const to = (opts["to"] as Format | undefined) ?? formatFromPath(output);
       if (!from) {
-        const help = unknownFormatHelp(input);
+        const help = unknownFormatHelp(printable(input));
         fail(help.includes("does not know") ? `${help} If the name is misleading, say what it is with --from.` : help);
         process.exit(ExitCode.ERROR);
       }
       if (!to) {
-        fail(`cannot tell what kind of file to write from "${output}". Pass --to ${OUTPUT_FORMATS.join("|")}.`);
+        fail(`cannot tell what kind of file to write from "${printable(output)}". Pass --to ${OUTPUT_FORMATS.join("|")}.`);
         process.exit(ExitCode.ERROR);
       }
       // Caught here rather than in the renderer so the message names the flag the
@@ -368,8 +376,8 @@ convertCommand
         process.exit(ExitCode.ERROR);
       }
 
-      const unused = unusedOptions(opts, to);
-      if (unused.length > 0) log(`markforge: ${unused.join(", ")} had no effect, because the output is ${to}.`, flags);
+      const unused = unusedOptions(opts, from, to);
+      if (unused.length > 0) log(`markforge: ${unused.join(", ")} had no effect on a conversion from ${from} to ${to}.`, flags);
 
       const referenceDocPath = (opts["referenceDoc"] as string | undefined) ?? config.docx?.referenceDoc;
       const referenceDoc = referenceDocPath
@@ -398,6 +406,11 @@ convertCommand
           ...(opts["images"] !== undefined ? { images: opts["images"] as "files" | "embed" | "omit" } : {}),
           ...(imageDir !== undefined ? { imageDir } : {}),
           ...(opts["keepComments"] === true ? { comments: true } : {}),
+          ...(opts["revisions"] !== undefined ? { revisionMode: REVISIONS[opts["revisions"] as keyof typeof REVISIONS] } : {}),
+        },
+        markdownInput: {
+          ...(opts["tidy"] === true ? { cleanAssistantText: true } : {}),
+          ...(opts["keepLineBreaks"] === true ? { keepLineBreaks: true } : {}),
         },
         docx: wordOptions(opts, config, referenceDoc),
         images: {
@@ -535,7 +548,7 @@ convertCommand
           ) + "\n",
         );
       } else {
-        log(describeConversion(input, output, result, pictures, opts["verbose"] === true), flags);
+        log(describeConversion(input, output, result, pictures, { to, verbose: opts["verbose"] === true }), flags);
         if (result.explanation) process.stderr.write("\n" + result.explanation);
         if (flags.strict && strictFailing.length > 0) {
           log(`Exit code 2: --strict was given and ${strictFailing.length} thing(s) changed.`, flags);
@@ -603,7 +616,7 @@ program
           JSON.stringify({ ok: refused.length === 0, mode: check ? "check" : "write", results, changedCount: changed.length }, null, 2) + "\n",
         );
       } else {
-        for (const r of changed) log(`${check ? "would reformat" : "formatted"} ${r.file}`, flags);
+        for (const r of changed) log(`${check ? "would reformat" : "formatted"} ${printable(r.file)}`, flags);
         const done = results.length - refused.length;
         log(
           !check
@@ -614,7 +627,7 @@ program
           flags,
         );
       }
-      for (const r of refused) fail(r.error!);
+      for (const r of refused) fail(printable(r.error!));
 
       process.exit(
         refused.length > 0 ? ExitCode.ERROR : check && changed.length > 0 ? ExitCode.NEEDS_FORMATTING : ExitCode.SUCCESS,
@@ -678,7 +691,7 @@ checkCommand
       if (typeof opts["referenceDoc"] === "string") {
         const path = resolve(opts["referenceDoc"]);
         if (!existsSync(path)) {
-          process.stderr.write(`markforge: no such file: ${opts["referenceDoc"]}\n`);
+          process.stderr.write(`markforge: no such file: ${printable(String(opts["referenceDoc"]))}\n`);
           process.exit(ExitCode.ERROR);
         }
         const styles = readAvailableStyles(new Uint8Array(await readFile(path)));
@@ -735,15 +748,15 @@ checkCommand
       for (const file of paths) {
         const path = resolve(file);
         if (!existsSync(path)) {
-          process.stderr.write(`markforge: no such file: ${file}\n`);
+          process.stderr.write(`markforge: no such file: ${printable(file)}\n`);
           process.exit(ExitCode.ERROR);
         }
         const format = formatFromPath(file);
         if (!format) {
-          fail(unknownFormatHelp(file));
+          fail(unknownFormatHelp(printable(file)));
           process.exit(ExitCode.ERROR);
         }
-        const bytes = await readDocument(path, file);
+        const bytes = await readDocument(path, printable(file));
         // `check` reads PDFs too, so it needs the reader for the same reason `convert`
         // does. Missing it here would have made `markforge check paper.pdf` fail with a
         // "this build has no PDF reader" message on a build that plainly has one.
@@ -761,7 +774,7 @@ checkCommand
         });
         if (!flags.json) {
           log(
-            `${file}: ${validation.valid ? "valid IR" : "INVALID IR"}, ` +
+            `${printable(file)}: ${validation.valid ? "valid IR" : "INVALID IR"}, ` +
               `${countNodes(parsed.document.body as never)} node(s), ` +
               `${lossy.length} lossy diagnostic(s)`,
             flags,

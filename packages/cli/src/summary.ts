@@ -1,5 +1,6 @@
 /** What `convert` tells a person when it is done: what was converted, and what to check. */
-import type { ConvertResult } from "@markforge/core";
+import type { ConvertResult, Format } from "@markforge/core";
+import { printable } from "@markforge/core/node";
 import { DiagnosticCode, visit, type AnyNode, type Diagnostic } from "@markforge/ir";
 
 const EXAMPLES = 3;
@@ -67,23 +68,33 @@ const KINDS: Partial<Record<string, readonly [string, string]>> = {
   [DiagnosticCode.INFER_HEADING_LEVEL_SKIP]: HEADINGS,
 };
 
+/** The option that changes what a notice is about. The notice itself is the same on every surface. */
+function optionFor(d: Diagnostic, to: Format): string | undefined {
+  if (d.code === DiagnosticCode.IMAGE_REMOTE_SKIPPED) return "Add --allow-remote-images to download pictures from the web.";
+  if (d.code === DiagnosticCode.DOCX_COMMENT_OMITTED && to === "md") return "Add --keep-comments to write the comments into the Markdown.";
+  if (d.code === DiagnosticCode.LLM_DISABLED_AMBIGUITY_STANDS) return "Add --explain to see how each level was chosen.";
+  if (/tracked changes/i.test(d.message) && (to === "md" || to === "docx")) return "Add --revisions all to show tracked changes.";
+  return undefined;
+}
+
 /** Something a person should look at, as opposed to a record of ordinary work. */
-const notable = (d: Diagnostic): boolean => d.lossy || d.degraded === true || d.severity !== "info";
+const notable = (d: Diagnostic, to: Format): boolean =>
+  d.lossy || d.degraded === true || d.severity !== "info" || optionFor(d, to) !== undefined;
 
 export function describeConversion(
   input: string,
   output: string,
   result: ConvertResult,
   pictures: readonly string[],
-  verbose: boolean,
+  { to, verbose }: { to: Format; verbose: boolean },
 ): string {
-  const lines = [`Converted ${input} to ${output}: ${contents(result)}.`];
+  const lines = [`Converted ${printable(input)} to ${printable(output)}: ${contents(result)}.`];
   if (pictures.length > 0) {
     const folder = pictures[0]!.slice(0, pictures[0]!.lastIndexOf("/"));
     lines.push(`Wrote ${plural(pictures.length, "picture")} to ${folder || "the same folder"}.`);
   }
 
-  const shown = result.diagnostics.filter((d) => verbose || notable(d));
+  const shown = result.diagnostics.filter((d) => verbose || notable(d, to));
   const groups = new Map<readonly [string, string], Diagnostic[]>();
   for (const d of shown) {
     const kind = KINDS[d.code] ?? OTHER;
@@ -96,11 +107,12 @@ export function describeConversion(
     lines.push(`  ${plural(items.length, ...kind)}`);
     const messages = [...new Set(items.map((d) => (verbose ? `${d.message} [${d.code}]` : d.message)))];
     const visible = verbose ? messages : messages.slice(0, EXAMPLES);
-    for (const message of visible) lines.push(`    - ${message}`);
+    for (const message of visible) lines.push(`    - ${printable(message)}`);
     if (visible.length < messages.length) {
       hidden = true;
       lines.push(`    - and ${messages.length - visible.length} more`);
     }
+    for (const option of new Set(items.map((d) => optionFor(d, to)))) if (option !== undefined) lines.push(`    ${option}`);
   }
   if (hidden) lines.push("Add --verbose to see all of them.");
   return lines.join("\n");

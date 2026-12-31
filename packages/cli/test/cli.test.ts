@@ -196,8 +196,35 @@ describe.skipIf(!built)("pictures, options and settings", () => {
     expect(quiet).not.toContain("no effect");
     const r = run(["convert", "in.md", "-o", "x.html", "--look", "academic", "--no-title-block", "--images", "embed"], dir);
     expect(r.status).toBe(0);
-    expect(r.stderr).toContain("--look, --no-title-block, --images had no effect, because the output is html");
+    expect(r.stderr).toContain("--look, --no-title-block, --images had no effect on a conversion from md to html");
     expect(run(["convert", "in.md", "-o", "x.html", "--from", "nonsense"], dir).status).toBe(1);
+  });
+
+  it("says when a picture option, a line break option or --overwrite did nothing", () => {
+    const r = run(["convert", "in.md", "-o", "x.html", "--allow-remote-images", "--allow-outside-images", "--overwrite", "--revisions", "all"], dir);
+    expect(r.stderr).toContain("--overwrite, --revisions, --allow-outside-images, --allow-remote-images had no effect");
+    run(["convert", "in.md", "-o", "used.docx"], dir);
+    expect(run(["convert", "used.docx", "-o", "x.md", "--keep-line-breaks", "--tidy"], dir).stderr).toContain("--tidy, --keep-line-breaks had no effect");
+  });
+
+  it("keeps line breaks, tidies AI answers and shows tracked changes when asked", () => {
+    writeFileSync(join(dir, "lines.md"), "Jane Doe\n12 High Street\n");
+    run(["convert", "lines.md", "-o", "lines.html"], dir);
+    expect(readFileSync(join(dir, "lines.html"), "utf8")).not.toContain("<br");
+    run(["convert", "lines.md", "-o", "lines.html", "--keep-line-breaks"], dir);
+    expect(readFileSync(join(dir, "lines.html"), "utf8")).toMatch(/Jane Doe<br/);
+
+    writeFileSync(join(dir, "answer.md"), "A fact.【4†source】\n");
+    run(["convert", "answer.md", "-o", "answer.html", "--tidy"], dir);
+    expect(readFileSync(join(dir, "answer.html"), "utf8")).not.toContain("source");
+
+    const tracked = REPO_FIXTURE("docx/tracked-changes-two-authors.docx");
+    const clean = run(["convert", tracked, "-o", "tracked.md"], dir);
+    expect(clean.status).toBe(0);
+    const before = readFileSync(join(dir, "tracked.md"), "utf8");
+    run(["convert", tracked, "-o", "tracked.md", "--revisions", "all"], dir);
+    expect(readFileSync(join(dir, "tracked.md"), "utf8")).not.toBe(before);
+    expect(run(["convert", tracked, "-o", "tracked.md", "--revisions", "some"], dir).status).toBe(1);
   });
 
   it("does not overwrite its own input", () => {

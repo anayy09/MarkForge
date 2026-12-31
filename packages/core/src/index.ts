@@ -456,10 +456,8 @@ export async function finishConversion(
       } else {
         all.info(
           DiagnosticCode.LLM_DISABLED_AMBIGUITY_STANDS,
-          `${inferred.ambiguous.length} heading decision(s) were too close to call and the ` +
-            `highest-scoring candidate was used. This run had no tie-breaker, which is the ` +
-            `default: pass --llm to let a model choose among the candidates, and see ` +
-            `--explain for the scores.`,
+          `${inferred.ambiguous.length} line(s) could have been a heading at more than one level. The ` +
+            `most likely level was used, so check the headings in the result.`,
         );
       }
     }
