@@ -87,7 +87,7 @@ describe.skipIf(!built)("markforge CLI", () => {
     writeFileSync(join(dir, "lossy.md"), "Text with <custom-tag>raw html</custom-tag>.\n");
     const r = run(["convert", "lossy.md", "-o", "lossy.docx", "--strict"], dir);
     expect([0, 2]).toContain(r.status);
-    if (r.status === 2) expect(r.stderr).toMatch(/lossy diagnostic/);
+    if (r.status === 2) expect(r.stderr).toMatch(/--strict was given/);
   });
 
   it("prints the inference decision log with --explain", () => {
@@ -139,6 +139,158 @@ describe.skipIf(!built)("markforge fmt", () => {
   });
 });
 
+describe.skipIf(!built)("fmt refuses what is not Markdown", () => {
+  it("leaves other files alone, formats the rest, and exits 1", () => {
+    const dir = mkdtempSync(join(tmpdir(), "markforge-fmt-"));
+    const workbook = Buffer.from("PK\u0003\u0004\u0000not really a workbook");
+    writeFileSync(join(dir, "book.xlsx"), workbook);
+    writeFileSync(join(dir, "script.py"), "def f():\n    return 1\n");
+    writeFileSync(join(dir, "page.mdx"), "import A from 'a'\n\n#  T\n");
+    writeFileSync(join(dir, "ok.md"), "#  Title\n");
+    const r = run(["fmt", "book.xlsx", "script.py", "page.mdx", "ok.md"], dir);
+    expect(r.status).toBe(1);
+    expect(readFileSync(join(dir, "book.xlsx")).equals(workbook)).toBe(true);
+    expect(readFileSync(join(dir, "script.py"), "utf8")).toBe("def f():\n    return 1\n");
+    expect(readFileSync(join(dir, "page.mdx"), "utf8")).toContain("#  T");
+    expect(readFileSync(join(dir, "ok.md"), "utf8")).toBe("# Title\n");
+    expect(r.stderr).toContain("book.xlsx was left alone");
+    expect(r.stderr).toContain("MDX files hold program code");
+  });
+});
+
+describe.skipIf(!built)("pictures, options and settings", () => {
+  let dir: string;
+  const partNames = (file: string): string[] => {
+    const text = readFileSync(join(dir, file)).toString("latin1");
+    return [...text.matchAll(/word\/media\/[\w.-]+/g)].map((m) => m[0]);
+  };
+
+  beforeAll(() => {
+    const picture = readFileSync(REPO_FIXTURE("edge-cases/pic.png"));
+    const base = mkdtempSync(join(tmpdir(), "markforge-pics-"));
+    dir = join(base, "project");
+    mkdirSync(join(dir, "img"), { recursive: true });
+    writeFileSync(join(base, "outside.png"), picture);
+    writeFileSync(join(dir, "img", "my pic.png"), picture);
+    writeFileSync(join(dir, "in.md"), "# Title\n\n![inside](img/my%20pic.png)\n");
+    writeFileSync(join(dir, "out.md"), "# Title\n\n![outside](../outside.png)\n");
+  });
+
+  it("puts a picture beside the document into the Word file", () => {
+    const r = run(["convert", "in.md", "-o", "in.docx"], dir);
+    expect(r.status).toBe(0);
+    expect(partNames("in.docx").length).toBeGreaterThan(0);
+    expect(r.stderr).toMatch(/^Converted in\.md to in\.docx: 1 heading, 1 paragraph, 1 picture\.$/m);
+  });
+
+  it("leaves out a picture from another folder unless allowed, and says how", () => {
+    const refused = run(["convert", "out.md", "-o", "out.docx"], dir);
+    expect(partNames("out.docx")).toEqual([]);
+    expect(refused.stderr).toContain("--allow-outside-images");
+    run(["convert", "out.md", "-o", "out2.docx", "--allow-outside-images"], dir);
+    expect(partNames("out2.docx").length).toBeGreaterThan(0);
+  });
+
+  it("says which options did nothing, and refuses values that mean nothing", () => {
+    const quiet = run(["convert", "in.md", "-o", "x.html"], dir).stderr;
+    expect(quiet).not.toContain("no effect");
+    const r = run(["convert", "in.md", "-o", "x.html", "--look", "academic", "--no-title-block", "--images", "embed"], dir);
+    expect(r.status).toBe(0);
+    expect(r.stderr).toContain("--look, --no-title-block, --images had no effect, because the output is html");
+    expect(run(["convert", "in.md", "-o", "x.html", "--from", "nonsense"], dir).status).toBe(1);
+  });
+
+  it("does not overwrite its own input", () => {
+    const before = readFileSync(join(dir, "in.md"), "utf8");
+    const r = run(["convert", "in.md", "-o", "./in.md"], dir);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("same file as the input");
+    expect(readFileSync(join(dir, "in.md"), "utf8")).toBe(before);
+  });
+
+  it("explains files it cannot read, and reads .txt", () => {
+    writeFileSync(join(dir, "old.doc"), "x");
+    writeFileSync(join(dir, "empty.docx"), "");
+    writeFileSync(join(dir, "notes.txt"), "# Notes\n");
+    expect(run(["convert", "old.doc", "-o", "x.md"], dir).stderr).toContain("Open it in Word and save it as .docx");
+    expect(run(["convert", "empty.docx", "-o", "x.md"], dir).stderr).toContain("empty.docx is empty");
+    expect(run(["convert", "img", "--from", "md", "-o", "x.html"], dir).stderr).toMatch(/is a folder/);
+    expect(run(["convert", "notes.txt", "-o", "notes.html"], dir).status).toBe(0);
+  });
+
+  it("refuses an --image-dir the Markdown could not link to", () => {
+    const absolute = run(["convert", "in.md", "-o", "x.html", "--image-dir", dir], dir);
+    expect(absolute.status).toBe(1);
+    expect(absolute.stderr).toContain("relative to the output");
+  });
+
+  it("shows a few examples, and everything with --verbose", () => {
+    writeFileSync(join(dir, "many.md"), Array.from({ length: 6 }, (_, i) => `![p${i}](gone${i}.png)\n`).join("\n"));
+    const short = run(["convert", "many.md", "-o", "many.docx"], dir).stderr;
+    expect(short).toContain("6 pictures left out");
+    expect(short).toContain("gone0.png");
+    expect(short).not.toContain("gone5.png could");
+    expect(short).toContain("--verbose");
+    expect(run(["convert", "many.md", "-o", "many.docx", "--verbose"], dir).stderr).toContain("gone5.png could");
+  });
+
+  describe("markforge.config.json", () => {
+    const project = (config: unknown, name = "markforge.config.json"): string => {
+      const at = mkdtempSync(join(tmpdir(), "markforge-config-"));
+      writeFileSync(join(at, name), typeof config === "string" ? config : JSON.stringify(config));
+      writeFileSync(join(at, "in.md"), "# Title\n\n- item\n");
+      return at;
+    };
+
+    it("applies, and an option on the command line wins", () => {
+      const at = project({ markdown: { bullet: "*", flavor: "gfm" } });
+      expect(run(["convert", "in.md", "-o", "a.md"], at).stderr).not.toContain("ignored");
+      expect(readFileSync(join(at, "a.md"), "utf8")).toContain("* item");
+    });
+
+    it("uses docx.styleMap, the setting `check --reference-doc` prints", () => {
+      const at = project({ docx: { styleMap: { "heading:1": "Heading 3", heading2: "Heading 4" }, referenceDoc: "ref.docx" } });
+      copyFileSync(REPO_FIXTURE("../templates/technical-documentation.docx"), join(at, "ref.docx"));
+      const r = run(["convert", "in.md", "-o", "a.docx"], at);
+      expect(r.status).toBe(0);
+      run(["convert", "a.docx", "-o", "back.md"], at);
+      expect(readFileSync(join(at, "back.md"), "utf8")).toContain("### Title");
+      // A name that is nearly right would otherwise do nothing, silently.
+      expect(r.stderr).toContain("ignored: docx.styleMap.heading2");
+    });
+
+    it("names a wrong value instead of guessing", () => {
+      const r = run(["convert", "in.md", "-o", "a.docx"], project({ docx: { onMissingStyle: "sometimes" } }));
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain('"docx.onMissingStyle" is "sometimes", and must be warn, error, synthesize');
+      expect(run(["convert", "in.md", "-o", "a.docx"], project("{ nope")).stderr).toContain("not valid JSON");
+    });
+
+    it("says which settings do nothing", () => {
+      const r = run(["convert", "in.md", "-o", "a.docx"], project({ profile: "x", constructor: 1, pdf: { theme: "y" } }));
+      expect(r.status).toBe(0);
+      expect(r.stderr).toContain("ignored: profile, constructor, pdf.theme");
+    });
+
+    it("never runs a config that is code", () => {
+      const at = project("require('fs').writeFileSync('pwned', '')", "markforge.config.js");
+      const r = run(["convert", "in.md", "-o", "a.docx"], at);
+      expect(r.status).toBe(0);
+      expect(existsSync(join(at, "pwned"))).toBe(false);
+      expect(r.stderr).toContain("markforge.config.js was not read");
+    });
+
+    it("what init writes is accepted without a warning", () => {
+      const at = mkdtempSync(join(tmpdir(), "markforge-config-"));
+      run(["init"], at);
+      writeFileSync(join(at, "in.md"), "# T\n");
+      const r = run(["convert", "in.md", "-o", "a.docx"], at);
+      expect(r.status).toBe(0);
+      expect(r.stderr).not.toContain("markforge:");
+    });
+  });
+});
+
 describe.skipIf(!built)("the last two SPEC section 8 subcommands", () => {
   const dir = tmpdir();
 
@@ -178,7 +330,7 @@ describe.skipIf(!built)("the last two SPEC section 8 subcommands", () => {
     const clean = mkdtempSync(join(tmpdir(), "markforge-init-"));
     const r = run(["init", "--print-config"], clean);
     expect(r.status).toBe(0);
-    expect(JSON.parse(r.stdout)).toMatchObject({ profile: expect.any(String) });
+    expect(JSON.parse(r.stdout)).toMatchObject({ markdown: { flavor: "gfm" } });
     // The point of --print-config is that it is inert. A scaffolder that writes while
     // claiming to print is the kind of surprise that loses someone's config.
     expect(existsSync(join(clean, "markforge.config.json"))).toBe(false);
@@ -296,7 +448,7 @@ describe.skipIf(!built)("SPEC §8 exit codes", () => {
       dir,
     );
     expect(r.status).toBe(2);
-    expect(r.stderr).toMatch(/lossy diagnostic/);
+    expect(r.stderr).toMatch(/Exit code 2: --strict was given/);
   });
 
   it("3 — fmt --check found work to do", () => {
