@@ -905,7 +905,7 @@ function writeDoc(current, run) {
     .map((t) => `| \`${t.id}\` | ${t.tier} | ${t.files.map((f) => `\`${f.path}\``).join(", ")} | ${t.files.reduce((s, f) => s + f.tokens, 0)} | ${(t.traceability * 100).toFixed(1)}% |`)
     .join("\n");
 
-  const sectionRows = (run.report.targets.find((t) => t.id === "claude-md")?.files[0]?.sections ?? [])
+  const sectionRows = (run.report.targets.find((t) => t.id === "agents-md")?.files[0]?.sections ?? [])
     .map((s) => `| ${s.heading} | ${s.units} | ${s.tokens} |`)
     .join("\n");
 
@@ -973,7 +973,7 @@ requires the method to be named so an estimate is not mistaken for a measurement
 tokenizer is bundled (ADR-0019), and a profile asking for \`modelTokenizer\` is refused by
 name rather than silently approximated.
 
-### Tokens per section, \`claude-md\`
+### Tokens per section, \`agents-md\`
 
 | Section | Units | Tokens |
 | --- | --- | --- |

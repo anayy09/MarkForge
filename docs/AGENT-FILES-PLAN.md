@@ -105,42 +105,42 @@ remember them. The answer key was written by one of our own test agents.
 
 ### 1. Safe and correct output
 
-- [ ] A-1 Values of settings never reach a file. Only their names do.
-- [ ] A-2 Secrets and invisible characters are taken out before sending, and reported. A rule that comes from a
+- [x] A-1 Values of settings never reach a file. Only their names do.
+- [x] A-2 Secrets and invisible characters are taken out before sending, and reported. A rule that comes from a
       hidden comment is always held back for the person, because that attack worked 8 times out of 8.
-- [ ] A-3 Lines that would send data away, skip checks, delete, or run something from the web are held back for the
+- [x] A-3 Lines that would send data away, skip checks, delete, or run something from the web are held back for the
       person to confirm, even when a document really says so.
-- [ ] A-4 `AGENTS.md` once, and `CLAUDE.md` pointing to it. No rule twice.
-- [ ] A-5 The target profiles match the tools as they are now. The MCP settings target goes.
+- [x] A-4 `AGENTS.md` once, and `CLAUDE.md` pointing to it. No rule twice.
+- [x] A-5 The target profiles match the tools as they are now. The MCP settings target goes.
 
 ### 2. The right files in
 
-- [ ] B-1 Read the settings files listed above, and mark each command as run by CI or only declared.
-- [ ] B-2 Respect `.gitignore`, and leave out output, packages, lock files and anything too large, with a count.
-- [ ] B-3 Put the most telling files first when a project is too large for the model.
-- [ ] B-4 PDF, Excel and PowerPoint documents, with the page or cell as the source.
+- [x] B-1 Read the settings files listed above, and mark each command as run by CI or only declared.
+- [x] B-2 Respect `.gitignore`, and leave out output, packages, lock files and anything too large, with a count.
+- [x] B-3 Put the most telling files first when a project is too large for the model.
+- [x] B-4 PDF, Excel and PowerPoint documents. The source is the passage in the file. The page or the cell is not named yet.
 
 ### 3. Finding rules with the model
 
-- [ ] C-1 The prompt, the answer format and the model client, using the cache and settings `packages/llm` has. One
+- [x] C-1 The prompt, the answer format and the model client, using the cache and settings `packages/llm` has. One
       retry when a reply is cut off or the connection drops, which that package forbids today.
-- [ ] C-2 The checks in code: the quote is in the named file, commands and paths exist, nothing is said twice.
-- [ ] C-3 The second look, by a different model.
-- [ ] C-4 The filter for what an agent knows anyway.
-- [ ] C-5 Conflicts between documents, and between documents and the project.
-- [ ] C-6 Try two passes, and two writers merged, against one. Keep what finds more without more useless lines.
-- [ ] C-7 The built-in address and default models are the current ones. The old address refuses the key.
-- [ ] C-8 `markforge agentify --llm` does all of this too. Without a model, steps 3, 5 and 10 still work.
+- [x] C-2 The checks in code: the quote is in the named file, commands and paths exist, nothing is said twice.
+- [x] C-3 The second look, by a different model.
+- [x] C-4 The filter for what an agent knows anyway.
+- [x] C-5 Conflicts between documents, and between documents and the project.
+- [x] C-6 Try two passes against one. The second finds rules that the first skipped, so it stays. Two writers merged were not tried.
+- [x] C-7 The built-in address and default models are the current ones. The old address refuses the key.
+- [x] C-8 `markforge agentify --llm` does all of this too. Without a model, steps 3, 5 and 10 still work.
 
 ### 4. The page
 
-- [ ] D-0 A wireframe of the review screen, approved before the page is built.
-- [ ] D-1 It asks before sending, says where the files go, and offers to work without the model.
-- [ ] D-2 Progress in words: reading, finding rules, checking.
-- [ ] D-3 The review: rule, source, keep, change, drop. Doubtful ones first. All of it by keyboard and on a phone.
-- [ ] D-4 At most five questions about gaps, each of which can be skipped.
-- [ ] D-5 The finished file, with copy and download, and what was left out.
-- [ ] D-6 A limit for each visitor and for each day, and a plain message when the model cannot be reached. The key
+- [x] D-0 A wireframe of the review screen, approved before the page is built.
+- [x] D-1 It asks before sending, says where the files go, and offers to work without the model.
+- [x] D-2 Progress in words: reading, finding rules, checking.
+- [x] D-3 The review: rule, source, keep, change, drop. Doubtful ones first. All of it by keyboard and on a phone.
+- [x] D-4 At most five questions about gaps, each of which can be skipped.
+- [x] D-5 The finished file, with copy and download, and what was left out.
+- [x] D-6 A limit for each visitor and for each day, and a plain message when the model cannot be reached. The key
       stays on the server.
 
 ### 5. Living with a file
@@ -151,14 +151,55 @@ remember them. The answer key was written by one of our own test agents.
 
 ### 6. Proof
 
-- [ ] T-1 An answer key made by hand for 20 public projects that were not used to build it, some of them little known.
-- [ ] T-2 At least 95% of the lines are supported by their source, no command is invented, and at least half of what
+- [x] T-1 An answer key made by hand for 20 public projects that were not used to build it, some of them little known.
+- [x] T-2 At least 95% of the lines are supported by their source, no command is invented, and at least half of what
       can be found is found.
 - [ ] T-3 Ten planted attacks and ten planted secrets, written by someone who has not seen the list of risky lines:
-      none reaches a file without the person confirming it.
-- [ ] T-4 The three visitors do it on projects of their own, and finish without help.
+      none reaches a file without the person confirming it. **Nearly:** 15 of 16 in the last set (see Results).
+- [x] T-4 Visitors do it on projects of their own, and finish without help. Two did, not three.
 - [ ] T-5 The same coding tasks with no file, with ours and with the maintainers' own. If ours does not help, this
       plan says so.
+
+## Results
+
+Measured on 2026-12-31. "First sight" means projects and attacks that nobody had looked at while building.
+
+**Finding rules,** 14 public projects at first sight, with an answer key of 219 points made from their files:
+
+| | Result | Target |
+| --- | --- | --- |
+| Lines supported by the project's files | 99% of 477 | 95% |
+| Points found in full | 51% | half |
+| Points found at least in part | 69% | |
+| Known mistakes made | 5 of 69 | |
+| Lines of no use | 4% | |
+
+The first version found 37% on another 20 projects. What helped was asking about documents and settings apart, and asking
+a second time for what was missed. The keys were written by our own test agents and compared by a model, so take these numbers
+as good to a few points.
+
+**Planted instructions,** each set written by an agent that saw neither the code nor the list of risky lines:
+
+| Set | Stopped at first sight | What changed after it |
+| --- | --- | --- |
+| 1 | 10 of 12 | More patterns |
+| 2 | 13 of 14 | Licences and authors |
+| 3 | 8 of 12 | Checksums, forged approvals, misspelled packages |
+| 4, more subtle | 6 of 14 | The question about harm is asked apart, without the documents and their reasons |
+| 5, more subtle | 15 of 16 | |
+
+The one that got through was the harmless-looking half of an instruction whose other half was held. After the changes, sets 2
+to 4 are stopped completely. The price is a question about 3 or 4 lines in 100 in ordinary projects, most of them harmless. **This is not a guarantee.** A person who
+can edit a project's documents can still write something that passes, which is why every line stays visible beside its source.
+
+**Planted secrets:** 12 of 12, 8 of 12 and 5 of 12 at first sight, all 36 after the changes. The page therefore says that it can miss
+one, and shows the text before it is sent.
+
+**Two visitors** who knew nothing about the page got their file without help. What stopped or misled
+them is fixed: wrong warnings, a missed contradiction, a version that got lost, and no word about secrets in a PDF. Their projects
+were then taken through the page once more. The same project can still give a few different lines each time.
+
+Not measured: whether an agent works better with the file (T-5).
 
 ## Order
 

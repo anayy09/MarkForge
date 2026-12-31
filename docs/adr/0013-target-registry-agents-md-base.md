@@ -29,7 +29,7 @@ activation; Copilot uses `.github/copilot-instructions.md`; Gemini CLI reads `GE
 > corrections found the same afternoon: Windsurf's documentation now 307-redirects to
 > `docs.devin.ai`, and `.clinerules` is a directory rather than a file. All three are recorded
 > in `docs/TARGETS.md` under *What re-verification found*.
-
+>
 > **Update, 2026-12-31.** Claude Code v2.1.277 and later does read `AGENTS.md`, when there is no
 > `CLAUDE.md`. Cursor is now called Grok Build and Windsurf is now Devin Desktop. The
 > `mcp-manifest` target and the `manifest` kind named below were removed, because the file gave

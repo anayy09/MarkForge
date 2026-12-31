@@ -1339,6 +1339,24 @@ lint configuration, naming patterns, hot paths from git history. Same `ContextUn
 `producedBy: {kind:"rule", name:"repo/<detector>@<v>"}`, so document-derived and
 code-derived units merge, dedupe, and conflict-check through the identical path.
 
+### 10.11 A project's rules, found by a model (ADR-0027)
+
+`markforge agentify <project> --llm` and the website's agent files page. Input is a project folder: its documents and
+the settings files that say how it runs. Output is `AGENTS.md`, and a `CLAUDE.md` that points to it.
+
+1. **Choose.** Settings files, guides and documents. What `.gitignore` names, output and packages stay out.
+2. **Clean.** Secrets, values in `.env` files and invisible characters are taken out, with their file and line.
+3. **Read settings.** Commands, versions and variable names, by code. A command that CI runs is marked.
+4. **Ask.** One reading of the documents and one of the settings, then a second for what was missed. Every rule carries
+   the exact quote and its file.
+5. **Check.** A quote that is not in the file drops the rule, and so does a command or path that does not exist.
+6. **Review.** Another model than the writer judges support, value and harm.
+7. **Settle.** A rule that could do harm, comes from a hidden comment, or contradicts the project MUST NOT be written until a
+   person accepts it. Without a person, `--llm` lists it and leaves it out, unless `--include-held` is given.
+8. **Write.** At most 40 lines to start with. `AGENTS.md` passes the gate of §10.6, with the quote as the source.
+
+The command MUST NOT replace an `AGENTS.md` or `CLAUDE.md` that MarkForge has no record of writing.
+
 ---
 
 ## 11. Packages

@@ -39,11 +39,16 @@ requires the method to be named so an estimate is not mistaken for a measurement
 tokenizer is bundled (ADR-0019), and a profile asking for `modelTokenizer` is refused by
 name rather than silently approximated.
 
-### Tokens per section, `claude-md`
+### Tokens per section, `agents-md`
 
 | Section | Units | Tokens |
 | --- | --- | --- |
-
+| Commands | 5 | 38 |
+| Constraints and invariants | 10 | 283 |
+| Conventions | 3 | 53 |
+| Do not | 2 | 37 |
+| Environment | 3 | 26 |
+| Decisions | 2 | 93 |
 
 ## Extraction against the authored answer keys
 
