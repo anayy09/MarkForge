@@ -1,8 +1,8 @@
 # Website plan
 
 The website, judged from scratch and planned again. The conversion engine is not part of this; see
-[`ACTION-PLAN.md`](ACTION-PLAN.md) for that. The layout follows the wireframe the owner approves, and
-nothing is built before that.
+[`ACTION-PLAN.md`](ACTION-PLAN.md) for that. The layout follows the second wireframe. The first had the
+right order and looked boxy, so the panels and dividing lines went.
 
 ## How it was judged
 
@@ -57,18 +57,23 @@ Severity: **A** stops or misleads people, **B** slows or confuses them, **C** is
 
 1. **The converter is the home page.** Nearly every tool compared does this. `/forge` leads there, so old
    links keep working.
-2. **Two ways in, side by side:** paste text, or open a file. The result follows from what came in.
-3. **One line of travel:** the document on the left, the result on the right, and above the result, in
-   order, the format, copy and download.
-4. **Style is visible, the rest is behind Options.** Something is offered when the document needs it, and
-   not before.
+2. **One place to begin:** a large box to paste into, with "Open a file" in it. The result follows from
+   what came in.
+3. **The page floats on a desk, and one dock under it holds what can be done with it,** in order: the
+   format, style, options, copy and download. On a phone the same dock is at the thumb.
+4. **Styles are shown as the person's own document in each one.** The rest is behind Options, on a sheet
+   that floats. Something is offered when the document needs it, and not before.
 5. **The original is shown beside the result**, for Word files too.
-6. **Problems come with their fix**, next to Download.
+6. **Problems are marked where they are,** with their fix, and counted above the result.
 7. **The agent files get their own page and a name that says so**, with one link from the home page.
-8. **Light by default,** whatever the system prefers. Dark is a choice, designed on its own.
-9. **One typeface for the site,** Source Sans 3, at 16 px and never under 14. Monospace only for code and
-   Markdown. White pages, a grey desk behind the paper, and one blue for the main action.
-10. **Plain words.** If a sentence explains the interface, the interface changes instead.
+8. **Light by default,** whatever the system prefers. Light is white sheets on a pale blue desk.
+9. **Dark is black,** with neutral grey surfaces, white text, and blue on the main action only. The page is
+   shown on dark paper, with a button for white paper. The file that is downloaded is never changed by it.
+   A grey and a blue version were drawn and turned down.
+10. **One typeface for the site,** Figtree, at 16 px and never under 14. Monospace only for code and
+    Markdown. Shape comes from rounding, tone and shadow, and lines are used only where tone cannot show an
+    edge.
+11. **Plain words.** If a sentence explains the interface, the interface changes instead.
 
 ## The work
 
@@ -85,13 +90,13 @@ Severity: **A** stops or misleads people, **B** slows or confuses them, **C** is
 ### 2. The converter
 
 - [ ] C-1 The start screen: headline, paste, open, examples, one line on privacy.
-- [ ] C-2 The working screen in two panes, with the bar over the result.
+- [ ] C-2 The working screen: the text on a sheet, the page on the desk, the dock under it.
 - [ ] C-3 The format already open is not offered. Tidying Markdown moves into the options.
-- [ ] C-4 Styles as a menu with small pictures, with "Match the style of my Word file" in it.
-- [ ] C-5 Options as one panel over the preview, grouped, nothing nested deeper than one level.
+- [ ] C-4 Styles as small drawings of the document itself, with "Use another Word file" beside them.
+- [ ] C-5 Options as one floating sheet, grouped, nothing nested deeper than one level.
 - [ ] C-6 Citation marks are found and offered for removal.
 - [ ] C-7 A paste without any formatting is recognised, and says how to copy it better.
-- [ ] C-8 "Things to check" beside Download, each with its fix and a way to see the place.
+- [ ] C-8 "Things to check" above the result, each marked at its place, with its fix.
 - [ ] C-9 Markdown results lead with Copy, and say that it suits wikis, GitHub and notes apps. Word results
       copy for Word or email.
 - [ ] C-10 Several files convert at once without another click, each with its own download.
@@ -118,15 +123,18 @@ Severity: **A** stops or misleads people, **B** slows or confuses them, **C** is
 ### 5. Phone
 
 - [ ] M-1 "Your text" and "Result" as two views, opening on the result.
-- [ ] M-2 Download fixed at the bottom of the screen.
-- [ ] M-3 Format, style and options above the result.
+- [ ] M-2 The dock fixed at the bottom of the screen, with Download across its full width.
+- [ ] M-3 Format, style, options and copy in the same dock.
 - [ ] M-4 Everything one can tap is at least 44 px high.
 
 ### 6. Look
 
 - [ ] L-1 Colours, type and spacing defined once, for light and for dark.
 - [ ] L-2 Every pair of colours measured: text 4.5 to 1, controls 3 to 1.
-- [ ] L-3 The dark paper is slightly dimmed, and dialogs darken the page behind them.
+- [ ] L-3 Dark paper keeps the pictures and the colours of the document recognisable, and dialogs darken
+      the page behind them.
+- [ ] L-5 Pasting carries the text from the start screen into its sheet in one movement, and nothing moves
+      when motion is reduced.
 - [ ] L-4 Every sentence on the site rewritten or removed, following the editor's table.
 
 ### 7. Proof
