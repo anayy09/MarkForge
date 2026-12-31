@@ -37,7 +37,7 @@
     "@types/react-dom": "^19.1.9",
     "esbuild": "^0.28.1",
     "tailwindcss": "^4.1.13",
-    "typescript": "^5.7.2"
+    "typescript": "^7.1.2"
   },
   "dependenciesComment": "@markforge/browser is a devDependency on purpose: the engine reaches the page as a prebuilt IIFE from scripts/lib/browser-bundle.mjs (see scripts/prepare-assets.mjs), and this entry exists only so `import type` resolves. verbatimModuleSyntax erases those imports, so nothing here ever reaches the bundler. @markforge/typst-node is absent for the same kind of reason, inverted: it would drag in 11 platform NAPI binaries for a capability this app does in the browser."
 }
