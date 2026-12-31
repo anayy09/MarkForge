@@ -79,6 +79,13 @@
       "wouldRunIf": "The fetch script retrieves the scan; CORPUS §2.7 records why no committable one exists."
     },
     {
+      "file": "packages/cli/test/agent-files.test.ts",
+      "line": 92,
+      "source": "it.skipIf(!canLink)(\"follows a link to the other agent file, and none that leads elsewhere\", async (",
+      "reason": "A link to a file needs a privilege on Windows that most accounts lack. What it proves, that a link out of the project is never read, is about the file system and not about the platform.",
+      "wouldRunIf": "Runs on Linux and macOS, so in CI, and on Windows with developer mode on."
+    },
+    {
       "file": "packages/cli/test/cli.test.ts",
       "line": 36,
       "source": "describe.skipIf(!built)(\"markforge CLI\", () => {",
