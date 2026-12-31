@@ -202,6 +202,8 @@ uses one only for agent files, and asks before it sends anything.
 `markforge agentify . --llm`, and the agent files page of the website, read a project's documents and settings and
 write a short `AGENTS.md`, with a `CLAUDE.md` that points to it.
 
+![The agent files page: each rule beside the line of the file it came from](docs/images/agent-files.png)
+
 - Things that look like secrets are taken out before anything is sent.
 - A model finds the rules and has to quote the file for each. A line whose quote, command or path is not real is dropped.
 - A second model reads every line again. Lines that could do harm are held back until a person agrees.
