@@ -21,7 +21,7 @@ export type NumberingLevel = NumberingDefinition["levels"][number];
 
 /** Twentieths of a point to points. */
 const twipsToPt = (n: number): number => n / 20;
-import { attr, boolVal, childNamed, childrenNamed, intVal, val, type XmlElement } from "./xml.js";
+import { attr, boolVal, childNamed, childrenNamed, intVal, table, val, type XmlElement } from "./xml.js";
 
 /**
  * `w:numFmt` values that render as an unordered marker. Everything else — decimal,
@@ -39,8 +39,18 @@ export function isOrderedFormat(numFmt: string | undefined): boolean {
   return !UNORDERED_FORMATS.has(numFmt);
 }
 
+/** `w:ilvl` of the deepest list Word has: nine levels, counted from 0. */
+export const DEEPEST_LEVEL = 8;
+
+/** A level as Word takes it. A larger one would size a table by whatever number the file names. */
+export function clampLevel(level: number | undefined): number {
+  return level === undefined || Number.isNaN(level) ? 0 : Math.min(DEEPEST_LEVEL, Math.max(0, level));
+}
+
+const levelOf = (el: XmlElement): number => clampLevel(Number.parseInt(attr(el, "ilvl") ?? "0", 10));
+
 function parseLevel(lvl: XmlElement): NumberingLevel {
-  const ilvl = Number.parseInt(attr(lvl, "ilvl") ?? "0", 10);
+  const ilvl = levelOf(lvl);
   const numFmt = val(childNamed(lvl, "numFmt"));
   const lvlText = val(childNamed(lvl, "lvlText"));
   const start = intVal(childNamed(lvl, "start"));
@@ -53,7 +63,8 @@ function parseLevel(lvl: XmlElement): NumberingLevel {
   const hangingRaw = ind ? attr(ind, "hanging") : undefined;
 
   const out: NumberingLevel = { ilvl, format: numFmt ?? "bullet" };
-  if (lvlText !== undefined) out.levelText = lvlText;
+  // Word allows 31 characters. It is repeated for every item, so its length is not left to the file.
+  if (lvlText !== undefined) out.levelText = lvlText.slice(0, 100);
   if (start !== undefined) out.startAt = start;
   if (isLgl) out.isLegal = true;
   if (restartAfter !== undefined) out.restartAfterLevel = restartAfter;
@@ -88,10 +99,10 @@ export function parseNumbering(
   /** The `w:numId` a list style names, for the definitions that only point at one. */
   numIdOfStyle: (styleId: string) => string | undefined = () => undefined,
 ): ParsedNumbering {
-  const abstract: Record<string, NumberingLevel[]> = {};
-  const definitions: Record<string, NumberingDefinition> = {};
-  const restarts: ParsedNumbering["restarts"] = {};
-  const styleLevels: ParsedNumbering["styleLevels"] = {};
+  const abstract = table<NumberingLevel[]>();
+  const definitions = table<NumberingDefinition>();
+  const restarts: ParsedNumbering["restarts"] = table();
+  const styleLevels: ParsedNumbering["styleLevels"] = table();
   if (!numberingRoot) return { definitions, abstract, restarts, styleLevels };
 
   const links = new Map<string, string>();
@@ -103,10 +114,10 @@ export function parseNumbering(
     abstract[id] = levels.map(parseLevel);
     const link = val(childNamed(an, "numStyleLink"));
     if (link !== undefined) links.set(id, link);
-    const styles: Record<string, number> = {};
+    const styles = table<number>();
     for (const lvl of levels) {
       const style = val(childNamed(lvl, "pStyle"));
-      if (style !== undefined) styles[style] = Number.parseInt(attr(lvl, "ilvl") ?? "0", 10);
+      if (style !== undefined) styles[style] = levelOf(lvl);
     }
     levelStyles.set(id, styles);
   }
@@ -135,7 +146,7 @@ export function parseNumbering(
     const levels: NumberingLevel[] = base.map((l) => ({ ...l }));
 
     for (const ov of childrenNamed(num, "lvlOverride")) {
-      const ilvl = Number.parseInt(attr(ov, "ilvl") ?? "0", 10);
+      const ilvl = levelOf(ov);
       const idx = levels.findIndex((l) => l.ilvl === ilvl);
       const replacement = childNamed(ov, "lvl");
       const startOverride = intVal(childNamed(ov, "startOverride"));
@@ -192,7 +203,8 @@ export class ListCounter {
 
   constructor(private readonly numbering: ParsedNumbering) {}
 
-  next(numberingId: string, ilvl: number): ListNumber {
+  next(numberingId: string, level: number): ListNumber {
+    const ilvl = clampLevel(level);
     const def = this.numbering.definitions[numberingId];
     const levelAt = (i: number): NumberingLevel | undefined => def?.levels.find((l) => l.ilvl === i);
     const key = def?.abstractId ?? `num:${numberingId}`;
@@ -213,11 +225,11 @@ export class ListCounter {
     // A level that was skipped shows, and then counts from, its first number.
     for (let i = 0; i < ilvl; i += 1) counts[i] ??= levelAt(i)?.startAt ?? 1;
 
-    const level = levelAt(ilvl);
-    if (level === undefined || !isOrderedFormat(level.format)) return { value, label: "" };
-    const label = (level.levelText ?? `%${ilvl + 1}.`).replace(/%([1-9])/g, (_, d: string) => {
+    const own = levelAt(ilvl);
+    if (own === undefined || !isOrderedFormat(own.format)) return { value, label: "" };
+    const label = (own.levelText ?? `%${ilvl + 1}.`).replace(/%([1-9])/g, (_, d: string) => {
       const i = Number(d) - 1;
-      const format = level.isLegal === true ? "decimal" : (levelAt(i)?.format ?? "decimal");
+      const format = own.isLegal === true ? "decimal" : (levelAt(i)?.format ?? "decimal");
       return formatNumber(counts[i] ?? 1, format);
     });
     return { value, label: label.trim() };
@@ -289,9 +301,9 @@ export function resolveListItem(
   level: number | undefined,
 ): ListItemInfo | undefined {
   if (numberingId === undefined || numberingId === "0") return undefined;
-  const def = Object.hasOwn(numbering.definitions, numberingId) ? numbering.definitions[numberingId] : undefined;
+  const def = numbering.definitions[numberingId];
   if (!def) return undefined;
-  const ilvl = level ?? 0;
+  const ilvl = clampLevel(level);
   const lvl = def.levels.find((l) => l.ilvl === ilvl) ?? def.levels[0];
   if (!lvl) return undefined;
 

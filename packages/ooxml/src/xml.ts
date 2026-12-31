@@ -32,6 +32,17 @@ export function isText(n: XmlNode): n is { text: string } {
   return (n as { text: string }).text !== undefined;
 }
 
+/**
+ * A table keyed by text from a document.
+ *
+ * An ordinary object already has a `constructor` and a `__proto__`. A file that uses those words
+ * as an id would read the first as an entry and write through the second into every object of the
+ * process, where the next conversion finds it. This one starts with nothing.
+ */
+export function table<T>(entries: Readonly<Record<string, T>> = {}): Record<string, T> {
+  return Object.assign(Object.create(null) as Record<string, T>, entries);
+}
+
 const PREDEFINED: Record<string, string> = {
   lt: "<",
   gt: ">",

@@ -8,6 +8,7 @@
  */
 export {
   parseXml,
+  table,
   decodeEntities,
   encodeEntities,
   isElement,
@@ -60,6 +61,7 @@ export {
   resolveListItem,
   isOrderedFormat,
   formatNumber,
+  DEEPEST_LEVEL,
   ListCounter,
 } from "./numbering.js";
 export type { ParsedNumbering, ListItemInfo, ListNumber } from "./numbering.js";

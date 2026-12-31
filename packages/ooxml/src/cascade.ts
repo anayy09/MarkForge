@@ -39,9 +39,11 @@ import {
   childNamed,
   childrenNamed,
   intVal,
+  table,
   val,
   type XmlElement,
 } from "./xml.js";
+import { clampLevel } from "./numbering.js";
 
 /** Half-points to points. OOXML stores font size as `w:sz` in half-points. */
 const halfPointsToPt = (n: number): number => n / 2;
@@ -121,6 +123,11 @@ function findDescendant(el: XmlElement, local: string): XmlElement | undefined {
   return undefined;
 }
 
+const ALIGNMENTS = table<NonNullable<NonNullable<StyleEvidence["paragraph"]>["alignment"]>>({
+  left: "left", start: "left", center: "center",
+  right: "right", end: "right", both: "justify", justify: "justify",
+});
+
 /**
  * Reads `w:pPr` and `w:rPr` into schema-shaped evidence. Absent properties stay
  * absent — an unset value must not overwrite an inherited one.
@@ -142,11 +149,7 @@ export function readProperties(
   if (pPr) {
     const jc = val(childNamed(pPr, "jc"));
     if (jc) {
-      const map: Record<string, NonNullable<StyleEvidence["paragraph"]>["alignment"]> = {
-        left: "left", start: "left", center: "center",
-        right: "right", end: "right", both: "justify", justify: "justify",
-      };
-      const mapped = map[jc];
+      const mapped = ALIGNMENTS[jc];
       if (mapped) paragraph.alignment = mapped;
     }
 
@@ -197,14 +200,15 @@ export function readProperties(
     }
 
     const outline = intVal(childNamed(pPr, "outlineLvl"));
-    if (outline !== undefined) outlineLevel = outline;
+    // 9 is Word's "body text", and the most the attribute may hold.
+    if (outline !== undefined) outlineLevel = Math.min(9, Math.max(0, outline));
 
     const numPr = childNamed(pPr, "numPr");
     if (numPr) {
       const numId = val(childNamed(numPr, "numId"));
       const ilvl = intVal(childNamed(numPr, "ilvl"));
       if (numId !== undefined) numbering.numId = numId;
-      if (ilvl !== undefined) numbering.ilvl = ilvl;
+      if (ilvl !== undefined) numbering.ilvl = clampLevel(ilvl);
     }
   }
 
@@ -347,7 +351,7 @@ export function resolveStyle(input: CascadeInput, req: ResolveRequest): Resolved
       break;
     }
     seen.add(cursor);
-    const def = Object.hasOwn(input.styles, cursor) ? input.styles[cursor] : undefined;
+    const def = input.styles[cursor];
     if (!def) {
       brokenChain = true;
       break;
@@ -374,7 +378,7 @@ export function resolveStyle(input: CascadeInput, req: ResolveRequest): Resolved
     direct.numbering?.ilvl ??
     styleLayers.reduce<number | undefined>((acc, l) => l?.numbering?.ilvl ?? acc, undefined);
   if (numId !== undefined) {
-    const def = Object.hasOwn(input.numbering, numId) ? input.numbering[numId] : undefined;
+    const def = input.numbering[numId];
     const lvl = def?.levels.find((l) => l.ilvl === (ilvl ?? 0));
     if (lvl) {
       numberingLayer = {
@@ -427,7 +431,7 @@ export function resolveStyle(input: CascadeInput, req: ResolveRequest): Resolved
   // direct formatting from inference.
   const evidence: StyleEvidence = { ...merged, origin };
   if (req.styleId !== undefined) {
-    const def = Object.hasOwn(input.styles, req.styleId) ? input.styles[req.styleId] : undefined;
+    const def = input.styles[req.styleId];
     evidence.sourceStyleId = req.styleId;
     if (def?.name) evidence.sourceStyleName = def.name;
     if (chain.length > 0) evidence.basedOn = [...chain].reverse();
@@ -451,7 +455,7 @@ export function parseDocDefaults(stylesRoot: XmlElement | undefined): PartialEvi
 
 /** Parses `styles.xml` into style definitions keyed by styleId. */
 export function parseStyles(stylesRoot: XmlElement | undefined): Record<string, StyleDefinition> {
-  const out: Record<string, StyleDefinition> = {};
+  const out = table<StyleDefinition>();
   if (!stylesRoot) return out;
   for (const style of childrenNamed(stylesRoot, "style")) {
     const styleId = attr(style, "styleId");

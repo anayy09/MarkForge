@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ListCounter, formatNumber, parseNumbering } from "../src/numbering.js";
+import { ListCounter, formatNumber, parseNumbering, resolveListItem } from "../src/numbering.js";
 import { parseXml } from "../src/xml.js";
 
 const lvl = (i: number, format: string, text: string, extra = ""): string =>
@@ -38,6 +38,32 @@ describe("ListCounter", () => {
 
   it("follows a definition that only points at a list style", () => {
     expect(labels(["4", 0], ["1", 0])).toEqual(["1.", "2."]);
+  });
+});
+
+describe("numbering in a file made to cause harm", () => {
+  const read = (id: string, level: string): ReturnType<typeof parseNumbering> =>
+    parseNumbering(
+      parseXml(
+        `<w:numbering><w:abstractNum w:abstractNumId="${id}">${lvl(0, "decimal", "%1.")}</w:abstractNum><w:num w:numId="${id}"><w:abstractNumId w:val="${id}"/>` +
+          `<w:lvlOverride w:ilvl="${level}"><w:startOverride w:val="3"/></w:lvlOverride></w:num></w:numbering>`,
+      ),
+    );
+
+  // One such file made every later conversion in the same process fail.
+  it.each(["__proto__", "constructor", "toString"])("takes %s as an ordinary id", (id) => {
+    const counter = new ListCounter(read(id, "0"));
+    expect([counter.next(id, 0).label, counter.next(id, 0).label]).toEqual(["3.", "4."]);
+    expect(Object.keys(Object.prototype)).toEqual([]);
+    expect(({} as Record<number, unknown>)[0]).toBeUndefined();
+  });
+
+  // The level sized a table: a file of 700 bytes used up all memory.
+  it("keeps a level inside the nine there are", () => {
+    const parsed = read("1", "1000000000");
+    expect(parsed.definitions["1"]!.levels.map((l) => l.ilvl)).toEqual([0, 8]);
+    expect(new ListCounter(parsed).next("1", 1_000_000_000).value).toBe(3);
+    expect(resolveListItem(parsed, "1", -5)?.level).toBe(0);
   });
 });
 

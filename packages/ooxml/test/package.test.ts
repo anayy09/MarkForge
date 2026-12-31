@@ -1,6 +1,7 @@
 import { zipSync, strToU8 } from "fflate";
 import { describe, expect, it } from "vitest";
 import { OpcPackage } from "../src/package.js";
+import { parseStyles, resolveStyle } from "../src/cascade.js";
 import { decodeEntities, parseXml } from "../src/xml.js";
 
 const open = (bytes: Uint8Array) => (): unknown => OpcPackage.open(bytes);
@@ -56,5 +57,9 @@ describe("a package that is only read in part", () => {
   it("is not fooled by names every object has", () => {
     expect(OpcPackage.create({ x: "1" }).has("constructor")).toBe(false);
     expect(decodeEntities("&constructor;")).toBe("&constructor;");
+    const styles = parseStyles(parseXml('<w:styles><w:style w:type="paragraph" w:styleId="__proto__"><w:name w:val="Odd"/></w:style></w:styles>'));
+    const cascade = { styles, docDefaults: {}, theme: {}, numbering: {} };
+    expect(resolveStyle(cascade, { styleId: "__proto__" }).evidence.sourceStyleName).toBe("Odd");
+    expect(resolveStyle(cascade, { styleId: "constructor" }).brokenChain).toBe(true);
   });
 });
