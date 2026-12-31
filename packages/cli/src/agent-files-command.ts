@@ -7,9 +7,9 @@
  *
  * `--check` asks no model and writes nothing: it compares the agent files that are there with the project.
  */
-import { lstat, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, readdir, realpath, stat, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Checker, RECORD_PATH, applyReview, checkProposed, chooseFiles, compileRules, filesToSend, isAgentFile, needsDecision, outdatedIn, prepareProject, readRecord, reasonOf, roomIn, serializeManifest, startWith, writeProject, type Dropped, type ListedFile, type Outdated, type PreparedProject, type ProjectFile, type ProposedRule, type Review, type Rule, type RuleRecord } from "@markforge/agentify";
 import { loadRegistry } from "@markforge/agentify/registry-node";
@@ -230,6 +230,17 @@ async function readProject(inputs: readonly string[], cwd: string, log: (message
   return { files, tree };
 }
 
+/** Whether a link ends at a file of the same project. One that leads to a private file elsewhere must not be read, let alone sent. */
+async function leadsInside(root: string, path: string): Promise<boolean> {
+  try {
+    const [top, end] = await Promise.all([realpath(root), realpath(join(root, path))]);
+    return end.startsWith(top.endsWith(sep) ? top : top + sep) && isAgentFile(relative(top, end).replace(/\\/g, "/")) && (await stat(end)).isFile();
+    // degradation: caller-diagnoses. A link that leads nowhere is no file.
+  } catch {
+    return false;
+  }
+}
+
 async function walk(root: string, folder: string, out: ListedFile[], ignores: Map<string, string>): Promise<void> {
   for (const entry of (await readdir(join(root, folder), { withFileTypes: true })).sort((a, b) => (a.name < b.name ? -1 : 1))) {
     const path = folder === "" ? entry.name : `${folder}/${entry.name}`;
@@ -237,7 +248,7 @@ async function walk(root: string, folder: string, out: ListedFile[], ignores: Ma
     // a link to the other one is read, so that it is not taken for missing.
     if (entry.isDirectory()) {
       if (!/^(?:\.git|node_modules)$/.test(entry.name)) await walk(root, path, out, ignores);
-    } else if ((entry.isFile() || (entry.isSymbolicLink() && isAgentFile(path) && (await stat(join(root, path)).catch(() => undefined))?.isFile())) && out.length < MOST_FILES) {
+    } else if ((entry.isFile() || (entry.isSymbolicLink() && isAgentFile(path) && (await leadsInside(root, path)))) && out.length < MOST_FILES) {
       if (entry.name === ".gitignore") ignores.set(folder, await readFile(join(root, path), "utf8"));
       out.push({ path, size: (await stat(join(root, path))).size });
     }

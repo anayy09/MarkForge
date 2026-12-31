@@ -1,5 +1,5 @@
 /** The command writes what is proven, holds what could do harm, and leaves people's files alone (ADR-0027, ADR-0028). */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -76,6 +76,34 @@ describe("agentify --llm", () => {
     const before = readFileSync(join(cwd, "AGENTS.md"), "utf8");
     expect((await run()).rules).toEqual([]);
     expect(readFileSync(join(cwd, "AGENTS.md"), "utf8")).toBe(before);
+  });
+
+  /** Windows lets only some accounts make a link. */
+  const canLink = (() => {
+    const dir = mkdtempSync(join(tmpdir(), "mf-link-"));
+    try {
+      symlinkSync(join(dir, "a"), join(dir, "b"));
+      return true;
+    } catch {
+      return false;
+    }
+  })();
+
+  it.skipIf(!canLink)("follows a link to the other agent file, and none that leads elsewhere", async () => {
+    put("AGENTS.md", "Ours: be kind.\n");
+    symlinkSync("AGENTS.md", join(cwd, "CLAUDE.md"));
+    await run();
+    expect(lstatSync(join(cwd, "CLAUDE.md")).isSymbolicLink()).toBe(true);
+    expect(readFileSync(join(cwd, "CLAUDE.md"), "utf8")).toMatch(/^Ours: be kind\.\n[\s\S]*Add a test for every fix\./);
+
+    const outside = join(mkdtempSync(join(tmpdir(), "mf-private-")), "AGENTS.md");
+    writeFileSync(outside, "the private words\n");
+    asked.length = 0;
+    mkdirSync(join(cwd, "sub"));
+    symlinkSync(outside, join(cwd, "sub/AGENTS.md"));
+    await run();
+    expect(asked.map((a) => a.user).join("\n")).not.toContain("private words");
+    expect(readFileSync(outside, "utf8")).toBe("the private words\n");
   });
 
   it("does not write over a file it has not read", async () => {
