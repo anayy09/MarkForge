@@ -108,6 +108,7 @@ the rest of `../docs/CORPUS.md` §2. Their absence is a stated gap, not an overs
 | edge-cases/unclosed-math.md | authored | Apache-2.0 | MarkForge | — | One unclosed `$$` once deleted the rest of the document |
 | edge-cases/unicode.md | authored | Apache-2.0 | MarkForge | — | CJK, Arabic, Hebrew, emoji and mathematical symbols |
 | edge-cases/word-refused.md | authored | Apache-2.0 | MarkForge | — | Every construct that once produced a file Word would not open |
+| docx/word-made-template.dotx | authored | Apache-2.0 | MarkForge | — | Saved by Word itself, with letterhead, page numbers, a list and a footnote: nine of ten such reference documents once produced a file Word would not open |
 
 ## Row format
 
