@@ -1,0 +1,17 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      # One pull request for the small ones. A major version still gets its own.
+      minor-and-patch:
+        update-types: [minor, patch]
+
+  # Actions are pinned to a commit, with the version in a comment. This keeps both current.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
