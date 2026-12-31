@@ -1,6 +1,6 @@
 # Differential test: our OOXML reader against Mammoth
 
-Status: current as of 2026-07-31. Regenerate with `node scripts/diff-mammoth.mjs`.
+Status: current as of 2026-12-31. Regenerate with `node scripts/diff-mammoth.mjs`.
 
 ADR-0005 deviates from brief §5.2 by building our own OOXML reader rather than using
 Mammoth. The design argument holds up — Mammoth's style map targets HTML elements and
@@ -61,8 +61,8 @@ both honoured. The comparison itself needed the same fix: it reduced our side wi
 `textContent`, which returns the whole IR subtree including deletions, so it kept reporting the
 divergence after the renderer stopped producing it. Both rows are in **Resolved** below.
 
-**As of 2026-08-02 no divergence is triaged `bug`.** Twenty remain: fourteen `improvement` and
-six `accepted`. That is not a claim of superiority — it means every difference between the two
+**No divergence is triaged `bug`.** Twenty-five remain: nineteen `improvement` and six
+`accepted`. That is not a claim of superiority. It means every difference between the two
 readers is now either a construct we recover and Mammoth does not, or a representation choice
 with a stated reason. A new `bug` row would be a new finding, which is what this document is
 for.
@@ -83,14 +83,20 @@ divergences is worse than none — it trains you to skim the list.
 | Divergence | Verdict | Detail |
 | --- | --- | --- |
 | `messy-ambiguous-headings.docx:count:heading:1` | improvement | heading:1 ours 1, mammoth 0. Bold 16pt with `keepWithNext`, no named style. We read the evidence; Mammoth has no element to map. |
-| `messy-ambiguous-headings.docx:count:heading:4` | improvement | heading:4 ours 4, mammoth 0. Same cause, four more blocks. |
+| `messy-ambiguous-headings.docx:count:heading:2` | improvement | heading:2 ours 4, mammoth 0. Same cause, four more blocks. Level 4 until guessed headings were numbered by their order of size: under one title, one size of section heading is level 2. |
 | `messy-ambiguous-headings.docx:count:paragraph` | improvement | paragraph ours 7, mammoth 12. The corollary of the two rows above: 5 blocks we call headings, Mammoth calls body text. |
 | `messy-direct-formatting.docx:count:heading:1` | improvement | heading:1 ours 1, mammoth 0. The fixture's entire purpose is structure carried by direct formatting, which is the case ADR-0005 exists to handle. |
-| `messy-direct-formatting.docx:count:heading:3` | improvement | heading:3 ours 2, mammoth 0. Same cause. |
+| `messy-direct-formatting.docx:count:heading:2` | improvement | heading:2 ours 2, mammoth 0. Same cause. |
 | `messy-direct-formatting.docx:count:paragraph` | improvement | paragraph ours 7, mammoth 10. Corollary of the two rows above; 3 for 3. |
-| `messy-combined.docx:count:heading:2` | improvement | heading:2 ours 1, mammoth 0. Same cause, in the combined fixture. |
-| `messy-combined.docx:count:paragraph` | improvement | paragraph ours 7, mammoth 8. Corollary; 1 for 1. |
-| `messy-combined.docx:count:listItem` | improvement | listItem ours 3, mammoth 2. We recover a nested list item that Mammoth's flat `<li>` mapping loses. |
+| `messy-combined.docx:count:heading:1` | improvement | heading:1 ours 2, mammoth 1. Same cause, in the combined fixture. The guess takes the level of the declared heading nearest to it in size. |
+| `messy-combined.docx:count:paragraph` | improvement | paragraph ours 5, mammoth 8. One heading and the two typed list items below. |
+| `messy-combined.docx:text-only-mammoth` | improvement | `1.` and `2.`, typed by hand in front of two paragraphs. They are a list now, so the numbers are the list's own. |
+| `messy-combined.docx:count:listItem` | improvement | listItem ours 5, mammoth 2. A nested item that Mammoth's flat `<li>` mapping loses, and two items typed by hand. |
+| `messy-manual-numbering.docx:text-only-mammoth` | improvement | `1.`, `3.`, `I.`, `II.`, `a)` and `b)`: markers typed as text. Runs of two or more that count up are read as lists. The single `2. of the four sections` stays text. |
+| `messy-manual-numbering.docx:count:paragraph` | improvement | paragraph ours 4, mammoth 11. Corollary of the row above, 7 for 7. |
+| `messy-manual-numbering.docx:count:listItem` | improvement | listItem ours 7, mammoth 0. Same cause. |
+| `manuscript-endnotes-crossrefs.docx:count:heading:1` | improvement | heading:1 ours 3, mammoth 2. The paragraph in the Title style, which we read as a level 1 heading. |
+| `manuscript-footnotes-equations.docx:count:heading:1` | improvement | heading:1 ours 4, mammoth 3. Same cause. |
 | `manuscript-endnotes-crossrefs.docx:count:caption` | improvement | caption ours 1, mammoth 0. We bind an equation caption to the equation it labels; Mammoth's HTML has no caption model, so the words survive as an ordinary paragraph. Same on the other manuscript. |
 | `manuscript-footnotes-equations.docx:count:caption` | improvement | caption ours 1, mammoth 0. Same cause as the row above. |
 | `comments-anchored.docx:text-only-ours` | improvement | 16 tokens we recover and Mammoth does not, all of them comment bodies: *Is this the statutory minimum or our own policy?* and the second reviewer's note. **Mammoth drops comments entirely.** We wrap the commented range in a `comment` node and render the reviewer's note as an HTML comment beside it, so the annotation survives the conversion without entering the prose — the tokens are in the file, not in the sentence. |
@@ -100,7 +106,6 @@ divergences is worse than none — it trains you to skim the list.
 | `manuscript-footnotes-equations.docx:text-only-mammoth` | accepted | **Was a bug and is not one any more.** It read *"`footnotes.xml` is never read"* and 21 tokens of footnote body were missing; the reader was built 2026-08-01. Re-measured 2026-08-02: 5 tokens remain, all marker spelling — `[1]`, `[2]`, `[3]`, `↑`, and a comma Mammoth splits around its `<sup>`. |
 | `manuscript-footnotes-equations.docx:text-only-ours` | accepted | One token, `rate,` — a boundary artefact of the footnote marker we do not emit, not a recovered character. |
 | `manuscript-footnotes-equations.docx:count:listItem` | accepted | listItem ours 0, mammoth 3. Mammoth's footnote `<ol>`; we emit `footnoteDefinition`. See the endnote row above. |
-| `manuscript-endnotes-crossrefs.docx:count:paragraph` | improvement | paragraph ours 7, mammoth 5. We now read `endnotes.xml` and emit each body as a `footnoteDefinition` containing a paragraph; Mammoth renders the same bodies as an ordered list, so its paragraph count is lower by exactly the two notes. The two `text-only` rows above, which recorded us losing those bodies entirely, are the state this replaced. |
 | `manuscript-footnotes-equations.docx:count:paragraph` | improvement | paragraph ours 9, mammoth 6. Same cause, three footnotes rather than two. The counts correspond exactly, which is what makes this readable as one behaviour rather than two files disagreeing. |
 
 ## Resolved, and removed from the list

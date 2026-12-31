@@ -110,12 +110,11 @@ const EXCEPTIONS = [
 const KNOWN_UNCOVERED = [
   // `comment` and `equationBlock` were here on 2026-08-01 and are gone: both are now built,
   // and the stale-entry check above is what would have caught them if they had been left.
-  // `citation` and `textBox` are not deferred — they are **struck** from SPEC §2.3 and §3.1
-  // (OPEN_QUESTIONS §7ab), because no adapter source ever mentioned either string. They stay
-  // listed because the schema still declares the types, and a schema type nothing can produce
-  // is exactly what this gate exists to keep visible.
+  // `citation` is not deferred. It is **struck** from SPEC §2.3 and §3.1 (OPEN_QUESTIONS
+  // §7ab), because no adapter source ever mentioned it. It stays listed because the schema
+  // still declares the type, and a schema type nothing can produce is exactly what this gate
+  // exists to keep visible. `textBox` was listed beside it until the DOCX reader produced one.
   { type: "citation", missing: "producer" },
-  { type: "textBox", missing: "producer" },
 ];
 
 // ---------------------------------------------------------------- the schema's universe

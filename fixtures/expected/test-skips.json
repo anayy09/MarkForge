@@ -31,35 +31,35 @@
     },
     {
       "file": "packages/adapters-docx/test/messy-corpus.test.ts",
-      "line": 172,
+      "line": 166,
       "source": "describe.skipIf(!has(\"messy-inconsistent-cascade.docx\"))(\"§2.3 inconsistent style cascade\", () => {",
       "reason": "Guards a committed CORPUS §2.3/§2.15 fixture under fixtures/docx/. Present in every clone, so this never actually skips — the guard exists so a deleted fixture fails loudly at the generator check rather than producing a silently smaller run here.",
       "wouldRunIf": "Always runs. `scripts/build-messy-fixtures.mjs --check` fails first if the fixture is gone."
     },
     {
       "file": "packages/adapters-docx/test/messy-corpus.test.ts",
-      "line": 204,
+      "line": 198,
       "source": "describe.skipIf(!has(\"messy-mixed-fonts.docx\"))(\"§2.3 mixed theme and explicit fonts\", () => {",
       "reason": "Guards a committed CORPUS §2.3/§2.15 fixture under fixtures/docx/. Present in every clone, so this never actually skips — the guard exists so a deleted fixture fails loudly at the generator check rather than producing a silently smaller run here.",
       "wouldRunIf": "Always runs. `scripts/build-messy-fixtures.mjs --check` fails first if the fixture is gone."
     },
     {
       "file": "packages/adapters-docx/test/messy-corpus.test.ts",
-      "line": 223,
+      "line": 217,
       "source": "describe.skipIf(!has(\"messy-combined.docx\"))(\"§2.3 all defects at once\", () => {",
       "reason": "Guards a committed CORPUS §2.3/§2.15 fixture under fixtures/docx/. Present in every clone, so this never actually skips — the guard exists so a deleted fixture fails loudly at the generator check rather than producing a silently smaller run here.",
       "wouldRunIf": "Always runs. `scripts/build-messy-fixtures.mjs --check` fails first if the fixture is gone."
     },
     {
       "file": "packages/adapters-docx/test/messy-corpus.test.ts",
-      "line": 251,
+      "line": 245,
       "source": "describe.skipIf(!has(\"generated-no-theme.docx\"))(\"§2.15 library-generated documents\", () => {",
       "reason": "Guards a committed CORPUS §2.3/§2.15 fixture under fixtures/docx/. Present in every clone, so this never actually skips — the guard exists so a deleted fixture fails loudly at the generator check rather than producing a silently smaller run here.",
       "wouldRunIf": "Always runs. `scripts/build-messy-fixtures.mjs --check` fails first if the fixture is gone."
     },
     {
       "file": "packages/adapters-docx/test/messy-corpus.test.ts",
-      "line": 284,
+      "line": 278,
       "source": "describe.skipIf(!has(\"generated-run-per-word.docx\"))(\"§2.15 one run per word\", () => {",
       "reason": "Guards a committed CORPUS §2.3/§2.15 fixture under fixtures/docx/. Present in every clone, so this never actually skips — the guard exists so a deleted fixture fails loudly at the generator check rather than producing a silently smaller run here.",
       "wouldRunIf": "Always runs. `scripts/build-messy-fixtures.mjs --check` fails first if the fixture is gone."

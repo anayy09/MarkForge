@@ -102,6 +102,42 @@ describe("normalize", () => {
   });
 });
 
+describe("white space at the edge of a mark", () => {
+  const mark = (type: string, ...kids: AnyNode[]): AnyNode => ({ type, children: kids });
+  const br: AnyNode = { type: "break" };
+  const after = (...kids: AnyNode[]): unknown => {
+    const tree = root(para(...structuredClone(kids)));
+    normalize(tree);
+    return (tree.children as AnyNode[])[0]!.children;
+  };
+
+  // `**word **` is not bold in Markdown, and `**word&#x20;**` is what a writer made of it.
+  it("moves spaces and breaks outside, through nested marks", () => {
+    expect(after(text("a"), mark("strong", mark("emphasis", text(" b "))), text("c"))).toEqual([
+      text("a "), mark("strong", mark("emphasis", text("b"))), text(" c"),
+    ]);
+    expect(after(mark("strong", text("a"), br), text("b"))).toEqual([mark("strong", text("a")), br, text("b")]);
+  });
+
+  it("keeps the space and drops the mark when there is nothing else in it", () => {
+    expect(after(text("a"), mark("underline", text(" ")), text("b"))).toEqual([text("a b")]);
+  });
+
+  it("leaves a deleted space deleted", () => {
+    const kids = [text("a"), mark("deletion", text(" b")), text("c")];
+    expect(after(...kids)).toEqual(kids);
+  });
+
+  it("drops a break at the end of a paragraph and spaces around one inside it", () => {
+    expect(after(br, text("a "), br, text(" b"), br)).toEqual([text("a"), br, text("b")]);
+  });
+
+  it("does not touch code", () => {
+    const code: AnyNode = { type: "inlineCode", value: " e\u0301  x " };
+    expect(after(text("a "), code)).toEqual([text("a "), code]);
+  });
+});
+
 describe("normalize idempotency (SPEC §2.8)", () => {
   // Arbitrary inline content, biased toward the shapes that stress the merge rules:
   // adjacent texts, nested identical marks, whitespace runs, and combining marks.
@@ -111,7 +147,7 @@ describe("normalize idempotency (SPEC §2.8)", () => {
       fc.record({ type: fc.constant("text"), value: fc.string({ maxLength: 8 }) }),
       fc.constant({ type: "break" }),
       fc.record({
-        type: fc.constantFrom("emphasis", "strong", "delete", "underline"),
+        type: fc.constantFrom("emphasis", "strong", "delete", "underline", "link", "deletion"),
         children: fc.array(tie("node"), { maxLength: 3 }),
       }),
     ),

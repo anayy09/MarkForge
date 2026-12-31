@@ -142,30 +142,24 @@ describe.skipIf(!has("messy-whitespace-as-structure.docx"))("§2.3 whitespace as
 });
 
 describe.skipIf(!has("messy-manual-numbering.docx"))("§2.3 manual numbering typed as text", () => {
-  // The IEEE template's actual defect. The text must survive exactly; a converter that
-  // invented a list from it would turn "1998 was the year..." into a list item, so this
-  // fixture documents the deliberate decision *not* to infer.
-  it("preserves hand-typed numbering verbatim and invents no list", () => {
-    const { document, markdown } = load("messy-manual-numbering.docx");
-    expect(selectType(document.body, "list")).toHaveLength(0);
+  // These stayed text until the audit showed what that means for a reader: every typed list
+  // came out as one run-on paragraph per line with escaped numbers. Two in a row that count up
+  // are a list; anything less is left alone.
+  it("turns runs of typed numbers into lists", () => {
+    const { document } = load("messy-manual-numbering.docx");
+    const lists = selectType(document.body, "list");
+    expect(lists.map((l) => (l.children ?? []).length)).toEqual([3, 2, 2]);
+    expect(lists.every((l) => l["ordered"] === true && l["start"] === 1)).toBe(true);
     const text = textContent(document.body);
-    for (const marker of ["1. Prepare", "a) Lettered", "1998 was the year"]) {
-      expect(text).toContain(marker);
-    }
-    // The IEEE template writes "I.  Main text" with two spaces. Normalisation rule 3
-    // collapses interior whitespace, so one space is the correct result — the marker
-    // survives, its typography does not, and that is the documented trade.
-    expect(text).toContain("I. Roman numerals");
-    expect(text).not.toContain("I.  Roman");
-    // Escaped on output so a re-parse does not turn the text into a list.
-    expect(markdown).toMatch(/1\\?\. Prepare/);
+    expect(text).toContain("Prepare the workspace");
+    expect(text).not.toContain("1. Prepare");
   });
 
   it("does not mistake a sentence beginning with a numeral for a list item", () => {
-    const { markdown } = load("messy-manual-numbering.docx");
-    const reparsed = markdown;
-    expect(reparsed).toContain("1998 was the year");
-    expect(selectType(load("messy-manual-numbering.docx").document.body, "listItem")).toHaveLength(0);
+    const { document } = load("messy-manual-numbering.docx");
+    const paragraphs = (document.body.children as AnyNode[]).filter((n) => n.type === "paragraph").map(textContent);
+    expect(paragraphs.some((t) => t.startsWith("1998 was the year"))).toBe(true);
+    expect(paragraphs.some((t) => t.startsWith("2. of the four sections"))).toBe(true);
   });
 });
 

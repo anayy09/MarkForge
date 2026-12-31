@@ -1,288 +1,241 @@
 /**
- * Run-level parsing: `w:r` and its inline siblings into PhrasingContent.
+ * One `w:r`: its text and objects, each with the formatting the run carries.
  *
- * Adapter rule A5 — "adapters record, they do not infer" — is the constraint that
- * shapes this file. A run with 16pt bold text becomes a `text` node plus style
- * evidence saying "16pt bold". It does **not** become a heading here. Deciding that
- * is @markforge/infer's job, and keeping the decision out of the adapter is what
- * makes the decision reviewable and overridable.
+ * Adapter rule A5 (record, do not infer) shapes what counts as a mark. Bold comes from the
+ * run or from its character style, never from the paragraph style: a Heading 1 style is bold,
+ * and reading that as emphasis would give `# **Title**`.
  */
-import type { AnyNode, StyleEvidence, DiagnosticBag } from "@markforge/ir";
-import { DiagnosticCode } from "@markforge/ir";
+import { DiagnosticCode, type AnyNode, type StyleEvidence } from "@markforge/ir";
 import {
   attr,
   boolVal,
-  childNamed,
   childElements,
-  isElement,
-  isText,
+  childNamed,
   readProperties,
-  resolveStyle,
+  resolveThemeFont,
   textOf,
   val,
-  type CascadeInput,
   type XmlElement,
 } from "@markforge/ooxml";
+import { drawingPieces } from "./drawing.js";
+import { mathNode } from "./equations.js";
+import type { Piece } from "./pieces.js";
+import type { ParseState } from "./state.js";
+import { symbolFor, symbolText } from "./symbols.js";
+
+type Font = NonNullable<StyleEvidence["font"]>;
 
 export interface RunContext {
-  cascade: CascadeInput;
-  diagnostics: DiagnosticBag;
-  /** Relationship id -> resource id, for images and hyperlinks. */
-  relationships: Map<string, { type: string; target: string }>;
-  resourceIds: Map<string, string>;
-  /** Records style evidence for a node once the node has an id. */
-  recordEvidence: (node: AnyNode, evidence: StyleEvidence) => void;
-  /** Paragraph style in scope, so run resolution can inherit from it. */
-  paragraphStyleId?: string | undefined;
-  /** Guards the missing-theme diagnostic to once per document. */
-  reportedMissingTheme: Set<true>;
+  state: ParseState;
+  /** What the paragraph's style and defaults give a run that says nothing. */
+  paragraphFont: Font;
+  inLink: boolean;
+  /** Inside a tracked deletion, where the text is in `w:delText`. */
+  deleted: boolean;
+  blocks: (container: XmlElement) => AnyNode[];
 }
 
-/** Vertical alignment maps to sub/superscript rather than to a style property. */
-function verticalAlign(rPr: XmlElement | undefined): "sub" | "super" | undefined {
-  const v = val(rPr ? childNamed(rPr, "vertAlign") : undefined);
-  if (v === "subscript") return "sub";
-  if (v === "superscript") return "super";
-  return undefined;
+const MONOSPACE =
+  /\b(mono|monospace|monospaced|consolas|courier|menlo|monaco|inconsolata|typewriter|hack|fira code|source code pro|cascadia code|lucida console|letter gothic|ocr a|fixedsys|terminal)\b/i;
+
+export const isMonospace = (family: string | undefined): boolean => family !== undefined && MONOSPACE.test(family);
+
+/** Names given to inline code by Word, Pandoc, LibreOffice and us. */
+const CODE_CHARACTER_STYLE =
+  /^(verbatim char|html code|html sample|html keyboard|html typewriter|source text|source code char|inline code|code|code char|teletype)$/;
+
+/** The run's own properties, then its character style's, nearest first. */
+function propertySources(state: ParseState, rPr: XmlElement | undefined): { sources: XmlElement[]; styleNames: string[] } {
+  const sources: XmlElement[] = rPr ? [rPr] : [];
+  const styleNames: string[] = [];
+  const seen = new Set<string>();
+  let id = val(rPr ? childNamed(rPr, "rStyle") : undefined);
+  while (id !== undefined && !seen.has(id)) {
+    seen.add(id);
+    const style = state.characterStyles.get(id);
+    if (!style) break;
+    styleNames.push(style.name);
+    if (style.rPr) sources.push(style.rPr);
+    id = style.basedOn;
+  }
+  return { sources, styleNames };
 }
 
-/**
- * Wraps a text node in the inline marks its **direct** run properties imply.
- *
- * The distinction between direct and inherited formatting is the whole point, and
- * getting it wrong is visible: a Heading 1 style carries `<w:b/>`, so resolving the
- * full cascade and reading `weight >= 600` wraps every heading's text in `strong`.
- * The round trip then produces `# **Title**` — bold inside a heading that is
- * already bold by definition, and on the way back to DOCX that bold becomes direct
- * run formatting, which is exactly the defect SPEC §4.2 exists to remove.
- *
- * So marks come from the run's own `w:rPr` only. Inherited formatting stays where
- * it belongs: in the style sidecar, as evidence.
- *
- * Order is fixed rather than incidental: nesting `strong` outside `emphasis`
- * consistently means two runs with the same formatting produce identical trees, so
- * they compare equal and merge during normalisation.
- */
-function applyMarks(node: AnyNode, evidence: StyleEvidence, rPr: XmlElement | undefined): AnyNode {
-  let out = node;
+interface RunFormat {
+  marks: string[];
+  code: boolean;
+  font: Font;
+  direct: boolean;
+  hidden: boolean;
+  /** The face named for symbols, when it is one whose letters are pictures. */
+  symbolFont: string | undefined;
+}
 
-  const va = verticalAlign(rPr);
-  if (va === "sub") out = { type: "subscript", children: [out] };
-  if (va === "super") out = { type: "superscript", children: [out] };
+function runFormat(rPr: XmlElement | undefined, ctx: RunContext): RunFormat {
+  const { sources, styleNames } = propertySources(ctx.state, rPr);
+  const find = (local: string): XmlElement | undefined => {
+    for (const s of sources) {
+      const found = childNamed(s, local);
+      if (found) return found;
+    }
+    return undefined;
+  };
+  const on = (local: string): boolean => boolVal(find(local)) === true;
 
-  if (evidence.font?.smallCaps) out = { type: "smallCaps", children: [out] };
+  const own: Font = {};
+  for (const s of [...sources].reverse()) Object.assign(own, readProperties(undefined, s).font);
+  const family = resolveThemeFont(own.family, ctx.state.cascade.theme);
+  if (family !== undefined) own.family = family;
+  const font = { ...ctx.paragraphFont, ...own };
 
-  const strike = boolVal(rPr ? childNamed(rPr, "strike") : undefined);
-  if (strike) out = { type: "delete", children: [out] };
+  const code =
+    styleNames.some((n) => CODE_CHARACTER_STYLE.test(n)) ||
+    (isMonospace(font.family) && !isMonospace(ctx.paragraphFont.family) && !ctx.state.bodyIsMonospace);
 
-  const u = rPr ? childNamed(rPr, "u") : undefined;
-  const uVal = val(u);
-  if (u && uVal !== "none") out = { type: "underline", children: [out] };
-
-  const highlight = val(rPr ? childNamed(rPr, "highlight") : undefined);
-  if (highlight && highlight !== "none") {
-    out = { type: "highlight", color: highlight, children: [out] };
-  } else if (evidence.font?.highlight) {
-    out = { type: "highlight", color: evidence.font.highlight, children: [out] };
+  const marks: string[] = [];
+  if (on("b")) marks.push("strong");
+  if (on("i")) marks.push("emphasis");
+  if (on("strike") || on("dstrike")) marks.push("delete");
+  if (!code) {
+    if (own.highlight !== undefined) marks.push(`highlight:${own.highlight}`);
+    // Every link is underlined, so inside one the line means nothing.
+    const u = find("u");
+    const isLinkStyle = styleNames.some((n) => n === "hyperlink" || n === "followedhyperlink");
+    if (u && (val(u) ?? "single") !== "none" && !ctx.inLink && !isLinkStyle) marks.push("underline");
+    if (on("smallCaps")) marks.push("smallCaps");
+    const align = val(find("vertAlign"));
+    if (align === "subscript") marks.push("subscript");
+    if (align === "superscript") marks.push("superscript");
   }
 
-  if (evidence.font?.italic) out = { type: "emphasis", children: [out] };
-  // Weight is numeric in the IR (the schema's CSS-style scale); OOXML only ever
-  // gives us bold-or-not, so anything at or above semibold reads as strong.
-  if ((evidence.font?.weight ?? 400) >= 600) out = { type: "strong", children: [out] };
-
-  return out;
+  return {
+    marks,
+    code,
+    font,
+    direct: Object.keys(own).length > 0,
+    hidden: on("vanish") || on("specVanish"),
+    symbolFont: symbolFor(own.family),
+  };
 }
 
-/**
- * `w:t` text, honouring `xml:space="preserve"`.
- *
- * Without the xml:space check, leading and trailing spaces inside a run vanish and
- * words run together across run boundaries — the most common OOXML text bug, and
- * invisible until someone reads the output closely.
- */
-function runText(r: XmlElement): string {
-  let out = "";
+export function runPieces(r: XmlElement, ctx: RunContext): Piece[] {
+  const { state } = ctx;
+  const format = runFormat(childNamed(r, "rPr"), ctx);
+  const out: Piece[] = [];
+  const text = (value: string): void => {
+    if (value === "") return;
+    if (format.hidden) {
+      if (value.trim() !== "") {
+        state.tally(DiagnosticCode.DOCX_UNKNOWN_ELEMENT, "w:vanish", true, () =>
+          "The document contains hidden text, which Word does not show or print. It was left out.");
+      }
+      return;
+    }
+    out.push({ kind: "text", value, marks: [...format.marks], code: format.code, font: format.font, direct: format.direct });
+  };
+
+  // In order: a run can hold text, a line break and more text, and reading the text first is
+  // what once turned "Regards,<break>Jane" into "Regards,Jane<break>".
   for (const child of childElements(r)) {
     switch (child.local) {
       case "t":
-        out += textOf(child);
+      case "delText":
+        text(format.symbolFont ? glyphs(state, format.symbolFont, textOf(child)) : textOf(child));
         break;
       case "tab":
-        out += "\t";
+      case "ptab":
+        text("\t");
         break;
       case "noBreakHyphen":
-        out += "‑";
+        text("\u2011");
         break;
       case "softHyphen":
-        out += "­";
+        text("\u00ad");
         break;
-      default:
+      case "cr":
+        out.push({ kind: "break", marks: [...format.marks] });
         break;
-    }
-  }
-  return out;
-}
-
-/** True when the run is a code-styled run, so its content stays verbatim. */
-function isVerbatimStyle(styleId: string | undefined, cascade: CascadeInput): boolean {
-  if (!styleId) return false;
-  const name = cascade.styles[styleId]?.name?.toLowerCase() ?? "";
-  return name === "verbatim char" || name === "source code" || name === "code";
-}
-
-export function parseRun(r: XmlElement, ctx: RunContext): AnyNode[] {
-  const rPr = childNamed(r, "rPr");
-  const rStyle = val(rPr ? childNamed(rPr, "rStyle") : undefined);
-
-  const inheritedStyle = rStyle ?? ctx.paragraphStyleId;
-  const resolved = resolveStyle(ctx.cascade, {
-    ...(inheritedStyle !== undefined ? { styleId: inheritedStyle } : {}),
-    rPr,
-  });
-
-  // Reported once per document, not once per run. An unresolvable font token is a
-  // property of the *file* — theme1.xml is missing — so eighteen copies of the same
-  // sentence add no information and make the file look worse than it is.
-  if (resolved.unresolvedThemeFont && !ctx.reportedMissingTheme.has(true)) {
-    ctx.reportedMissingTheme.add(true);
-    ctx.diagnostics.degraded(
-      DiagnosticCode.DOCX_MISSING_THEME,
-      "theme1.xml",
-      `Font token ${resolved.evidence.font?.family} could not be resolved: the document ` +
-        `has no theme part, so the token is recorded verbatim as evidence. Supplying a ` +
-        `reference document with a theme resolves it.`,
-    );
-  }
-
-  const out: AnyNode[] = [];
-
-  // A run can hold several inline objects. Iterating children rather than looking
-  // only at w:t keeps breaks and images in their correct positions.
-  for (const child of childElements(r)) {
-    switch (child.local) {
       case "br": {
         const type = attr(child, "type");
-        if (type === "page") out.push({ type: "pageBreak" });
-        else if (type === "column") out.push({ type: "columnBreak" });
-        else out.push({ type: "break" });
+        if (type === "page") out.push({ kind: "block", nodes: [{ type: "pageBreak" }], place: "split" });
+        else if (type === "column") out.push({ kind: "block", nodes: [{ type: "columnBreak" }], place: "split" });
+        else out.push({ kind: "break", marks: [...format.marks] });
+        break;
+      }
+      case "sym": {
+        const code = Number.parseInt(attr(child, "char") ?? "", 16);
+        if (!Number.isFinite(code)) break;
+        const family = attr(child, "font");
+        text(glyphs(state, symbolFor(family) ?? family ?? "an unnamed font", String.fromCharCode(code)));
+        break;
+      }
+      case "ruby": {
+        const part = (name: string): string => textOf(childNamed(child, name) ?? { name: "", local: "", attrs: {}, children: [] });
+        text(part("rubyBase"));
+        if (part("rt").trim() !== "") text(`(${part("rt")})`);
+        state.tally(DiagnosticCode.DOCX_UNKNOWN_ELEMENT, "w:ruby", false, () =>
+          "Pronunciation guides above the text were written in brackets after the word.");
+        break;
+      }
+      case "footnoteReference":
+      case "endnoteReference": {
+        const id = attr(child, "id");
+        if (id === undefined) break;
+        const identifier = `${child.local === "footnoteReference" ? "fn" : "en"}${id}`;
+        if (!state.citedNotes.includes(identifier)) state.citedNotes.push(identifier);
+        const label = String(state.citedNotes.indexOf(identifier) + 1);
+        out.push({ kind: "node", node: { type: "footnoteReference", identifier, label } });
+        break;
+      }
+      case "commentReference": {
+        const id = attr(child, "id");
+        // With a range, the range already wraps the text. Without one this is a point comment.
+        if (id !== undefined && !state.anchoredComments.has(id)) {
+          state.anchoredComments.add(id);
+          const node = commentNode(state, id);
+          if (node) out.push({ kind: "group", node, children: [], marks: [] });
+        }
         break;
       }
       case "drawing":
-      case "pict": {
-        const image = parseDrawing(child, ctx);
-        if (image) out.push(image);
-        break;
-      }
-      case "footnoteReference": {
-        const id = attr(child, "id");
-        if (id) out.push({ type: "footnoteReference", identifier: `fn${id}`, label: id });
-        break;
-      }
-      case "endnoteReference": {
-        const id = attr(child, "id");
-        if (id) out.push({ type: "footnoteReference", identifier: `en${id}`, label: id });
-        break;
-      }
+      case "pict":
       case "object":
-      case "embeddedObject": {
-        ctx.diagnostics.lost(
-          DiagnosticCode.DOCX_EMBEDDED_OBJECT,
-          "w:object",
-          "Embedded OLE object cannot be represented and was dropped. Exporting the " +
-            "object as an image before converting preserves its appearance.",
-        );
-        out.push({ type: "unknown", construct: "w:object", raw: "" });
+      case "AlternateContent":
+        for (const piece of drawingPieces(child, ctx)) out.push(piece);
         break;
-      }
+      case "oMath":
+      case "oMathPara":
+        out.push(mathNode(child, state, false));
+        break;
       default:
         break;
     }
   }
-
-  const text = runText(r);
-  if (text.length > 0) {
-    const verbatim = isVerbatimStyle(rStyle, ctx.cascade);
-    const base: AnyNode = verbatim
-      ? { type: "inlineCode", value: text }
-      : { type: "text", value: text };
-    // inlineCode carries no marks: monospace *is* the formatting, and wrapping it
-    // in strong/emphasis would round-trip to Markdown as `**`code`**`, which is
-    // both ugly and not what the source meant.
-    // Marks from direct run properties only; the resolved cascade goes to the
-    // sidecar as evidence. See applyMarks.
-    const directOnly = readProperties(undefined, rPr);
-    const marked = verbatim
-      ? base
-      : applyMarks(base, { origin: "directFormatting", ...directOnly }, rPr);
-    ctx.recordEvidence(marked, resolved.evidence);
-    out.unshift(marked);
-  }
-
   return out;
 }
 
-function parseDrawing(el: XmlElement, ctx: RunContext): AnyNode | undefined {
-  // The blip's r:embed points at the relationship holding the image part.
-  const findBlip = (e: XmlElement): XmlElement | undefined => {
-    if (e.local === "blip") return e;
-    for (const c of e.children) {
-      if (!isElement(c)) continue;
-      const found = findBlip(c);
-      if (found) return found;
-    }
-    return undefined;
-  };
-  const blip = findBlip(el);
-  const embed = blip ? attr(blip, "embed") : undefined;
-  if (!embed) {
-    ctx.diagnostics.degraded(
-      DiagnosticCode.DOCX_UNKNOWN_ELEMENT,
-      el.name,
-      "A drawing had no resolvable image reference; it may be a shape or SmartArt.",
-    );
-    return { type: "unknown", construct: el.name, raw: "" };
-  }
-  const resourceId = ctx.resourceIds.get(embed);
-  if (!resourceId) return { type: "unknown", construct: el.name, raw: "" };
-
-  // Alt text lives in docPr/@descr. Absent alt is recorded as absent rather than as
-  // empty string: "" means "decorative, no alt needed" in HTML, which is a claim we
-  // have no evidence for.
-  const findDocPr = (e: XmlElement): XmlElement | undefined => {
-    if (e.local === "docPr") return e;
-    for (const c of e.children) {
-      if (!isElement(c)) continue;
-      const found = findDocPr(c);
-      if (found) return found;
-    }
-    return undefined;
-  };
-  const docPr = findDocPr(el);
-  const alt = docPr ? (attr(docPr, "descr") ?? attr(docPr, "title")) : undefined;
-
-  const image: AnyNode = { type: "image", resourceId };
-  if (alt !== undefined && alt.length > 0) image["alt"] = alt;
-  return image;
+/** Ordinary characters for symbol-font text, with a square and a notice for any that has none. */
+function glyphs(state: ParseState, font: string, value: string): string {
+  return (symbolFor(font) === undefined ? value : symbolText(font, value)).replace(/[\ue000-\uf8ff]/g, () => {
+    state.tally(DiagnosticCode.DOCX_UNKNOWN_ELEMENT, "w:sym", true, (n) =>
+      `${n === 1 ? "A symbol" : `${n} symbols`} from the font ${font} ${n === 1 ? "has" : "have"} no ordinary character. ` +
+      `A small square (\u25a1) marks each place.`, font);
+    return "\u25a1";
+  });
 }
 
-/** Parses a hyperlink wrapper, which contains runs. */
-export function parseHyperlink(el: XmlElement, ctx: RunContext, parseRuns: (e: XmlElement) => AnyNode[]): AnyNode {
-  const relId = attr(el, "id");
-  const anchor = attr(el, "anchor");
-  const rel = relId ? ctx.relationships.get(relId) : undefined;
-  const children = parseRuns(el);
-
-  if (rel) {
-    return { type: "link", url: rel.target, children };
-  }
-  if (anchor) {
-    // An internal link. Represented as a crossReference rather than a link with a
-    // fragment url, because the target is a bookmark in this document and a renderer
-    // needs to resolve it, not emit it verbatim.
-    return { type: "crossReference", targetKey: anchor, kind: "heading", children };
-  }
-  return { type: "link", url: "", children };
+export function commentNode(state: ParseState, id: string): AnyNode | undefined {
+  const record = state.comments.get(id);
+  if (!record) return undefined;
+  const node: AnyNode = { type: "comment", commentId: id, resolved: false, body: record.body, children: [] };
+  if (record.author !== undefined) node["author"] = record.author;
+  if (record.date !== undefined) node["date"] = record.date;
+  state.locators.set(node, record.locator);
+  return node;
 }
 
-export { isText };
+/** The state of a checkbox content control, or `undefined` when the control is something else. */
+export function checkboxState(sdtPr: XmlElement | undefined): boolean | undefined {
+  const box = sdtPr ? childNamed(sdtPr, "checkbox") : undefined;
+  return box ? boolVal(childNamed(box, "checked")) === true : undefined;
+}

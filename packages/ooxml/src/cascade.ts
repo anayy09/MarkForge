@@ -70,9 +70,11 @@ export function resolveThemeFont(name: string | undefined, theme: ThemeFonts): s
   if (!name) return undefined;
   switch (name) {
     case "+mj-lt":
+    case "majorAscii":
     case "majorHAnsi":
       return theme.majorLatin ?? name;
     case "+mn-lt":
+    case "minorAscii":
     case "minorHAnsi":
       return theme.minorLatin ?? name;
     case "+mj-ea":
@@ -209,7 +211,9 @@ export function readProperties(
   if (rPr) {
     const rFonts = childNamed(rPr, "rFonts");
     if (rFonts) {
-      const ascii = attr(rFonts, "ascii") ?? attr(rFonts, "hAnsi") ?? attr(rFonts, "cs");
+      // A theme attribute beats the name beside it. Word writes both when a font is replaced.
+      const ascii =
+        attr(rFonts, "asciiTheme") ?? attr(rFonts, "ascii") ?? attr(rFonts, "hAnsi") ?? attr(rFonts, "cs");
       if (ascii !== undefined) font.family = ascii;
     }
     const sz = intVal(childNamed(rPr, "sz"));
@@ -222,7 +226,7 @@ export function readProperties(
     if (b !== undefined) font.weight = b ? 700 : 400;
     const i = boolVal(childNamed(rPr, "i"));
     if (i !== undefined) font.italic = i;
-    const strike = boolVal(childNamed(rPr, "strike"));
+    const strike = boolVal(childNamed(rPr, "strike")) ?? boolVal(childNamed(rPr, "dstrike"));
     if (strike !== undefined) font.strike = strike;
     const caps = boolVal(childNamed(rPr, "caps"));
     if (caps !== undefined) font.allCaps = caps;
@@ -240,7 +244,7 @@ export function readProperties(
     else {
       const shd = childNamed(rPr, "shd");
       const fill = shd ? attr(shd, "fill") : undefined;
-      if (fill !== undefined && fill !== "auto") font.highlight = fill;
+      if (fill !== undefined && isColoured(fill)) font.highlight = fill;
     }
   }
 
@@ -250,6 +254,16 @@ export function readProperties(
   if (Object.keys(numbering).length) out.numbering = numbering;
   if (outlineLevel !== undefined) out.outlineLevel = outlineLevel;
   return out;
+}
+
+/**
+ * True for shading a reader would call a highlight. White is how Google Docs says "none", and
+ * a pale grey is how code snippets and pasted web text look, not something the author marked.
+ */
+function isColoured(fill: string): boolean {
+  if (!/^[0-9a-f]{6}$/i.test(fill)) return false;
+  const channels = [0, 2, 4].map((i) => Number.parseInt(fill.slice(i, i + 2), 16));
+  return Math.max(...channels) - Math.min(...channels) >= 0x20;
 }
 
 /**
@@ -333,7 +347,7 @@ export function resolveStyle(input: CascadeInput, req: ResolveRequest): Resolved
       break;
     }
     seen.add(cursor);
-    const def = input.styles[cursor];
+    const def = Object.hasOwn(input.styles, cursor) ? input.styles[cursor] : undefined;
     if (!def) {
       brokenChain = true;
       break;
@@ -360,7 +374,7 @@ export function resolveStyle(input: CascadeInput, req: ResolveRequest): Resolved
     direct.numbering?.ilvl ??
     styleLayers.reduce<number | undefined>((acc, l) => l?.numbering?.ilvl ?? acc, undefined);
   if (numId !== undefined) {
-    const def = input.numbering[numId];
+    const def = Object.hasOwn(input.numbering, numId) ? input.numbering[numId] : undefined;
     const lvl = def?.levels.find((l) => l.ilvl === (ilvl ?? 0));
     if (lvl) {
       numberingLayer = {
@@ -392,7 +406,8 @@ export function resolveStyle(input: CascadeInput, req: ResolveRequest): Resolved
   if (merged.font?.family) {
     const resolved = resolveThemeFont(merged.font.family, input.theme);
     if (resolved !== undefined) {
-      if (resolved.startsWith("+")) unresolvedThemeFont = true;
+      const unresolved = resolved.startsWith("+") || /^m(ajor|inor)(Ascii|HAnsi|EastAsia|Bidi)$/.test(resolved);
+      if (unresolved) unresolvedThemeFont = true;
       merged.font = { ...merged.font, family: resolved };
     }
   }
@@ -412,7 +427,7 @@ export function resolveStyle(input: CascadeInput, req: ResolveRequest): Resolved
   // direct formatting from inference.
   const evidence: StyleEvidence = { ...merged, origin };
   if (req.styleId !== undefined) {
-    const def = input.styles[req.styleId];
+    const def = Object.hasOwn(input.styles, req.styleId) ? input.styles[req.styleId] : undefined;
     evidence.sourceStyleId = req.styleId;
     if (def?.name) evidence.sourceStyleName = def.name;
     if (chain.length > 0) evidence.basedOn = [...chain].reverse();

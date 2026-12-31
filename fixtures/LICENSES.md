@@ -118,6 +118,42 @@ the rest of `../docs/CORPUS.md` §2. Their absence is a stated gap, not an overs
 | edge-cases/unicode.md | authored | Apache-2.0 | MarkForge | — | CJK, Arabic, Hebrew, emoji and mathematical symbols |
 | edge-cases/word-refused.md | authored | Apache-2.0 | MarkForge | — | Every construct that once produced a file Word would not open |
 | docx/word-made-template.dotx | authored | Apache-2.0 | MarkForge | — | Saved by Word itself, with letterhead, page numbers, a list and a footnote: nine of ten such reference documents once produced a file Word would not open |
+| word/code.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. Code in Consolas with no style; indentation and blank lines were once removed |
+| word/code.md | authored | Apache-2.0 | MarkForge | — | What a person would write for code.docx; the reader is compared with it |
+| word/contract.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. Legal numbering (1.1.1) on three levels, which Markdown can only show as nested lists |
+| word/contract.md | authored | Apache-2.0 | MarkForge | — | What a person would write for contract.docx; the reader is compared with it |
+| word/equations.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. One equation in a sentence and one on its own line, as Word builds them |
+| word/equations.md | authored | Apache-2.0 | MarkForge | — | What a person would write for equations.docx; the reader is compared with it |
+| word/form.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. Checkbox controls in a list and a text control in a sentence |
+| word/form.md | authored | Apache-2.0 | MarkForge | — | What a person would write for form.docx; the reader is compared with it |
+| word/letter.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. Shift+Enter in an address and a signature, blank lines as spacing; the lines were once glued together |
+| word/letter.md | authored | Apache-2.0 | MarkForge | — | What a person would write for letter.docx; the reader is compared with it |
+| word/links.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. A web link, a fragment, a bookmark on a heading and a link kept as a field code |
+| word/links.md | authored | Apache-2.0 | MarkForge | — | What a person would write for links.docx; the reader is compared with it |
+| word/list-styles.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. List Bullet 2 and List Continue, which nest by indent and not by level; a list that restarts |
+| word/list-styles.md | authored | Apache-2.0 | MarkForge | — | What a person would write for list-styles.docx; the reader is compared with it |
+| word/notes.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. Two footnotes and an endnote that share the number 1 in the file |
+| word/notes.md | authored | Apache-2.0 | MarkForge | — | What a person would write for notes.docx; the reader is compared with it |
+| word/numbered-headings.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. Headings numbered through a list definition, a generated table of contents, a cross-reference |
+| word/numbered-headings.md | authored | Apache-2.0 | MarkForge | — | What a person would write for numbered-headings.docx; the reader is compared with it |
+| word/pictures.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. A captioned, a small, a floating and a linked picture |
+| word/pictures.md | authored | Apache-2.0 | MarkForge | — | What a person would write for pictures.docx; the reader is compared with it |
+| word/quotes-and-breaks.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. Quote and Intense Quote, a drawn line, a page break and a section break |
+| word/quotes-and-breaks.md | authored | Apache-2.0 | MarkForge | — | What a person would write for quotes-and-breaks.docx; the reader is compared with it |
+| word/report.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. A small report as a person makes it: Title, headings, partly bold sentences, nested bullets, a right-aligned column |
+| word/report.md | authored | Apache-2.0 | MarkForge | — | What a person would write for report.docx; the reader is compared with it |
+| word/review.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. Tracked insertion and deletions, one of a whole paragraph, and a comment |
+| word/review.md | authored | Apache-2.0 | MarkForge | — | What a person would write for review.docx; the reader is compared with it |
+| word/steps-with-pictures.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. Numbered steps interrupted by a picture and a table; the number once restarted at 1 after each |
+| word/steps-with-pictures.md | authored | Apache-2.0 | MarkForge | — | What a person would write for steps-with-pictures.docx; the reader is compared with it |
+| word/symbols.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. Wingdings and Symbol characters, Chinese, Arabic, emoji, a no-break space |
+| word/symbols.md | authored | Apache-2.0 | MarkForge | — | What a person would write for symbols.docx; the reader is compared with it |
+| word/tables.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. A styled header row, a repeated header row, a line break and a pipe in cells, a caption above |
+| word/tables.md | authored | Apache-2.0 | MarkForge | — | What a person would write for tables.docx; the reader is compared with it |
+| word/text-boxes.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. A text box and a labelled shape, each stored twice; their words once disappeared |
+| word/text-boxes.md | authored | Apache-2.0 | MarkForge | — | What a person would write for text-boxes.docx; the reader is compared with it |
+| word/typed-by-hand.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. No styles at all: large bold headings, bullets and numbers typed as text, a year that is not a list |
+| word/typed-by-hand.md | authored | Apache-2.0 | MarkForge | — | What a person would write for typed-by-hand.docx; the reader is compared with it |
 
 ## Row format
 
