@@ -29,7 +29,7 @@
     "@markforge/mcp": "workspace:*",
     "@markforge/render-docx": "workspace:*",
     "@markforge/typst-node": "workspace:*",
-    "commander": "^12.1.0"
+    "commander": "^15.1.0"
   },
   "bin": {
     "markforge": "./dist/index.js"
