@@ -30,10 +30,10 @@ describe("asking the model", () => {
     expect(asked.map((a) => [a.user.includes("CONTRIBUTING.md"), a.user.includes("package.json"), a.user.includes("Build with `make`.")])).toEqual([[true, false, true], [false, true, true]]);
   });
 
-  it("tries once more, then goes to the next model, and says which one answered", async () => {
+  it("tries again twice, then goes to the next model, and says which one answered", async () => {
     const asked: { model: string; user: string }[] = [];
-    const { model } = await findRules(caller([new Down(), new Down(), items("a")], asked), { files: [files[0]!] }, [{ name: "one" }, { name: "two" }]);
-    expect(asked.map((a) => a.model)).toEqual(["one", "one", "two"]);
+    const { model } = await findRules(caller([new Down(), new Down(), new Down(), items("a")], asked), { files: [files[0]!] }, [{ name: "one" }, { name: "two" }]);
+    expect(asked.map((a) => a.model)).toEqual(["one", "one", "one", "two"]);
     expect(model).toBe("two");
   });
 
@@ -108,6 +108,11 @@ describe("the questions", () => {
     expect(asked()).toHaveLength(5);
     const known = asked({ section: "commands", text: "Run the tests with `pnpm test`." }, { section: "testing", text: "Run a single test with `pnpm test <file>`." }, { section: "pullRequests", text: "One change each." });
     expect(known).toEqual(["What should an AI tool never touch?", "What do newcomers get wrong most often?"]);
+  });
+
+  it("does not ask about what their own file says", () => {
+    const asked = questionsFor([], "Never edit legacy/.\n`pnpm test` runs all tests\nPull requests need one approval.").map((q) => q.ask);
+    expect(asked).toEqual(["What do newcomers get wrong most often?", "Nothing says how to run a single test. How do you do it?"]);
   });
 
   it("turns an answer into a line, and a command into code", () => {

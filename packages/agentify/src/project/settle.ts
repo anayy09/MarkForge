@@ -5,13 +5,16 @@
  */
 import { readSettings } from "./commands.js";
 import { Checker, mergeRules, type Dropped, type Project, type ProposedRule } from "./check.js";
-import { outline } from "./files.js";
+import { isAgentFile, isPointer, saidIn } from "./existing.js";
+import { outline, packageFolders } from "./files.js";
 import { clean, type Removed } from "./secrets.js";
 import { plain, type ProjectFile, type Rule } from "./rules.js";
 
 export interface PreparedProject extends Project {
   /** What the settings files say without help. */
   facts: Rule[];
+  /** Agent files that are there already. No rule is taken from them: they are kept as they are. */
+  existing: ProjectFile[];
   removed: Removed[];
 }
 
@@ -31,14 +34,18 @@ export function prepareProject(files: readonly ProjectFile[], tree: readonly str
     cleaned.push(result.file);
     removed.push(...result.removed);
   }
-  const { settings, rules } = readSettings(cleaned, tree);
-  return { files: cleaned, tree: [...tree], settings, facts: rules, removed };
+  const existing = files.filter((f) => isAgentFile(f.path) && f.text.trim() !== "").map((f) => ({ ...f }));
+  const others = cleaned.filter((f) => !isAgentFile(f.path));
+  const { settings, rules } = readSettings(others, tree);
+  return { existing, files: others, tree: [...tree], settings, facts: rules, removed };
 }
 
 /** What a model is shown, and nothing else is. */
 export function filesToSend(project: Project): { path: string; text: string; kind: ProjectFile["kind"] }[] {
   const cut = (f: ProjectFile): string => (f.text.length <= f.limit ? f.text : `${f.text.slice(0, f.text.lastIndexOf("\n", f.limit))}\n[the rest was left out]`);
-  return [...project.files.map((f) => ({ path: f.path, text: cut(f), kind: f.kind })), { path: "(list of folders)", text: outline(project.tree), kind: "settings" }];
+  // Theirs is shown too, cleaned, so that nothing it says is proposed again.
+  const theirs = ("existing" in project ? (project as PreparedProject).existing : []).filter((f) => !isPointer(f.text)).map((f) => clean(f).file);
+  return [...[...theirs, ...project.files].map((f) => ({ path: f.path, text: cut(f), kind: f.kind })), { path: "(list of folders)", text: outline(project.tree), kind: "settings" }];
 }
 
 /** Checks what a model proposed and joins it with what the settings say. */
@@ -51,9 +58,27 @@ export function checkProposed(project: PreparedProject, proposed: readonly Propo
   const missing = project.facts.filter((f) => f.section !== "commands" || isBasic(f) || !taskWord(f.text)?.test(said));
   // What the settings say stays: the reviewer can still set the model's line aside, and then nobody says it.
   const { rules, repeated } = mergeRules([found.filter((r) => !isOnlyVersion(r, project.facts)), missing]);
+  const isKnown = saidIn(project.existing.map((f) => f.text));
+  const known = rules.filter(isKnown);
+  const fresh = placed(rules.filter((r) => !known.includes(r)), project.tree);
   // Installing, building and testing come before the finer points.
-  rules.sort((a, b) => Number(b.section === "commands" && b.from === "settings") - Number(a.section === "commands" && a.from === "settings"));
-  return { rules, dropped: [...dropped, ...repeated] };
+  fresh.sort((a, b) => Number(b.section === "commands" && b.from === "settings") - Number(a.section === "commands" && a.from === "settings"));
+  return { rules: fresh, dropped: [...dropped, ...repeated, ...known.map((r) => ({ text: r.text, why: "known" as const }))] };
+}
+
+/** Fewer than this are no reason for a file of their own. */
+const ENOUGH_FOR_A_FOLDER = 3;
+
+/**
+ * In a project of several packages, what stands in one package's own files is about that package. It
+ * goes into that folder's file, which a tool reads only when it works there.
+ */
+function placed(rules: readonly Rule[], tree: readonly string[]): Rule[] {
+  const folders = packageFolders(tree).sort((a, b) => b.length - a.length);
+  if (folders.length < 2) return [...rules];
+  const homes = rules.map((r) => (r.sources.length > 0 ? folders.find((f) => r.sources.every((s) => s.path.startsWith(`${f}/`))) : undefined));
+  const isWorthIt = (f: string): boolean => homes.filter((h) => h === f).length >= ENOUGH_FOR_A_FOLDER || tree.some((p) => p === `${f}/AGENTS.md` || p === `${f}/CLAUDE.md`);
+  return rules.map((r, i) => (homes[i] !== undefined && isWorthIt(homes[i]) ? { ...r, folder: homes[i] } : r));
 }
 
 /** "Use Node.js 24" twice, once from each file that says so. A line that says more than that is kept. */
@@ -113,8 +138,13 @@ const ENOUGH = 40;
 export function startWith(rules: readonly Rule[], enough = ENOUGH): Set<string> {
   const free = rules.filter((r) => !needsDecision(r) && !r.doubts.some((d) => d.kind === "unsaid"));
   const level = (r: Rule): number => (r.from !== "model" ? 0 : r.isKey ? 1 : 2);
-  return new Set([...free].sort((a, b) => level(a) - level(b)).slice(0, enough).map((r) => r.id));
+  const folders = [...new Set(free.map((r) => r.folder))];
+  return new Set(folders.flatMap((f) => free.filter((r) => r.folder === f).sort((a, b) => level(a) - level(b)).slice(0, enough)).map((r) => r.id));
 }
+
+/** The lines that are there already count too. */
+export const roomIn = (project: PreparedProject): number =>
+  Math.max(10, ENOUGH - project.existing.filter((f) => !f.path.includes("/")).reduce((n, f) => n + (f.text.match(/^\s*[-*+] /gm) ?? []).length, 0));
 
 /** A doubt about the wording is worth a look. The others are for a person to settle. */
 export const needsDecision = (rule: Rule): boolean => rule.doubts.some((d) => d.kind !== "meaning" && d.kind !== "unsaid");

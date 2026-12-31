@@ -33,9 +33,9 @@ has a limit for each visitor and for each day.
 
 **Nothing else on the site uses a model.** Conversion stays what it was, the same in every interface.
 
-**This is the one place that asks twice.** `client.ts` never repeats a failed call, because conversion has a
-result without a model to fall back to. Here there is none, so a lost connection gets one more try, and then another
-model is asked.
+**This is the one place that asks again.** `client.ts` never repeats a failed call, because conversion has a
+result without a model to fall back to. Here there is none, so a lost connection or a busy service gets two more tries, and
+then another model is asked.
 
 ## Rejected alternatives
 

@@ -1,4 +1,4 @@
-export { chooseFiles, outline } from "./files.js";
+export { chooseFiles, outline, packageFolders } from "./files.js";
 export type { ChosenFile, FileChoice, LeftOut, ListedFile } from "./files.js";
 export { clean, hiddenPlaces } from "./secrets.js";
 export type { Removed } from "./secrets.js";
@@ -9,5 +9,7 @@ export { Checker, mergeRules } from "./check.js";
 export type { Dropped, Project, ProposedRule } from "./check.js";
 export { RULE_SECTIONS, plain, ruleId, spansOf } from "./rules.js";
 export type { Doubt, ProjectFile, Rule, RuleSection, RuleSource } from "./rules.js";
-export { applyReview, checkProposed, filesToSend, needsDecision, prepareProject, startWith } from "./settle.js";
+export { applyReview, checkProposed, filesToSend, needsDecision, prepareProject, roomIn, startWith } from "./settle.js";
 export type { PreparedProject, Review } from "./settle.js";
+export { RECORD_PATH, addRules, filesOf, folderOf, inFolder, isAgentFile, isPointer, outdatedIn, readRecord, reasonOf, recordOf, saidIn } from "./existing.js";
+export type { MadeFile, Outdated, RuleRecord } from "./existing.js";

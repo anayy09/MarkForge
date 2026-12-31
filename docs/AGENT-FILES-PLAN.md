@@ -145,9 +145,9 @@ remember them. The answer key was written by one of our own test agents.
 
 ### 5. Living with a file
 
-- [ ] E-1 Open a project that has an `AGENTS.md`: what a person wrote stays, and additions are shown as such.
-- [ ] E-2 The GitHub Action says which rules have lost their source, and suggests a change. It commits nothing.
-- [ ] E-3 Rules for one folder of a large project go into that folder's own file.
+- [x] E-1 Open a project that has an `AGENTS.md`: what a person wrote stays, and additions are shown as such.
+- [x] E-2 The GitHub Action says which rules have lost their source, and suggests a change. It commits nothing.
+- [x] E-3 Rules for one folder of a large project go into that folder's own file.
 
 ### 6. Proof
 
@@ -199,7 +199,16 @@ one, and shows the text before it is sent.
 them is fixed: wrong warnings, a missed contradiction, a version that got lost, and no word about secrets in a PDF. Their projects
 were then taken through the page once more. The same project can still give a few different lines each time.
 
-Not measured: whether an agent works better with the file (T-5).
+**Files that are there already.** Of 48 lines added to three maintainers' own files, one said again what the file says. Every byte
+of theirs stayed. In 1,409 lines from 15 projects, the check for lines that no longer fit raised one false alarm. How many
+such lines it misses is not measured. A third visitor, with a file of their own, found every word of it in place, and two old
+facts that the check had not noticed. It now notices one of them, a web framework that was replaced. The other stands in a
+comment inside a code block, and those are not read.
+
+**The model service is shared.** It allows 120 requests a minute for the whole site, and a project needs about five. When it is busy,
+a run waits and can take three minutes instead of one.
+
+Not measured: whether an agent works better with the file (T-5). It was started and is not finished.
 
 ## Order
 

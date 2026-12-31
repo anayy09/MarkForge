@@ -525,4 +525,14 @@ describe.skipIf(!built)("SPEC §8 exit codes", () => {
     expect(r.status).toBe(5);
     expect(r.stderr).toMatch(/scaffolding violation|is not a link/);
   });
+
+  it("6 — an agent file that no longer fits the project", () => {
+    const project = join(dir, "project");
+    mkdirSync(project);
+    writeFileSync(join(project, "package.json"), JSON.stringify({ scripts: { test: "x" } }));
+    writeFileSync(join(project, "AGENTS.md"), "- `npm run test`\n");
+    expect(run(["agentify", ".", "--check"], project).status).toBe(0);
+    writeFileSync(join(project, "AGENTS.md"), "- `npm run gone`\n");
+    expect(run(["agentify", ".", "--check"], project).status).toBe(6);
+  });
 });

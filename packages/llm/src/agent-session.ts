@@ -10,8 +10,10 @@ export function agentCaller(session: LlmSession): AgentCaller {
     prompts: { find: prompts["agent-rules"], review: prompts["agent-rules-review"], harm: prompts["agent-rules-harm"] },
     ask: async ({ task, model, user, schema, maxTokens, about }) =>
       (await session.structured({ task, role: "strong", model, prompt: prompts[task], user, schema, inputDigest: digestOf({ user }), inputPreview: about, maxTokens })).value,
-    after: (e) => {
+    after: async (e) => {
       if (!(e instanceof LlmCallFailed) || e.reason === "budget" || e.reason === "disabled") return "stop";
+      // Its limit is counted by the minute.
+      if (/\b429\b/.test(e.message)) await new Promise((done) => setTimeout(done, 15_000));
       return e.reason === "transport" ? "again" : "next";
     },
   };

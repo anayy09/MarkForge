@@ -56,6 +56,9 @@ markforge check report.docx --strict
 # Find a project's commands and rules and write AGENTS.md and CLAUDE.md (uses a language model)
 markforge agentify . --llm
 
+# Name the lines in them that no longer fit the project (no model, writes nothing)
+markforge agentify . --check
+
 # Compile agent context files from a document folder, offline
 markforge agentify ./specs --targets claude-md,agents-md
 ```
@@ -138,9 +141,10 @@ Listed as [**MarkForge Document Check**](https://github.com/marketplace/actions/
 — a phrase rather than the repository name, because the Marketplace rejects a listing whose name
 matches a GitHub user, and `MarkForge` is one (`docs/OPEN_QUESTIONS.md` §7aq).
 
-`command` is `fmt` or `check`; `convert` and `agentify` are deliberately not offered, since an
-action that rewrote documents on every push is a different kind of thing from one that gates
-them. The exit code is exposed as the `exit-code` output, so a workflow can branch on which
+`command` is `fmt`, `check` or `agents`. `agents` compares `AGENTS.md` and `CLAUDE.md` with the project and
+puts a note on each line that no longer fits. It is newer than v0.1.0, so it needs `@main` until the next
+release. `convert` is deliberately not offered, since an action that rewrote documents on every push is a
+different kind of thing from one that gates them. The exit code is exposed as the `exit-code` output, so a workflow can branch on which
 failure occurred rather than only on failure. The Action builds the CLI from source on first
 use, because nothing is published to install — about ten seconds on a cold runner — and it pins
 Node 22 for the remainder of the job.
@@ -207,7 +211,9 @@ write a short `AGENTS.md`, with a `CLAUDE.md` that points to it.
 - Things that look like secrets are taken out before anything is sent.
 - A model finds the rules and has to quote the file for each. A line whose quote, command or path is not real is dropped.
 - A second model reads every line again. Lines that could do harm are held back until a person agrees.
-- An `AGENTS.md` that a person wrote is never replaced.
+- An `AGENTS.md` that is there keeps every word, and new lines are added under its headings.
+- In a project of several packages, the rules of one package go into that folder's own file.
+- `--check` and the GitHub Action name the lines whose source has changed. `--settings-only` works without a model.
 
 How well this works, and what it misses, is in [docs/AGENT-FILES-PLAN.md](docs/AGENT-FILES-PLAN.md).
 

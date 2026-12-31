@@ -1,6 +1,6 @@
 /**
  * The GitHub Action's own shell script, run with inputs an outsider could choose. A workflow that
- * passes the names of changed files hands them to whoever opened the pull request.
+ * passes the names of changed files hands them to whoever opened the pull request. Its `agents` command only gives notes (ADR-0028).
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
@@ -105,5 +105,14 @@ describe("the action's script", () => {
     expect(r.status).toBe(3);
     expect(r.output).toBe("exit-code=3");
     expect(r.out).toContain("::error::");
+  });
+
+  it("compares agent files without a word from outside, and fails only when asked to", () => {
+    const r = run({ command: "agents", paths: "$(touch pwned)" }, 6);
+    expect(r.args).toEqual(["agentify", ".", "--check"]);
+    expect([r.status, r.output]).toEqual([0, "exit-code=6"]);
+    expect(run({ command: "agents", strict: "true" }, 6).status).toBe(6);
+    expect(run({ command: "agents" }, 1).status).toBe(1);
+    expect(existsSync(join(dir, "pwned"))).toBe(false);
   });
 });
