@@ -265,9 +265,10 @@ function image(node: AnyNode, ctx: RenderContext, format: InlineFormat): string 
   if (url === "" || node["resourceId"] !== undefined) report(ctx, node, DiagnosticCode.IMAGE_NOT_LOADED, `The picture "${alt}" could not be added: the document does not hold it in a form Word can show. Its description is shown instead.`);
   const address = /^(https?:)?\/\//i.test(url) && !format.inLink ? linkTarget(url) : undefined;
   if (address && "target" in address) {
-    return `<w:hyperlink r:id="${ctx.rels.add("hyperlink", address.target, true)}" w:history="1">${textRuns(`[${alt}]`, ctx, { ...format, inLink: true })}</w:hyperlink>`;
+    return `<w:hyperlink r:id="${ctx.rels.add("hyperlink", address.target, true)}" w:history="1">${textRuns(alt, ctx, { ...format, inLink: true })}</w:hyperlink>`;
   }
-  return textRuns(`[${alt}]`, ctx, format);
+  // Brackets say "a picture belongs here". A link already stands out, and reads better without.
+  return textRuns(format.inLink ? alt : `[${alt}]`, ctx, format);
 }
 
 // --- Equations -------------------------------------------------------------

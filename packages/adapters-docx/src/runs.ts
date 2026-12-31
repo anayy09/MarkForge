@@ -64,6 +64,7 @@ function propertySources(state: ParseState, rPr: XmlElement | undefined): { sour
 interface RunFormat {
   marks: string[];
   code: boolean;
+  inlineCode: boolean;
   font: Font;
   direct: boolean;
   hidden: boolean;
@@ -88,8 +89,9 @@ function runFormat(rPr: XmlElement | undefined, ctx: RunContext): RunFormat {
   if (family !== undefined) own.family = family;
   const font = { ...ctx.paragraphFont, ...own };
 
+  const inlineCode = styleNames.some((n) => CODE_CHARACTER_STYLE.test(n));
   const code =
-    styleNames.some((n) => CODE_CHARACTER_STYLE.test(n)) ||
+    inlineCode ||
     (isMonospace(font.family) && !isMonospace(ctx.paragraphFont.family) && !ctx.state.bodyIsMonospace);
 
   const marks: string[] = [];
@@ -111,6 +113,7 @@ function runFormat(rPr: XmlElement | undefined, ctx: RunContext): RunFormat {
   return {
     marks,
     code,
+    inlineCode,
     font,
     direct: Object.keys(own).length > 0,
     hidden: on("vanish") || on("specVanish"),
@@ -131,7 +134,7 @@ export function runPieces(r: XmlElement, ctx: RunContext): Piece[] {
       }
       return;
     }
-    out.push({ kind: "text", value, marks: [...format.marks], code: format.code, font: format.font, direct: format.direct });
+    out.push({ kind: "text", value, marks: [...format.marks], code: format.code, ...(format.inlineCode ? { inlineCode: true as const } : {}), font: format.font, direct: format.direct });
   };
 
   // In order: a run can hold text, a line break and more text, and reading the text first is

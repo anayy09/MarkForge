@@ -86,6 +86,17 @@ describe("inspectImage", () => {
   });
 });
 
+describe("pictures read from Word", () => {
+  it("states a width in Markdown only when it is not the picture's own", async () => {
+    const trip = async (md: string) => {
+      const word = await convert(enc.encode(md), { from: "md", to: "docx", path: "a.md", images: { resolve: async () => png() } });
+      return new TextDecoder().decode((await convert(word.bytes, { from: "docx", to: "md", path: "a.docx" })).bytes).trim();
+    };
+    expect(await trip("![chart](x.png)")).toBe("![chart](a_media/image-1.png)");
+    expect(await trip('<img src="x.png" alt="chart" width="100">')).toContain('width="100"');
+  });
+});
+
 describe("what a page carries at its edges", () => {
   it("is left out with one notice, and only when there was something", async () => {
     const notice = async (header: string) => {

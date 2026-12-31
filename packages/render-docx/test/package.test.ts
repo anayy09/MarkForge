@@ -212,7 +212,7 @@ describe("pictures", () => {
 
   it("shows the description of one that could not be loaded, linked to where it is", () => {
     const r = render(docOf(p({ type: "image", url: "https://example.com/x.png", alt: "Chart" })));
-    expect(r.paragraphs[0]!.text).toBe("[Chart]");
+    expect(r.paragraphs[0]!.text).toBe("Chart");
     expect(descendantsNamed(r.body, "hyperlink")).toHaveLength(1);
   });
 });

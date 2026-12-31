@@ -329,6 +329,9 @@ export function indexHeadings(headings: readonly AnyNode[], ctx: Pick<RenderCont
     heading.bookmark = ctx.bookmarks.name(heading.slug);
     ctx.headings.set(node, heading);
     ctx.anchors.set(heading.slug, heading.bookmark);
+    // Emoji can carry an invisible character that GitHub keeps in the address and people leave out.
+    const visible = heading.slug.replace(/[\uFE00-\uFE0F]/g, "");
+    if (!ctx.anchors.has(visible)) ctx.anchors.set(visible, heading.bookmark);
   }
 }
 

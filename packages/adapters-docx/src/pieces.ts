@@ -29,6 +29,8 @@ export type Piece =
       marks: string[];
       /** Set in a typewriter face or a code style, so it is code wherever text around it is not. */
       code: boolean;
+      /** In a style for code within a sentence. A paragraph of only this is still a sentence. */
+      inlineCode?: true;
       font: NonNullable<StyleEvidence["font"]>;
       /** The run said something itself, as opposed to inheriting everything. */
       direct: boolean;

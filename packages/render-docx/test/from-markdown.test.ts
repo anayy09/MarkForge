@@ -10,6 +10,13 @@ const written = (md: string): string => {
   return [...xml.matchAll(/<[wm]:t(?: [^>]*)?>([^<]*)</g)].map((m) => m[1]).join("|");
 };
 
+describe("links to headings", () => {
+  it("reach a heading whose emoji holds an invisible character the author did not type", () => {
+    const { document } = parseMarkdown("[go](#-motion)\n\n## \u26A1\uFE0F Motion\n");
+    expect(OpcPackage.open(renderDocx(document).bytes).text("word/document.xml")).toContain("<w:hyperlink w:anchor=");
+  });
+});
+
 describe("equations that depend on one another", () => {
   it("numbers a labelled equation and uses the number where it is cited", () => {
     const text = written("$$\nE = mc^2 \\label{e}\n$$\n\nBy \\eqref{e}, and $x \\text{ from } \\eqref{e}$.\n");

@@ -262,6 +262,13 @@ describe("links, notes and generated text", () => {
     const body = para(`<w:bookmarkStart w:id="5" w:name="_n"/><w:r><w:footnoteReference w:id="1"/></w:r><w:bookmarkEnd w:id="5"/>` + r(" and ") + field("NOTEREF _n \\f \\h", r("1")));
     expect(read(body, { extra: { "word/footnotes.xml": `<w:footnotes ${W}><w:footnote w:id="1">${p("note")}</w:footnote></w:footnotes>` } }).shape).toBe('p([^1] " and " [^1]) [^1]:(p("note"))');
   });
+
+  it("does not mistake a later note in the paragraph for the one cited again", () => {
+    const body = para(`<w:bookmarkStart w:id="5" w:name="_n"/><w:r><w:footnoteReference w:id="1"/></w:r><w:bookmarkEnd w:id="5"/>` +
+      `<w:r><w:footnoteReference w:id="2"/></w:r>` + field("NOTEREF _n \\f \\h", r("1")));
+    const notes = `<w:footnotes ${W}><w:footnote w:id="1">${p("one")}</w:footnote><w:footnote w:id="2">${p("two")}</w:footnote></w:footnotes>`;
+    expect(read(body, { extra: { "word/footnotes.xml": notes } }).shape).toBe('p([^1] [^2] [^1]) [^1]:(p("one")) [^2]:(p("two"))');
+  });
 });
 
 describe("drawings", () => {
@@ -337,5 +344,22 @@ describe("front matter kept by our writer", () => {
 
   it("gives way to an edited title", () => {
     expect(read(p("Q4: Results", { style: "Title" }) + p("Body"), { styles, extra }).shape).toBe('h1("Q4: Results") p("Body")');
+  });
+});
+
+describe("what our own writer marks for the reader", () => {
+  const styles = `<w:styles ${W}><w:style w:type="paragraph" w:styleId="BlockText"><w:name w:val="Block Text"/><w:pPr><w:ind w:left="280"/></w:pPr></w:style>` +
+    `<w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:pPr><w:outlineLvl w:val="1"/></w:pPr></w:style>` +
+    `<w:style w:type="character" w:styleId="VerbatimChar"><w:name w:val="Verbatim Char"/><w:rPr><w:rFonts w:ascii="Consolas"/></w:rPr></w:style></w:styles>`;
+  const bar = `<w:pBdr><w:left w:val="single" w:sz="24"/></w:pBdr><w:ind w:left="280"/>`;
+
+  it("keeps a quotation that opens with a heading in one piece", () => {
+    const body = `<w:p><w:pPr><w:pStyle w:val="Heading2"/>${bar}</w:pPr>${r("H")}</w:p><w:p><w:pPr><w:pStyle w:val="BlockText"/></w:pPr>${r("t")}</w:p>`;
+    expect(read(body, { styles }).shape).toMatch(/^quote\(.*H.*t.*\)$/);
+  });
+
+  it("reads a paragraph of inline code as a sentence, not a listing", () => {
+    const body = `<w:p><w:r><w:rPr><w:rStyle w:val="VerbatimChar"/></w:rPr><w:t>npm start</w:t></w:r></w:p>`;
+    expect(read(body, { styles }).shape).toMatch(/^p\(/);
   });
 });

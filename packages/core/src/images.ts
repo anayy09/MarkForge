@@ -101,6 +101,20 @@ export async function attachImages(
   }
 }
 
+/**
+ * Fills in the natural size of pictures a reader carried over without looking inside. A writer
+ * needs it to know whether the size on the page is worth stating.
+ */
+export function measureImages(document: MarkForgeDocument): void {
+  for (const resource of Object.values(document.resources ?? {})) {
+    if (resource.widthPx !== undefined || typeof resource.data !== "string" || !resource.mediaType.startsWith("image/")) continue;
+    const info = inspectImage(fromBase64(resource.data));
+    if (info?.widthPx === undefined || info.heightPx === undefined) continue;
+    resource.widthPx = info.widthPx;
+    resource.heightPx = info.heightPx;
+  }
+}
+
 function decodeDataUrl(url: string): Uint8Array | undefined {
   const m = /^data:([^,]*),([\s\S]*)$/i.exec(url);
   if (!m) return undefined;

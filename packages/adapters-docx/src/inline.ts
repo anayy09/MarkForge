@@ -11,7 +11,7 @@ import type { ParseState } from "./state.js";
 /** Elements that mark a position or describe the paragraph. None of them is content. */
 const NOT_CONTENT = new Set([
   "pPr", "rPr", "sdtPr", "sdtEndPr", "smartTagPr", "customXmlPr", "proofErr", "permStart", "permEnd",
-  "lastRenderedPageBreak", "bookmarkEnd",
+  "lastRenderedPageBreak",
   "moveFromRangeStart", "moveFromRangeEnd", "moveToRangeStart", "moveToRangeEnd",
   "customXmlInsRangeStart", "customXmlInsRangeEnd", "customXmlDelRangeStart", "customXmlDelRangeEnd",
   "customXmlMoveFromRangeStart", "customXmlMoveFromRangeEnd", "customXmlMoveToRangeStart", "customXmlMoveToRangeEnd",
@@ -168,6 +168,10 @@ export function paragraphPieces(p: XmlElement, base: Omit<RunContext, "inLink" |
           open.set(attr(child, "id") ?? name, name);
           break;
         }
+        // Left open, it would take in every later note of the paragraph as well.
+        case "bookmarkEnd":
+          open.delete(attr(child, "id") ?? "");
+          break;
         case "sdt": {
           const properties = childNamed(child, "sdtPr");
           const checked = checkboxState(properties);

@@ -7,7 +7,7 @@
  * and `process.env` accrete throughout a codebase in the meantime.
  */
 import type { OutputAsset } from "@markforge/render-md";
-import { attachImages, type ImageOptions } from "./images.js";
+import { attachImages, measureImages, type ImageOptions } from "./images.js";
 import {
   DiagnosticBag,
   DiagnosticCode,
@@ -447,6 +447,8 @@ export async function convert(
       }
     }
   }
+
+  measureImages(parsed.document);
 
   // No writer repeats what a page carried at its edges, because the pages are not the same pages.
   if (parsed.document.furniture.some((f) => textContent(f.content as unknown as AnyNode).trim() !== "")) {

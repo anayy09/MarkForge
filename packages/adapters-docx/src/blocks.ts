@@ -279,6 +279,21 @@ function readParagraph(
   return { blocks, carried: blank ? { pieces: [], bookmarks } : none };
 }
 
+/**
+ * The quotation a paragraph is in: by its style, or by the bar our writer draws beside a heading
+ * or a list item in one. Those keep a style of their own, so without the bar a quotation that
+ * opens with a list would not be a quotation. The bar means that only in a file with our style.
+ */
+function quoteOf(p: XmlElement, para: Paragraph, state: ParseState): Pick<Block, "quote"> {
+  if (QUOTE.has(para.styleName)) return { quote: { style: para.styleName, indent: para.styleIndent } };
+  const pPr = childNamed(p, "pPr");
+  const border = pPr && childNamed(pPr, "pBdr");
+  if (!border || !childNamed(border, "left") || CALLOUT.test(para.styleName) || CODE.has(para.styleName)) return {};
+  const style = Object.values(state.cascade.styles).find((s) => normalised(s.name) === "blocktext");
+  if (!style) return {};
+  return { quote: { style: "blocktext", indent: style.evidence?.paragraph?.indentLeftPt ?? 0 } };
+}
+
 function describeWithoutNumber(p: XmlElement, state: ParseState): Paragraph {
   const pPr = childNamed(p, "pPr");
   const styleId = val(pPr ? childNamed(pPr, "pStyle") : undefined) ?? state.defaultParagraphStyle;
@@ -301,7 +316,7 @@ function paragraphBlocks(
     indent: para.indent,
     indentIsDirect: para.indentIsDirect,
     markerIndent: para.indent + Math.min(0, para.evidence.paragraph?.firstLineIndentPt ?? 0),
-    ...(QUOTE.has(para.styleName) ? { quote: { style: para.styleName, indent: para.styleIndent } } : {}),
+    ...quoteOf(p, para, state),
     ...(CALLOUT.test(para.styleName) ? { callout: calloutOf(p, para, state) } : {}),
   };
   const remember = (node: AnyNode): void => {
@@ -461,7 +476,7 @@ function isCode(p: XmlElement, para: Paragraph, pieces: Piece[], state: ParseSta
   if (state.bodyIsMonospace || context.inCell === true) return false;
   if (QUOTE.has(para.styleName) || CALLOUT.test(para.styleName)) return false;
   const visible = textPieces(pieces).filter((x) => x.value.trim() !== "");
-  if (visible.length > 0) return visible.every((x) => isMonospace(x.font.family));
+  if (visible.length > 0) return visible.every((x) => isMonospace(x.font.family) && x.inlineCode !== true);
   // A blank line between two lines of code is part of the listing.
   const pPr = childNamed(p, "pPr");
   return pieces.length === 0 && pPr !== undefined && childNamed(pPr, "rPr") !== undefined && isMonospace(para.evidence.font?.family);
