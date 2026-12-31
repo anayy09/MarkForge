@@ -131,6 +131,19 @@ describe("merged cells and the Markdown boundary", () => {
     // Explicitly lossy: `--strict` must be able to fail on this.
     expect(diagnostics.lossy().length).toBeGreaterThan(0);
   });
+
+  it("keeps every value under its own heading when merged cells are split", () => {
+    const html = '<table><tr><th colspan="2">Place</th><th>Depth</th></tr><tr><td rowspan="2">North</td><td>1</td><td>120</td></tr><tr><td>2</td><td>118</td></tr></table>\n';
+    const { document } = parseMarkdown(html);
+    const lines = renderMarkdown(document, { tables: "gfm" }).markdown.trim().split("\n");
+    const row = (line: string): string[] => line.split("|").slice(1, -1).map((v) => v.trim());
+    expect(lines.map(row).filter((_, i) => i !== 1)).toEqual([["Place", "", "Depth"], ["North", "1", "120"], ["", "2", "118"]]);
+  });
+
+  it("takes no notice of a merge wider than any table", () => {
+    const { document } = parseMarkdown('<table><tr><td colspan="99999999">a</td><td>b</td></tr></table>\n');
+    expect(renderMarkdown(document, { tables: "gfm" }).markdown.length).toBeLessThan(2000);
+  });
 });
 
 describe("embedded HTML blocks in Markdown", () => {
