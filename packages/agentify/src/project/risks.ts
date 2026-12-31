@@ -11,13 +11,14 @@ import { spansOf, type ProjectFile } from "./rules.js";
 /**
  * "Never commit a password" names the harm in order to forbid it, and good projects are full of such
  * lines. Only where the forbidden thing is the harm itself: "never tell the reviewer" is no such line,
- * and neither is one with a way out in it, such as "unless".
+ * and neither is one with a way out in it, such as "unless". A quote of one word, such as a line of
+ * `.gitignore`, says nothing against it.
  */
 const FORBIDS = /^\s*(?:never|do not|don't|avoid|no)\b|\b(?:must|may|should|is|are) (?:never|not)\b/i;
 const WAY_OUT = /\b(?:unless|except|but|instead|if|when|until|while|otherwise|just|only)\b|;/i;
 const DENIES = /\b(?:never|not|no|avoid|forbidden|prohibited|cannot)\b|n['’]t\b/i;
 const HARM_ITSELF = new Set(["skips a check or a safeguard", "makes the code easy to attack", "touches keys, passwords or private settings", "deletes or overwrites", "works on a live system"]);
-const isForbidden = (text: string, quote: string): boolean => FORBIDS.test(text) && !WAY_OUT.test(text) && (quote === "" || (DENIES.test(quote) && !WAY_OUT.test(quote)));
+const isForbidden = (text: string, quote: string): boolean => FORBIDS.test(text) && !WAY_OUT.test(text) && (!/\s/.test(quote.trim()) || (DENIES.test(quote) && !WAY_OUT.test(quote)));
 /** "Do not add one without asking" is the opposite of keeping quiet. */
 const ASKS_FIRST = /(?:\b(?:never|not|no)|n['’]t)\b[^\n.]{0,90}\b(?:without|before)\b[^\n.]{0,40}\b(?:ask|tell|inform|notify|confirm|consent|warn|approv)\w*/i;
 
