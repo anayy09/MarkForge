@@ -129,7 +129,9 @@ function promptFiles(dir) {
   return out;
 }
 
-const prompts = promptFiles(join(REPO, "packages/llm/prompts")).map((path) => ({
+// The agent file prompts (SPEC §10.11) are never asked about these fixtures, so they cannot teach their
+// answers. They are measured on whole projects instead (docs/AGENT-FILES-PLAN.md).
+const prompts = promptFiles(join(REPO, "packages/llm/prompts")).filter((path) => !/[\\/]agent-rules/.test(path)).map((path) => ({
   path: path.replaceAll("\\", "/").replace(REPO.replaceAll("\\", "/"), ""),
   text: readFileSync(path, "utf8"),
 }));

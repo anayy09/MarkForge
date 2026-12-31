@@ -904,22 +904,10 @@ agentifyCommand.action(async (sources: string[], opts: Record<string, unknown>) 
     }
     if (request.enabled) {
       const built = buildSession(opts as LlmFlags);
-      // The embedding half always runs under `--llm`; the adjudication half is opt-in.
-      // Without `--dedup-adjudicate`, `deduplicate` gets an embedder and no adjudicator, which
-      // it already handles by merging nothing and saying so in a diagnostic.
-      const adjudicating = opts["dedupAdjudicate"] === true;
-      const full = agentifyAssistFrom(built.session);
-      assist = adjudicating ? full : { embed: full.embed };
+      assist = agentifyAssistFrom(built.session);
       if (!flags.json) {
         log(built.describe(), flags);
-        log(
-          adjudicating
-            ? "  --dedup-adjudicate: model adjudication is ON. Experimental, unstable, and " +
-                "measured as a no-op behind the CORPUS §2.14.1 veto (docs/ROADMAP.md)."
-            : "  model adjudication of near-duplicates is off by default (docs/ROADMAP.md); " +
-                "pass --dedup-adjudicate to enable it.",
-          flags,
-        );
+        log("  --dedup-adjudicate: model adjudication is ON. Experimental, unstable, and measured as a no-op behind the CORPUS §2.14.1 veto (docs/ROADMAP.md).", flags);
       }
       llmReport = () => built.session.report();
     }

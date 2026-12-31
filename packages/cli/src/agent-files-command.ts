@@ -6,12 +6,14 @@
  * listed instead of written. `--include-held` writes those too.
  */
 import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import { applyReview, checkProposed, chooseFiles, compileRules, filesToSend, prepareProject, serializeManifest, type Dropped, type ListedFile, type ProjectFile, type Rule } from "@markforge/agentify";
+import { fileURLToPath } from "node:url";
+import { applyReview, checkProposed, chooseFiles, compileRules, filesToSend, needsDecision, prepareProject, serializeManifest, startWith, type Dropped, type ListedFile, type ProjectFile, type Rule } from "@markforge/agentify";
 import { loadRegistry } from "@markforge/agentify/registry-node";
 import { ExitCode, convert, formatFromPath } from "@markforge/core";
 import { printable } from "@markforge/core/node";
-import { findRules, reviewRules, type LlmSession } from "@markforge/llm";
+import { agentCaller, findMissed, findRules, reviewRules, type LlmSession } from "@markforge/llm";
 import { nodePdfReader } from "./pdf-reader.js";
 
 export interface AgentFilesFlags {
@@ -28,6 +30,8 @@ export interface AgentFilesResult {
   rules: Rule[];
   /** Found, and not written, because a person has to look first. */
   held: Rule[];
+  /** True, and left out so that the file stays short. */
+  more: Rule[];
   /** Nothing an agent needs to be told. */
   needless: Rule[];
   dropped: Dropped[];
@@ -44,18 +48,23 @@ export async function runAgentFiles(options: { inputs: string[]; flags: AgentFil
   for (const r of project.removed) log(`  left out before sending: ${r.what} in ${r.path}, line ${r.line}`);
 
   const sent = filesToSend(project);
-  const found = await findRules(session, { files: sent, already: project.facts.map((f) => f.text) });
-  const { rules, dropped } = checkProposed(project, found.rules);
-  const review = await reviewRules(session, { files: sent, statements: rules.map((r) => r.text), writer: found.model });
+  const caller = agentCaller(session);
+  const already = project.facts.map((f) => f.text);
+  const found = await findRules(caller, { files: sent, already });
+  // What was found already stands when the second look fails.
+  const missed = await findMissed(caller, { files: sent, already, found: found.rules.map((r) => r.text) }).catch(() => ({ rules: [] }));
+  const { rules, dropped } = checkProposed(project, [...found.rules, ...missed.rules]);
+  const review = await reviewRules(caller, { files: sent, statements: rules.map((r) => r.text), writer: found.model });
   const { rules: settled, needless } = applyReview(rules, review);
 
-  const isHeld = (r: Rule): boolean => flags.includeHeld !== true && r.doubts.some((d) => d.kind !== "meaning");
-  const held = settled.filter(isHeld);
-  const kept = settled.filter((r) => !isHeld(r));
+  const held = flags.includeHeld === true ? [] : settled.filter(needsDecision);
+  const chosen = startWith(settled);
+  const kept = settled.filter((r) => chosen.has(r.id) || (flags.includeHeld === true && needsDecision(r)));
+  const more = settled.filter((r) => !kept.includes(r) && !held.includes(r));
 
   const targets = (flags.targets ?? "agents-md,claude-md").split(",").map((t) => t.trim()).filter((t) => t !== "");
   const result = compileRules(kept, {
-    registry: loadRegistry(resolve(cwd, flags.registry ?? "targets")),
+    registry: loadRegistry(registryFor(cwd, flags.registry)),
     targets,
     files: project.files,
     ...(flags.budget !== undefined ? { budgetOverride: Number(flags.budget) } : {}),
@@ -64,21 +73,27 @@ export async function runAgentFiles(options: { inputs: string[]; flags: AgentFil
   const written: string[] = [];
   if (!flags.dryRun && result.passed) {
     const outDir = resolve(cwd, flags.outDir ?? ".");
+    const manifest = resolve(cwd, flags.manifest ?? ".markforge/provenance.json");
+    // Without a record of an earlier run, a file that is there was written by a person.
+    const theirs = existsSync(manifest) ? [] : result.results.flatMap((r) => r.files).filter((f) => existsSync(resolve(outDir, f.path)));
+    if (theirs.length > 0) {
+      throw new Error(`markforge: ${theirs.map((f) => f.path).join(" and ")} already exist${theirs.length === 1 ? "s" : ""}, and MarkForge did not write ${theirs.length === 1 ? "it" : "them"}. Nothing was changed. Use --out-dir to write to another folder, or --dry-run to only see the lines.`);
+    }
     const put = async (path: string, text: string): Promise<void> => {
       await mkdir(dirname(path), { recursive: true });
       await writeFile(path, text, "utf8");
       written.push(relative(cwd, path).replace(/\\/g, "/"));
     };
     for (const file of result.results.flatMap((r) => r.files)) await put(resolve(outDir, file.path), file.content);
-    await put(resolve(cwd, flags.manifest ?? ".markforge/provenance.json"), serializeManifest(result.manifest));
+    await put(manifest, serializeManifest(result.manifest));
   }
 
   const models = { find: found.model, review: review.model };
-  report({ kept, held, needless, dropped, written, models }, log);
-  return { rules: kept, held, needless, dropped, written, models, exit: result.passed ? ExitCode.SUCCESS : ExitCode.TRACEABILITY };
+  report({ kept, held, more, needless, dropped, written, models }, log);
+  return { rules: kept, held, more, needless, dropped, written, models, exit: result.passed ? ExitCode.SUCCESS : ExitCode.TRACEABILITY };
 }
 
-function report(r: { kept: Rule[]; held: Rule[]; needless: Rule[]; dropped: Dropped[]; written: string[]; models: { find: string; review: string } }, log: (message: string) => void): void {
+function report(r: { kept: Rule[]; held: Rule[]; more: Rule[]; needless: Rule[]; dropped: Dropped[]; written: string[]; models: { find: string; review: string } }, log: (message: string) => void): void {
   const place = (rule: Rule): string => (rule.sources[0] ? `${rule.sources[0].path}:${rule.sources[0].line}` : "");
   log(`\n${r.kept.length} lines, found by ${r.models.find} and checked by ${r.models.review || "the project's own files"}`);
   if (r.held.length > 0) {
@@ -93,9 +108,20 @@ function report(r: { kept: Rule[]; held: Rule[]; needless: Rule[]; dropped: Drop
     log(`\nWritten, and worth a look:`);
     for (const rule of doubted) log(`  ${rule.text}\n      ${rule.doubts.map((d) => d.why).join("; ")}  (${place(rule)})`);
   }
+  if (r.more.length > 0) {
+    log(`\nLeft out, because the file is long enough or no file clearly says it:`);
+    for (const rule of r.more) log(`  ${rule.text}`);
+  }
   const lost = r.dropped.filter((d) => d.why === "noQuote" || d.why === "notReal").length;
   log(`\nLeft out: ${r.needless.length} that an agent does not need, ${lost} that the files do not bear out.`);
   for (const path of r.written) log(`  wrote ${path}`);
+}
+
+/** The profiles of the folder this runs in, or the ones MarkForge comes with: most projects have none. */
+function registryFor(cwd: string, given: string | undefined): string {
+  const here = resolve(cwd, given ?? "targets");
+  if (existsSync(here) || (given !== undefined && given !== "targets")) return here;
+  return fileURLToPath(new URL("../../../targets", import.meta.url));
 }
 
 const OFFICE = /\.(?:docx|html?|pdf|pptx|xlsx)$/i;

@@ -9,6 +9,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./agent-rules": {
+      "types": "./dist/agent-rules.d.ts",
+      "default": "./dist/agent-rules.js"
     }
   },
   "main": "./dist/index.js",

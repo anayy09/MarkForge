@@ -28,7 +28,8 @@ export interface RuleSource {
 
 /** Why a person should look before this line is used. */
 export interface Doubt {
-  kind: "risky" | "hidden" | "meaning" | "conflict";
+  /** `meaning`: said more strongly or widely than in the file. `unsaid`: the file does not say it at all. */
+  kind: "risky" | "hidden" | "meaning" | "unsaid" | "conflict";
   why: string;
 }
 
@@ -42,6 +43,8 @@ export interface Rule {
   /** For a command: whether the project's own checks run it. */
   runsInCi?: boolean;
   doubts: Doubt[];
+  /** Whether an agent would likely go wrong without it, by the second reader. */
+  isKey?: boolean;
 }
 
 export const ruleId = (section: RuleSection, text: string): string => `r_${sha256Hex(`${section}\n${plain(text)}`).slice(0, 16)}`;

@@ -33,7 +33,7 @@ const NAMES: readonly (readonly [Task, RegExp])[] = [
   ["analyse", /^(?:phpstan|psalm|analy[sz]e|stan|static[-_:]analysis|vet|sast)$/],
   ["types", /^(?:type-?check|types|check[-_:]types|type[-_:]check|tsc|mypy|pyright)$/],
   ["check", /^(?:check|checks|verify|ci|validate|pre-?commit|check[-_:]all|precommit)$/],
-  ["dev", /^(?:dev|start|serve|watch)$/],
+  ["dev", /^(?:dev|start|serve|watch|run)$/],
   ["generate", /^(?:generate|gen|codegen|generate[-_:]all)$/],
 ];
 const taskNamed = (name: string): Task | undefined => NAMES.find(([, shape]) => shape.test(name.toLowerCase()))?.[0];

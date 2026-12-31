@@ -1,7 +1,7 @@
 /**
  * The checks no model is trusted with: is the quote really there, and does what the line names exist?
  */
-import { hiddenPlaces } from "./secrets.js";
+import { REMOVED, clean, hiddenPlaces } from "./secrets.js";
 import { riskOf } from "./risks.js";
 import { runsInCi, type Settings } from "./commands.js";
 import { RULE_SECTIONS, plain, ruleId, spansOf, type Doubt, type ProjectFile, type Rule, type RuleSection, type RuleSource } from "./rules.js";
@@ -16,7 +16,7 @@ export interface ProposedRule {
 
 export interface Dropped {
   text: string;
-  why: "noQuote" | "notReal" | "empty" | "repeated" | "obvious";
+  why: "noQuote" | "notReal" | "empty" | "repeated" | "secret";
 }
 
 interface Indexed {
@@ -56,6 +56,11 @@ export class Checker {
     for (const p of proposed) {
       const text = oneLine(p.text);
       const section = (RULE_SECTIONS as readonly string[]).includes(p.section) ? (p.section as RuleSection) : "rules";
+      // Once more: a secret that was missed on the way out must not end up in a file that is shared.
+      if (clean({ path: "AGENTS.md", text, kind: "document", limit: 0 }).removed.length > 0) {
+        dropped.push({ text: "(a line with a secret in it)", why: "secret" });
+        continue;
+      }
       if (text.length < 8) {
         dropped.push({ text, why: "empty" });
         continue;
@@ -63,6 +68,11 @@ export class Checker {
       const source = this.find(p.quote, p.source);
       if (!source) {
         dropped.push({ text, why: "noQuote" });
+        continue;
+      }
+      // The secret was taken out before the file was read, and without it the line is of no use.
+      if (text.includes(REMOVED) || source.quote.includes(REMOVED)) {
+        dropped.push({ text, why: "secret" });
         continue;
       }
       const spans = spansOf(text);
@@ -212,6 +222,11 @@ export function mergeRules(lists: readonly (readonly Rule[])[]): { rules: Rule[]
     }
     repeated.push({ text: rule.text, why: "repeated" });
     for (const s of rule.sources) if (!twin.sources.some((t) => t.path === s.path && t.line === s.line)) twin.sources.push(s);
+    // Of two lines about one command, the one that says when to run it.
+    if (twin.from === "model" && rule.from === "model" && rule.section === "commands" && rule.text.length > twin.text.length) {
+      twin.text = rule.text;
+      twin.id = rule.id;
+    }
     // Found in the settings too, so the project itself vouches for the command.
     if (rule.runsInCi) twin.runsInCi = true;
   }
@@ -224,7 +239,10 @@ function saysTheSame(a: Rule, b: Rule): boolean {
   if (plain(a.text) === plain(b.text)) return true;
   const commands = (r: Rule): string[] => spansOf(r.text).filter((s) => /\s/.test(s)).map((s) => s.replace(/\b(npm|pnpm|yarn|bun) run /, "$1 "));
   const [ca, cb] = [commands(a), commands(b)];
-  if (a.section === "commands" && b.section === "commands" && (a.from === "settings" || b.from === "settings") && ca.length > 0 && cb.length === 1) return ca.includes(cb[0]!);
+  if (a.section === "commands" && b.section === "commands") {
+    if (ca.length === 1 && cb.length === 1 && ca[0] === cb[0]) return true;
+    if ((a.from === "settings" || b.from === "settings") && ca.length > 0 && cb.length === 1) return ca.includes(cb[0]!);
+  }
   // Another command is another rule, however alike the words are.
   if (ca.join("\n") !== cb.join("\n")) return false;
   const [wa, wb] = [wordsOf(a.text), wordsOf(b.text)];
