@@ -278,13 +278,13 @@ jobs:
       - name: Parsed IR matches its authored declaration
         run: node scripts/check-ir-structure.mjs
 
-      # SPEC §4.1's seven flavour presets, which were config-schema values read by nothing
-      # until 2026-08-01. The gate is distinctness rather than coverage: seven presets must
-      # produce seven byte-distinct renders of one construct-dense document, so a preset that
+      # SPEC §4.1's flavour presets, which were config-schema values read by nothing
+      # until 2026-08-01. The gate is distinctness rather than coverage: each preset must
+      # produce a render of one construct-dense document that no other does, so a preset that
       # ties with another is struck rather than implying a difference that does not exist.
       # It also carries the only no-silent-loss check against a target that genuinely cannot
       # hold a construct — CommonMark has no footnote syntax.
-      - name: Seven flavour presets render seven distinct documents
+      - name: Each flavour preset renders a document of its own
         run: node scripts/check-flavor-distinctness.mjs
 
       # ADR-0003, built 2026-08-01 after four phases in which check-browser-bundle.mjs

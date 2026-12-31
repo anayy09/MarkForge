@@ -3,14 +3,6 @@ import type { BrowserInputFormat } from "@markforge/browser";
 export type Format = "md" | "docx" | "html" | "pptx" | "xlsx" | "pdf";
 export type OutputFormat = "md" | "docx" | "html" | "pdf";
 
-/**
- * Formats that work in the engine and are not good enough to offer yet.
- *
- * This list is the only switch. Delete an entry and the format appears in the file picker, the
- * drop zone, the messages and the "convert to" row; nothing else has to change.
- */
-const NOT_OFFERED: readonly string[] = ["html input", "xlsx input", "pptx input", "pdf output"];
-
 export interface FormatInfo {
   id: Format;
   label: string;
@@ -52,11 +44,8 @@ export const FORMATS: Record<Format, FormatInfo> = {
   },
 };
 
-const ALL_INPUTS = ["md", "docx", "html", "pdf", "pptx", "xlsx"] as const;
-const ALL_OUTPUTS = ["docx", "md", "html", "pdf"] as const;
-
-export const INPUT_FORMATS = ALL_INPUTS.filter((f) => !NOT_OFFERED.includes(`${f} input`));
-export const OUTPUT_FORMATS = ALL_OUTPUTS.filter((f) => !NOT_OFFERED.includes(`${f} output`));
+export const INPUT_FORMATS = ["md", "docx", "html", "pdf", "pptx", "xlsx"] as const;
+export const OUTPUT_FORMATS = ["docx", "md", "html", "pdf"] as const;
 
 const EXTENSIONS: Record<string, Format> = {
   md: "md", markdown: "md", mdown: "md", mkd: "md", txt: "md", text: "md",
@@ -110,8 +99,10 @@ export interface FlavorPresetInfo {
     math: string | false;
     admonitions: string | false;
     tables: string | false;
-    frontMatter: string | false;
-    rawHtml: boolean;
+    frontMatter: boolean;
+    strikethrough: boolean;
+    taskLists: boolean;
+    highlight: boolean;
   };
   stringify: Record<string, string | number | boolean>;
 }

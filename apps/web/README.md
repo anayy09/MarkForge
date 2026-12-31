@@ -39,10 +39,6 @@ forever. Loading the gate's own artifact makes the question not arise.
 | PDF, PPTX, XLSX read | no | `/api/read` |
 | OCR, the model layer | no | no, refused by name |
 
-What the engine can do and what the page offers are separate questions. `NOT_OFFERED` in
-`src/lib/formats.ts` hides formats that are not good enough yet, and deleting an entry is all it
-takes to offer one.
-
 Agentify moved into the browser column on 2026-08-02 and this table used to read
 *"OCR, agentify, the model layer | no | no, refused by name"*. The package was `nodeOnly`
 because `targets.ts` opened the target registry with `node:fs` and ajv; every other module in
@@ -86,7 +82,7 @@ anywhere.
 | `a/` | The engine, the worker, the PDF parts and the fonts, each with a hash of its content in its name |
 | `assets.json` | Those names. `next.config.ts` compiles them into the page |
 | `samples/` | Demo documents copied out of `fixtures/` |
-| `flavors.json` | The seven presets and the renderer defaults, read from the built package |
+| `flavors.json` | The Markdown flavours and the renderer defaults, read from the built package |
 | `baselines.json` | The committed fidelity baselines, verbatim |
 | `examples.json` | Real conversions, run by the real engine |
 | `targets.json` | The 12 target profiles, resolved and schema-validated in Node |

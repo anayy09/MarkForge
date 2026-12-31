@@ -163,8 +163,8 @@ writeFileSync(
 // ---------------------------------------------------------------------------------------
 // 4. Vocabulary the UI has to name: the flavour presets and the IR node types
 //
-// Both are read from the artifacts that define them rather than retyped. A UI listing seven
-// flavours is a second copy of a list ADR-0021 gates for distinctness, and a UI listing 53
+// Both are read from the artifacts that define them rather than retyped. A UI listing the
+// flavours is a second copy of a list ADR-0021 gates for distinctness, and a UI listing the
 // node types is a second copy of the schema; either would be right on the day it was written
 // and wrong later, with nothing to notice.
 
