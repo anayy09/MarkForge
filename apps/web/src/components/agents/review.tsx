@@ -58,7 +58,8 @@ export function Review({
   const current = rules.find((r) => r.id === selected);
   const text = (r: Rule): string => decisions.get(r.id)?.text ?? r.text;
   const removed = isWithModel ? (project?.removed ?? []) : [];
-  const own = (project?.existing ?? []).find((f) => !f.path.includes("/") && !/^\s*@\S+\s*$/.test(f.text))?.path;
+  const mine = (project?.existing ?? []).filter((f) => !f.path.includes("/") && !/^\s*@\S+\s*$/.test(f.text)).map((f) => f.path);
+  const own = mine.includes("AGENTS.md") ? "AGENTS.md" : mine[0];
   const known = dropped.filter((d) => d.why === "known").length;
   const open = undecided.length + outdated.filter((o) => !settled.has(keyOf(o))).length;
   const isOut = [...settled.values()].some(Boolean);
@@ -83,7 +84,7 @@ export function Review({
         {message ? <p role="alert" className="mx-4 mt-4 rounded-2xl bg-warn-wash px-4 py-3 text-warn">{message}</p> : null}
         {isAdding ? <AddRule onAdd={(s, t) => { setSelected(onAdd(s, t)); setIsAdding(false); }} onClose={() => setIsAdding(false)} /> : null}
 
-        {own ? <p className="mx-4 mt-4 rounded-2xl bg-track px-4 py-3">Your {own} stays as you wrote it. The lines you choose here are added to it{known > 0 ? `, and ${known === 1 ? "one line that it has already is" : `${known} lines that it has already are`} not shown` : ""}.</p> : null}
+        {own ? <p className="mx-4 mt-4 rounded-2xl bg-track px-4 py-3">{own === "AGENTS.md" ? "Your AGENTS.md stays as you wrote it. The lines you choose here are added to it" : "What you wrote in CLAUDE.md moves into AGENTS.md word for word, where every tool reads it. The lines you choose here are added"}{known > 0 ? `, and ${known === 1 ? "one line that you have already is" : `${known} lines that you have already are`} not shown` : ""}.</p> : null}
         {outdated.length > 0 ? (
           <ul aria-label="No longer true" className="grid gap-2.5 px-3 pt-5">
             {outdated.map((o) => (settled.has(keyOf(o)) ? null : (
@@ -113,7 +114,7 @@ export function Review({
                   <div className="flex flex-wrap items-center gap-2">
                     <Button className="bg-sheet" onClick={() => onDecide(r.id, { isUsed: true })}>Use it</Button>
                     <Button className="bg-sheet" onClick={() => onDecide(r.id, { isUsed: false })}>Leave out</Button>
-                    <span className="ml-auto text-[14.5px] text-muted">{placeOf(r)}</span>
+                    <span className="ml-auto break-all text-[14.5px] text-muted">{placeOf(r)}</span>
                   </div>
                 </li>
               );
@@ -214,7 +215,7 @@ function Source({ rule, text, isUsed, isForAll, project, onDecide, onClose }: { 
       <aside aria-label="Where this came from" className="rise flex w-[440px] shrink-0 flex-col overflow-hidden bg-sheet shadow-raised max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-40 max-lg:max-h-[82dvh] max-lg:w-auto max-lg:rounded-t-[28px] lg:mb-7 lg:rounded-[28px]">
         <div className="flex items-center gap-2.5 py-2.5 pl-6 pr-3">
           <FileText size={20} className="shrink-0" />
-          <h2 className="truncate text-[17px] font-bold" title={source?.path}>{source ? source.path.split("/").pop() : "Written by you"}</h2>
+          <h2 className="truncate text-[17px] font-bold" title={source?.path}>{source ? source.path : "Written by you"}</h2>
           {source && hasLines(source.path) ? <span className="shrink-0 text-muted">line {source.line}</span> : null}
           <IconButton label="Close" className="ml-auto" onClick={onClose}><X size={18} weight="bold" /></IconButton>
         </div>

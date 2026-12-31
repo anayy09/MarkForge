@@ -26,6 +26,6 @@ const OFFICE = /\.(?:docx|pdf|pptx|xlsx|html?)$/i;
 /** Lines mean something in a text file only. */
 export const placeOf = (rule: Rule): string => {
   const s = rule.sources[0];
-  return s ? `${s.path.split("/").pop()}${OFFICE.test(s.path) ? "" : `, line ${s.line}`}` : "Written by you";
+  return s ? `${s.path}${OFFICE.test(s.path) ? "" : `, line ${s.line}`}` : "Written by you";
 };
 export const hasLines = (path: string): boolean => !OFFICE.test(path);

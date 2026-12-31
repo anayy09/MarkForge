@@ -43,13 +43,16 @@ export function Finished({ files, record, isShortened, onBack, onReset }: { file
     downloadBlob("agent-files.zip", zip as Uint8Array<ArrayBuffer>, "application/zip");
   };
   if (!shown) return null;
-  const options = files.map((f) => ({ value: f.path, label: f.path }));
+  // The end of a path tells the files of several folders apart, and fits a phone.
+  const short = (path: string): string => path.split("/").slice(-2).join("/");
+  const isShort = new Set(files.map((f) => short(f.path))).size === files.length;
+  const options = files.map((f) => ({ value: f.path, label: isShort ? short(f.path) : f.path }));
   return (
     <main id="main" className="relative flex min-h-0 flex-1 justify-center gap-10 px-7 max-lg:flex-col max-lg:gap-4 max-lg:px-3">
       <h1 className="sr-only">Your finished file</h1>
       <aside className="grid w-[290px] shrink-0 content-start gap-6 overflow-y-auto pb-6 pt-4 max-lg:order-first max-lg:w-auto max-lg:gap-2 max-lg:overflow-visible max-lg:px-3 max-lg:pb-0 max-lg:pt-1 lg:order-last">
         <div>
-          <h2 className="text-[18px] font-extrabold">{isAddition ? "Put it in place of your old file" : "Put it at the top of your project"}</h2>
+          <h2 className="text-[18px] font-extrabold">{files.length > 2 ? "Unpack it at the top of your project" : isAddition ? "Put it in place of your old file" : "Put it at the top of your project"}</h2>
           <p className="mt-1 text-muted">{isAddition ? isShortened ? "What you wrote is still in it, except the lines you took out. The new lines are marked." : "Everything you wrote is still in it. The new lines are marked." : "Codex, Cursor, Copilot and most other tools read AGENTS.md. CLAUDE.md is one line that leads Claude Code to it."}</p>
         </div>
         <div className="max-lg:hidden">
@@ -58,7 +61,7 @@ export function Finished({ files, record, isShortened, onBack, onReset }: { file
         </div>
         <div className="max-lg:hidden">
           <h2 className="text-[18px] font-extrabold">Know when it goes out of date</h2>
-          <p className="mt-1 text-muted">A check for GitHub marks each line whose source has changed. Save it as <code className="whitespace-nowrap font-mono text-[0.86em]">.github/workflows/agents.yml</code>.</p>
+          <p className="mt-1 text-muted">A check for GitHub puts a note on each line whose source has changed, and never fails your build. It uses the small record in <code className="whitespace-nowrap font-mono text-[0.86em]">.markforge</code>, so commit that too. Save the check as <code className="whitespace-nowrap font-mono text-[0.86em]">.github/workflows/agents.yml</code>.</p>
           <Button look="soft" className="mt-2.5" onClick={() => copy(CHECK, "check")}>{copied === "check" ? <Check size={17} weight="bold" /> : <Copy size={17} weight="bold" />}{copied === "check" ? "Copied" : "Copy the check"}</Button>
         </div>
         <Button className="-ml-4 justify-self-start text-muted max-lg:hidden" onClick={onReset}>Start with another project</Button>

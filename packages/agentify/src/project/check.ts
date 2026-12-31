@@ -106,7 +106,25 @@ export class Checker {
   outdated(text: string): string | undefined {
     const spans = spansOf(text);
     const isMade = MADE.test(text);
-    return spans.map((s) => this.stale(s, isMade)).find((s) => s !== undefined) ?? this.conflict(text, spans);
+    return spans.map((s) => this.stale(s, isMade)).find((s) => s !== undefined) ?? this.conflict(text, spans) ?? this.gone(text, spans);
+  }
+
+  /** A tool or a framework that nothing in the project names any more. */
+  private gone(text: string, spans: readonly string[]): string | undefined {
+    const settings = this.project.files.filter((f) => f.kind === "settings");
+    if (settings.length === 0) return undefined;
+    const isNamed = (name: string): boolean => {
+      const word = new RegExp(`\\b${name}\\b`, "i");
+      return settings.some((f) => word.test(f.text)) || this.project.tree.some((p) => p.toLowerCase().includes(name.toLowerCase()));
+    };
+    const tool = spans.map((s) => RUN_BY_NAME.exec(s)?.[1]).find((t) => t !== undefined && !isNamed(t));
+    if (tool) return `no settings file of the project names ${tool}`;
+    for (const kin of FRAMEWORKS) {
+      const said = kin.find((f) => new RegExp(`\\b${f}\\b`).test(text));
+      const used = said !== undefined && !isNamed(said) ? kin.find(isNamed) : undefined;
+      if (used) return `says ${said}, and the project's settings name ${used}`;
+    }
+    return undefined;
   }
 
   /** The place of a quote, in the file it names or in the one it really comes from. */
@@ -205,6 +223,11 @@ function isAllowed(said: string, known: string, range: string): boolean {
   if (/^\s*>=/.test(range)) return isNewer && !range.includes("<");
   return /^\s*[\^~]/.test(range) && isNewer && a[0] === b[0];
 }
+
+/** Commands that need a setting or a dependency of the project to do anything. */
+const RUN_BY_NAME = /^(tox|nox|poetry|pipenv|hatch|pdm|jest|vitest|mocha|eslint|biome|oxlint|prettier|flake8|pylint|ruff|mypy|pyright|webpack|rollup|turbo|lerna|gulp|grunt|phpunit|pest|rubocop|rspec)\b/;
+/** Written with a capital, so that they are not taken for ordinary words. */
+const FRAMEWORKS = [["FastAPI", "Flask", "Django"], ["React", "Vue", "Svelte", "Angular"]] as const;
 
 /** Tools that a project has one of. Documents go on naming the old one after a change. */
 const SAME_JOB = [["vitest", "jest", "mocha", "ava"], ["pest", "phpunit"], ["eslint", "biome", "oxlint"], ["ruff", "flake8", "pylint"], ["vite", "webpack", "parcel"]] as const;

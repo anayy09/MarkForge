@@ -102,6 +102,14 @@ describe("lines that no longer fit", () => {
     expect(found.map((o) => [o.line, o.now])).toEqual([[1, undefined], [2, "Use Node.js `>=22`."]]);
   });
 
+  it("notice a tool or a framework that the project has left behind", () => {
+    const python = prepareProject([file("pyproject.toml", '[project]\ndependencies = ["fastapi"]\n[tool.ruff]\n')], ["pyproject.toml"]);
+    const why = (line: string) => outdatedIn(file("AGENTS.md", `${line}\n`), new Checker(python), python).map((o) => o.why);
+    expect(why("- Run `tox` before you push.")).toEqual(["no settings file of the project names tox"]);
+    expect(why("- `server/`: the web server (Flask)")).toEqual(["says Flask, and the project's settings name FastAPI"]);
+    expect(why("- Lint with `ruff check`. The server is FastAPI.")).toEqual([]);
+  });
+
   it("claims nothing about a source it has not read", () => {
     const from = (source: string) => recordOf([{ path: "AGENTS.md", rules: [rule("rules", "Kept by hand.", { sources: [{ path: source, line: 1, quote: "kept by the hands of many" }] })] }]);
     const seen = (tree: string[], source: string) => outdatedIn(file("AGENTS.md", "- Kept by hand.\n"), new Checker(project), { ...project, tree }, from(source)).map((o) => o.why);
