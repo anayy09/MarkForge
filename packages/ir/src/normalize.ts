@@ -21,9 +21,9 @@ export interface NormalizeOptions {
   emptyParagraphsToSpacing: boolean;
   /** Rule 3: interior whitespace runs collapse to a single space. */
   collapseInteriorWhitespace: boolean;
-  /** Rule 2: `break` nodes survive as breaks, never promoted to paragraph splits. */
+  /** Rule 2: `break` nodes between text survive as breaks, never promoted to paragraph splits. */
   preserveHardBreaks: boolean;
-  /** Rule 3: trailing whitespace trimmed at block boundaries. */
+  /** Rule 3: whitespace and line breaks trimmed at block boundaries, whitespace around breaks. */
   trimTrailing: boolean;
   /**
    * Rule 7: a table cell containing exactly one paragraph unwraps to that
@@ -61,9 +61,13 @@ const MERGEABLE_MARKS = new Set([
   "delete",
   "underline",
   "smallCaps",
+  "highlight",
   "subscript",
   "superscript",
 ]);
+
+/** Marks a space at the edge moves out of. A link is one too: nobody links a space. */
+const HOISTS_EDGES = new Set([...MERGEABLE_MARKS, "link"]);
 
 const SOFT_HYPHEN = "\u00ad";
 /**
@@ -101,14 +105,14 @@ export function normalize(
   // later rules compare normalised strings, so "é" as e+U+0301 and as U+00E9 merge
   // rather than staying distinct siblings.
   visit(root, (n) => {
-    if (typeof n["value"] !== "string") return;
+    if (typeof n["value"] !== "string" || VERBATIM.has(n.type)) return;
     const before = n["value"];
     let after = before.normalize("NFC");
-    if (!VERBATIM.has(n.type) && after.includes(SOFT_HYPHEN)) {
+    if (after.includes(SOFT_HYPHEN)) {
       after = after.split(SOFT_HYPHEN).join("");
       diagnostics.info(
         DiagnosticCode.NORM_SOFT_HYPHEN_REMOVED,
-        "Removed discretionary (soft) hyphen; it is a rendering hint, not content.",
+        "An invisible optional hyphen was removed. It only told Word where a word may be split.",
         typeof n.id === "string" ? { nodeId: n.id } : {},
       );
     }
@@ -138,6 +142,7 @@ export function normalize(
   for (;;) {
     let delta = 0;
     if (opts.collapseInteriorWhitespace) delta += collapseWhitespace(root);
+    delta += hoistEdges(root);
     delta += mergeAdjacent(root, diagnostics);
     delta += dropEmptyText(root);
     if (opts.trimTrailing) delta += trimBlockEdges(root);
@@ -218,10 +223,7 @@ function absorbEmptyParagraphs(
         };
         diagnostics.info(
           DiagnosticCode.NORM_EMPTY_PARAGRAPH_REMOVED,
-          `Removed ${pendingFrom.length} empty paragraph(s) used as spacing; recorded an ` +
-            `estimated ${pendingSpacing}pt of spaceBefore on the following block. The value ` +
-            `is an estimate: an empty paragraph's height depends on its font size and line ` +
-            `spacing, which are not always known. Whitespace used as structure became structure.`,
+          `${blankLines(pendingFrom.length)} used as spacing ${pendingFrom.length === 1 ? "was" : "were"} removed. An estimated ${pendingSpacing}pt of space was noted for the text below.`,
           { nodeId: child.id },
         );
       }
@@ -233,8 +235,7 @@ function absorbEmptyParagraphs(
     if (pendingSpacing > 0) {
       diagnostics.info(
         DiagnosticCode.NORM_EMPTY_PARAGRAPH_REMOVED,
-        `Removed ${pendingFrom.length} trailing empty paragraph(s) with no following ` +
-          `block to carry the spacing.`,
+        `${blankLines(pendingFrom.length)} at the end ${pendingFrom.length === 1 ? "was" : "were"} removed.`,
       );
     }
     node.children = next;
@@ -242,6 +243,8 @@ function absorbEmptyParagraphs(
   walk(root);
   return removed;
 }
+
+const blankLines = (n: number): string => (n === 1 ? "An empty line" : `${n} empty lines`);
 
 /** Whether two inline mark nodes are the same mark with the same attributes. */
 function sameMark(a: AnyNode, b: AnyNode): boolean {
@@ -275,6 +278,73 @@ function collapseWhitespace(root: AnyNode): number {
     }
   });
   return changed;
+}
+
+/**
+ * Moves spaces and line breaks at the edge of a mark to just outside it.
+ *
+ * In Word, bolding a word by double-clicking bolds the space after it as well. Nobody can see
+ * a bold space, but `**word **` is not bold in Markdown at all, and a writer that has to keep
+ * it writes `**word&#x20;**`. A mark holding nothing but spaces goes, and the spaces stay.
+ *
+ * Tracked changes and comments are not marks: a deleted space is a deletion.
+ */
+function hoistEdges(root: AnyNode): number {
+  let moved = 0;
+  const walk = (node: AnyNode): void => {
+    const kids = node.children;
+    if (!Array.isArray(kids) || VERBATIM.has(node.type)) return;
+    for (const k of kids) walk(k);
+    if (!kids.some((k) => HOISTS_EDGES.has(k.type))) return;
+
+    const out: AnyNode[] = [];
+    for (const child of kids) {
+      if (!HOISTS_EDGES.has(child.type) || !Array.isArray(child.children)) {
+        out.push(child);
+        continue;
+      }
+      const inner = child.children;
+      const before: AnyNode[] = [];
+      const after: AnyNode[] = [];
+      while (inner.length > 0) {
+        const edge = takeEdge(inner, "start");
+        if (!edge) break;
+        before.push(edge);
+      }
+      while (inner.length > 0) {
+        const edge = takeEdge(inner, "end");
+        if (!edge) break;
+        after.unshift(edge);
+      }
+      moved += before.length + after.length;
+      out.push(...before);
+      // An empty link came that way from its author. An empty mark is a leftover.
+      if (inner.length > 0 || child.type === "link") out.push(child);
+      else moved += 1;
+      out.push(...after);
+    }
+    node.children = out;
+  };
+  walk(root);
+  return moved;
+}
+
+/** Takes the white space at one end of a mark's children, or `undefined` when there is none. */
+function takeEdge(kids: AnyNode[], side: "start" | "end"): AnyNode | undefined {
+  const at = side === "start" ? 0 : kids.length - 1;
+  const node = kids[at]!;
+  if (node.type === "break") return kids.splice(at, 1)[0];
+  if (node.type !== "text" || typeof node["value"] !== "string") return undefined;
+  const value = node["value"];
+  if (value === "") {
+    kids.splice(at, 1);
+    return node;
+  }
+  const space = (side === "start" ? /^\s+/ : /\s+$/).exec(value)?.[0];
+  if (space === undefined) return undefined;
+  if (space === value) return kids.splice(at, 1)[0];
+  node["value"] = side === "start" ? value.slice(space.length) : value.slice(0, -space.length);
+  return { type: "text", value: space };
 }
 
 function mergeAdjacent(root: AnyNode, diagnostics: DiagnosticBag): number {
@@ -377,6 +447,12 @@ const BLOCK_TYPES = new Set([
   "descriptionDetails",
 ]);
 
+/**
+ * Trims the ends of a block, and the ends of each line inside it.
+ *
+ * A line break at the very start or end of a paragraph separates nothing. Shift+Enter before
+ * Enter is common in Word, and it left a stray backslash at the end of the paragraph.
+ */
 function trimBlockEdges(root: AnyNode): number {
   let trimmed = 0;
   visit(root, (n) => {
@@ -384,22 +460,24 @@ function trimBlockEdges(root: AnyNode): number {
     const kids = n.children;
     if (!Array.isArray(kids) || kids.length === 0) return;
 
-    const first = kids[0]!;
-    if (first.type === "text" && typeof first["value"] === "string") {
-      const v = first["value"].replace(/^[ \t]+/, "");
-      if (v !== first["value"]) {
-        first["value"] = v;
+    while (kids[0]?.type === "break") {
+      kids.shift();
+      trimmed++;
+    }
+    while (kids.at(-1)?.type === "break") {
+      kids.pop();
+      trimmed++;
+    }
+    kids.forEach((k, i) => {
+      if (k.type !== "text" || typeof k["value"] !== "string") return;
+      let v = k["value"];
+      if (i === 0 || kids[i - 1]!.type === "break") v = v.replace(/^[ \t]+/, "");
+      if (i === kids.length - 1 || kids[i + 1]!.type === "break") v = v.replace(/[ \t]+$/, "");
+      if (v !== k["value"]) {
+        k["value"] = v;
         trimmed++;
       }
-    }
-    const last = kids[kids.length - 1]!;
-    if (last.type === "text" && typeof last["value"] === "string") {
-      const v = last["value"].replace(/[ \t]+$/, "");
-      if (v !== last["value"]) {
-        last["value"] = v;
-        trimmed++;
-      }
-    }
+    });
     // Emptied text nodes are left for dropEmptyText, which runs in the same
     // convergence loop. Deleting them here too would duplicate the rule in two
     // places and make the loop's change count wrong.
