@@ -25,9 +25,25 @@ describe("Markdown to Markdown", () => {
     expect(commonmark.codes).toContain("MF-RENDER-0004");
   });
 
+  it("never writes the file anew for a setting that would lose part of it, and names the setting", () => {
+    const own = "<!-- keep me -->\n\n<div>\n\nSee [a][r] and %%note%%.\n\n</div>\n\n[r]: http://x.org\n";
+    for (const options of [{ flavor: "obsidian" }, { flavor: "commonmark" }, { listIndent: "tab" }, { tables: "html" }] as const) {
+      const result = formatMarkdownSync(own, options);
+      expect(result.markdown).toBe(own);
+      expect(result.diagnostics[0]?.message).toContain(Object.keys(options)[0]);
+    }
+  });
+
+  it("answers a request to explain", async () => {
+    const result = await convert(bytes("# T\n"), { from: "md", to: "md", explain: true });
+    expect(result.explanation).toBeTypeOf("string");
+  });
+
   it("cleans an assistant's answer only when asked", async () => {
     const answer = "**Note:**text\n";
     expect((await toMarkdown(answer)).text).toBe(answer);
     expect((await toMarkdown(answer, { markdownInput: { cleanAssistantText: true } })).text).toBe("<strong>Note:</strong>text\n");
+    const kept = "<!-- kept -->\n\n**A:**b\n";
+    expect((await toMarkdown(kept, { markdownInput: { cleanAssistantText: true } })).text).toBe("<!-- kept -->\n\n<strong>A:</strong>b\n");
   });
 });

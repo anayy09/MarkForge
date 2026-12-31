@@ -17,7 +17,7 @@ import {
   type MarkForgeDocument,
 } from "@markforge/ir";
 import { parseDocx } from "@markforge/adapters-docx";
-import { decodeText, parseMarkdown, type MarkdownParseOptions } from "@markforge/adapters-md";
+import { cleanAssistantText, decodeText, parseMarkdown, type MarkdownParseOptions } from "@markforge/adapters-md";
 import { DEFAULT_MD_OPTIONS, formatMarkdown, renderMarkdown, type MarkdownRenderOptions } from "@markforge/render-md";
 import { renderDocx, type DocxRenderOptions } from "@markforge/render-docx";
 import { parseHtmlDocument } from "@markforge/adapters-html";
@@ -407,13 +407,17 @@ export async function convert(
 
   const parsed = await parse(bytes, options.from, options.path, options.assist, options.markdownInput);
 
-  // Markdown to Markdown is a tidy, not a translation, unless something else was asked for. The
-  // reader's notes are about what a translation leaves out, and a tidy leaves out nothing.
-  if (options.from === "md" && options.to === "md" && !options.markdownInput?.cleanAssistantText && keepsSource(options.markdown)) {
-    const tidied = formatMarkdown(decodeText(bytes, all), options.markdown);
-    const diagnostics = all.all();
+  // Markdown to Markdown is a tidy, not a translation, unless another kind of Markdown was asked
+  // for. The reader's notes are about what a translation leaves out, and a tidy leaves out nothing.
+  if (options.from === "md" && options.to === "md" && !isTranslation(options.markdown)) {
+    const source = decodeText(bytes, all);
+    const tidied = formatMarkdownSync(options.markdownInput?.cleanAssistantText ? cleanAssistantText(source) : source, options.markdown);
+    const diagnostics = [...all.all(), ...tidied.diagnostics];
     parsed.document.diagnostics = diagnostics;
-    return { bytes: new TextEncoder().encode(tidied.markdown), document: parsed.document, diagnostics, decisions: [], assets: [] };
+    return {
+      bytes: new TextEncoder().encode(tidied.markdown), document: parsed.document, diagnostics, decisions: [], assets: [],
+      ...(options.explain ? { explanation: explainDecisions([]) } : {}),
+    };
   }
   all.merge(parsed.diagnostics);
 
@@ -478,20 +482,19 @@ export async function convert(
   return result;
 }
 
-/** Options `fmt` applies by editing the author's text. Any other means writing the document anew. */
-const IN_PLACE = new Set(["bullet", "emphasis", "strong", "fence", "headings"]);
+/** Whether these options ask for a different document and not the same one tidied. */
+const isTranslation = (options: MarkdownRenderOptions = {}): boolean =>
+  (options.flavor ?? DEFAULT_MD_OPTIONS.flavor) !== DEFAULT_MD_OPTIONS.flavor || (options.tables ?? DEFAULT_MD_OPTIONS.tables) !== DEFAULT_MD_OPTIONS.tables;
 
-/** Whether these options leave the source to be tidied rather than rewritten. Defaults ask for nothing. */
-function keepsSource(options: MarkdownRenderOptions = {}): boolean {
-  return Object.entries(options).every(([key, value]) =>
-    value === undefined || IN_PLACE.has(key) || value === DEFAULT_MD_OPTIONS[key as keyof MarkdownRenderOptions]);
-}
+/** Style settings that only mean something when the document is written anew. */
+const NOT_IN_PLACE = ["flavor", "listIndent", "tables"] as const;
 
 /**
  * `fmt`: tidy a Markdown file and change nothing it says. See `format.ts` in render-md.
  *
- * Options such as `bullet` are applied to the author's text in place. One that needs a different
- * document, such as another flavour, goes through the reader and the writer instead.
+ * Only ever by editing the author's text. A setting such as `flavor` belongs to a conversion:
+ * writing the file anew for it dropped comments and link definitions from people's own files, so
+ * here it is left out and named.
  *
  * **The only synchronous entry point in this package, and it will not be generalised**
  * (OPEN_QUESTIONS section 7j). Markdown to Markdown does no I/O, and `fmt` over a thousand files
@@ -501,13 +504,17 @@ export function formatMarkdownSync(
   source: string,
   options: MarkdownRenderOptions = {},
 ): { markdown: string; changed: boolean; diagnostics: Diagnostic[] } {
-  if (keepsSource(options)) return { ...formatMarkdown(source, options), diagnostics: [] };
   const all = new DiagnosticBag(CORE);
-  const parsed = parseMarkdown(source);
-  all.merge(parsed.diagnostics);
-  const rendered = renderMarkdown(parsed.document, options);
-  all.merge(rendered.diagnostics);
-  return { markdown: rendered.markdown, changed: rendered.markdown !== source, diagnostics: all.all() };
+  const ignored = NOT_IN_PLACE.filter((key) => options[key] !== undefined && options[key] !== DEFAULT_MD_OPTIONS[key]);
+  if (ignored.length > 0) {
+    all.info(
+      DiagnosticCode.RENDER_CONSTRUCT_DROPPED,
+      `Tidied the file in place without using these settings, which need it written anew: ${ignored.join(", ")}. Convert it to a new file to use them.`,
+    );
+  }
+  const { bullet, emphasis, strong, fence, headings } = options;
+  const style = Object.fromEntries(Object.entries({ bullet, emphasis, strong, fence, headings }).filter(([, v]) => v !== undefined));
+  return { ...formatMarkdown(source, style), diagnostics: all.all() };
 }
 
 /**

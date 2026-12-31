@@ -116,23 +116,23 @@ describe("formatFile never damages what it does not understand", () => {
 
   it("formats another extension only when told to, and MDX not even then", async () => {
     const path = file("notes.txt", "#  Title\n");
-    expect(await formatFile(path, { forceType: true })).toEqual({ changed: true });
+    expect(await formatFile(path, { forceType: true })).toEqual({ changed: true, diagnostics: [] });
     expect(readFileSync(path, "utf8")).toBe("# Title\n");
     await expect(formatFile(file("a.mdx", "#  T\n"), { forceType: true })).rejects.toThrow(/MDX/);
   });
 
   it("keeps Windows line endings and the byte order mark", async () => {
     const path = file("a.md", "\uFEFF#  Title\r\n\r\ntext\r\n");
-    expect(await formatFile(path)).toEqual({ changed: true });
+    expect(await formatFile(path)).toEqual({ changed: true, diagnostics: [] });
     expect(readFileSync(path, "utf8")).toBe("\uFEFF# Title\r\n\r\ntext\r\n");
-    expect(await formatFile(path)).toEqual({ changed: false });
+    expect(await formatFile(path)).toEqual({ changed: false, diagnostics: [] });
   });
 
   it("does not write a file it has no change for", async () => {
     const path = file("a.md", "# Title\n");
     const before = statSync(path).mtimeMs;
     await new Promise((r) => setTimeout(r, 20));
-    expect(await formatFile(path)).toEqual({ changed: false });
+    expect(await formatFile(path)).toEqual({ changed: false, diagnostics: [] });
     expect(statSync(path).mtimeMs).toBe(before);
   });
 });

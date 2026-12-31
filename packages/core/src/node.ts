@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { Worker, parentPort } from "node:worker_threads";
 import { formatMarkdownSync, type ImageResolver, type OutputAsset } from "./index.js";
 import type { MarkdownRenderOptions } from "@markforge/render-md";
+import type { Diagnostic } from "@markforge/ir";
 
 // ------------------------------------------------------------------ staying inside a folder
 
@@ -164,7 +165,7 @@ const exists = (path: string): boolean => lstatSync(path, { throwIfNoEntry: fals
 export async function formatFile(
   path: string,
   options: { check?: boolean; forceType?: boolean; markdown?: MarkdownRenderOptions } = {},
-): Promise<{ changed: boolean }> {
+): Promise<{ changed: boolean; diagnostics: Diagnostic[] }> {
   const name = basename(path);
   const extension = extname(path).toLowerCase();
   if (extension === ".mdx") {
@@ -189,12 +190,13 @@ export async function formatFile(
   const crlf = (text.match(/\r\n/g) ?? []).length;
   const lf = (text.match(/\n/g) ?? []).length - crlf;
   const source = text.slice(mark.length).replace(/\r\n/g, "\n");
-  const formatted = formatMarkdownSync(source, options.markdown ?? {}).markdown.replace(/\r\n/g, "\n");
-  if (formatted === source) return { changed: false };
+  const { markdown, diagnostics } = formatMarkdownSync(source, options.markdown ?? {});
+  const formatted = markdown.replace(/\r\n/g, "\n");
+  if (formatted === source) return { changed: false, diagnostics };
   if (options.check !== true) {
     await writeFileSafely(path, mark + (crlf > lf ? formatted.replace(/\n/g, "\r\n") : formatted), { overwrite: true });
   }
-  return { changed: true };
+  return { changed: true, diagnostics };
 }
 
 // ------------------------------------------------------------------ pictures

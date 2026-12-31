@@ -36,8 +36,9 @@ export function stringify(tree: AnyNode, opts: Required<MarkdownRenderOptions>):
   };
   collect(tree);
   const notes = [...labels].map((l) => `\n\n[^${l}]: x`).join("");
+  const budget = { left: ESCAPE_BUDGET };
   /** Resolves the escapes in one block, `wrap` putting it where it will stand. */
-  const settle = (value: string, wrap: (block: string) => string = (v) => v): string => settleEscapes(value, wrap, notes);
+  const settle = (value: string, wrap: (block: string) => string = (v) => v): string => settleEscapes(value, wrap, notes, budget);
 
   const handlers: Record<string, Handler> = {
     text: (node, _, state, info) => markEscapes(state.safe(String(node["value"] ?? ""), info as never), String(node["value"] ?? "")),
@@ -230,16 +231,31 @@ function markEscapes(escaped: string, value: string): string {
   return out;
 }
 
+/**
+ * Characters that may be parsed again to find out which escapes matter: in all, and for one
+ * block. Every block gets at least a few tries, so ordinary text never notices. Text made of
+ * nothing but `*` and `[` keeps more backslashes than it needs, which is still correct.
+ */
+const ESCAPE_BUDGET = 400_000;
+const BLOCK_BUDGET = 60_000;
+const TRIES = 4;
+
 /** Drops every escape that makes no difference to how the block parses. */
-function settleEscapes(value: string, wrap: (block: string) => string, notes: string): string {
+function settleEscapes(value: string, wrap: (block: string) => string, notes: string, budget: { left: number }): string {
   const parts = value.split(ESC);
   if (parts.length === 1) return value;
   const suffix = value.includes("[^") || value.includes(`[${ESC}^`) ? notes : "";
   const build = (dropped: ReadonlySet<number>): string =>
     parts.reduce((text, part, i) => text + (i === 0 || dropped.has(i - 1) ? "" : "\\") + part, "");
-  const shape = (dropped: ReadonlySet<number>): string => fingerprint(parseMdast(wrap(build(dropped)) + suffix, { frontMatter: false }).tree);
+  const shape = (dropped: ReadonlySet<number>): string => {
+    budget.left -= value.length;
+    return fingerprint(parseMdast(wrap(build(dropped)) + suffix, { frontMatter: false }).tree);
+  };
+  // Beyond this even a few tries are slow, and nobody wrote the paragraph.
+  if (value.length > 100_000) return build(new Set());
   const meant = shape(new Set());
-  return build(largestSafeSet(parts.length - 1, (dropped) => shape(dropped) === meant));
+  const checks = Math.max(TRIES, Math.floor(Math.min(BLOCK_BUDGET, Math.max(0, budget.left)) / value.length));
+  return build(largestSafeSet(parts.length - 1, (dropped) => shape(dropped) === meant, { checks, kindOf: (i) => parts[i + 1]![0] ?? "" }));
 }
 
 /**
