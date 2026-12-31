@@ -1,4 +1,4 @@
-/** Runs conversions in a separate thread. Started by `index.ts`, which holds the limits. */
+/** Runs conversions in a separate process. Started by `index.ts`, which holds the limits. */
 import { convert, type ConvertOptions, type Format } from "@markforge/core";
 import { answerJobs } from "@markforge/core/node";
 import { createNodePdfRenderer } from "@markforge/typst-node";

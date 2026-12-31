@@ -1,4 +1,4 @@
-/** Runs tool calls in a separate thread. Started by `serve`, which holds the limits. */
+/** Runs tool calls in a separate process. Started by `serve`, which holds the limits. */
 import { answerJobs } from "@markforge/core/node";
 import { callTool, type ToolContext } from "./tools.js";
 

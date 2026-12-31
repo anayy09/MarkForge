@@ -3,14 +3,14 @@
  * a browser cannot have. The main entry never imports this file, so the browser build does not
  * see `node:fs` (ADR-0015).
  */
+import { fork, type ChildProcess, type Serializable } from "node:child_process";
 import { lookup as dnsLookup } from "node:dns";
 import { lstatSync, realpathSync } from "node:fs";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { request } from "node:https";
-import { BlockList, isIP, type LookupFunction } from "node:net";
+import { BlockList, isIP, type LookupFunction, type Socket } from "node:net";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Worker, parentPort } from "node:worker_threads";
 import { formatMarkdownSync, type ImageResolver, type OutputAsset } from "./index.js";
 import type { MarkdownRenderOptions } from "@markforge/render-md";
 import type { Diagnostic } from "@markforge/ir";
@@ -52,6 +52,16 @@ export function resolveInside(root: string, candidate: string): string | undefin
     return undefined;
   }
 }
+
+/**
+ * A path on another computer. On Windows, opening one sends the user's name and a proof of their
+ * password there, so a path that a document or a settings file chose must not be one.
+ */
+export const isNetworkPath = (path: string): boolean => /^[\\/]{2}/.test(path);
+
+/** A name as one harmless line: file names may hold line breaks and codes that steer a terminal. */
+export const printable = (name: string): string =>
+  name.replace(/[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/gu, "?");
 
 // ------------------------------------------------------------------ reading
 
@@ -226,7 +236,7 @@ export function createImageResolver(options: {
       return fetchPublicImage(url.startsWith("//") ? `https:${url}` : url, { maxBytes });
     }
     const path = localPath(url, options.folder);
-    if (/^[\\/]{2}/.test(path) && !/^[\\/]{2}/.test(resolve(options.folder))) {
+    if (isNetworkPath(path) && !isNetworkPath(resolve(options.folder))) {
       throw new Error("it is on a network share");
     }
     if (options.boundary !== null && resolveInside(options.boundary, path) === undefined) {
@@ -362,81 +372,118 @@ export class LimitError extends Error {
 type Reply = { ok: true; value: unknown } | { ok: false; message: string };
 
 /**
- * Runs jobs in threads of their own, so a hostile or huge document cannot stall or take down the
- * server. A thread that finished its job is kept for the next one, because starting one takes
- * most of a second; a thread that hit a limit is stopped for good.
+ * Runs jobs in processes of their own, so a hostile or huge document cannot stall or take down
+ * the server. A process and not a thread, because the PDF compiler is native code: a thread
+ * cannot be stopped while inside it, and a crash there ends every thread.
+ *
+ * A process that finished its job is kept for the next one, since starting one takes most of a
+ * second. One that hit a limit is killed, and its job fails only once it is really gone, so a
+ * caller that counts running jobs never counts too few.
  */
 export function createWorkerPool(
   file: URL,
   limits: WorkLimits = DEFAULT_LIMITS,
 ): <T>(data: unknown, signal?: AbortSignal) => Promise<T> {
-  const idle: Worker[] = [];
+  const idle: ChildProcess[] = [];
 
-  const start = (): Worker => {
-    const worker = new Worker(file, {
-      resourceLimits: { maxOldGenerationSizeMb: limits.maxMemoryMb },
-      // A thread must not write to stdout: on the MCP server that is the protocol.
-      stdout: true,
+  const start = (): ChildProcess => {
+    const child = fork(file, [], {
+      execArgv: [`--max-old-space-size=${limits.maxMemoryMb}`],
+      // Plain JSON would turn the document's bytes into a list of numbers.
+      serialization: "advanced",
+      // Never stdout: on the MCP server that is the protocol.
+      stdio: ["ignore", "ignore", "pipe", "ipc"],
+      // Passed on to `spawn`, which the types leave out.
+      ...({ windowsHide: true } as object),
     });
-    worker.on("exit", () => {
-      const at = idle.indexOf(worker);
+    child.once("exit", () => {
+      const at = idle.indexOf(child);
       if (at >= 0) idle.splice(at, 1);
     });
-    return worker;
+    return child;
   };
 
   return <T>(data: unknown, signal?: AbortSignal) =>
     new Promise<T>((done, fail) => {
       if (signal?.aborted) return fail(new Error("the request was cancelled"));
-      const worker = idle.pop() ?? start();
-      worker.ref();
+      const child = idle.pop() ?? start();
+      hold(child, true);
 
+      let reason: Error | undefined;
+      let complaint = "";
+      const stop = (why: Error): void => {
+        reason ??= why;
+        // One that never started has no end to wait for.
+        if (child.pid === undefined) onExit();
+        else child.kill("SIGKILL");
+      };
       const release = (): void => {
         clearTimeout(timer);
         signal?.removeEventListener("abort", onAbort);
-        worker.off("message", onMessage).off("error", onError).off("exit", onExit);
+        child.off("message", onMessage).off("error", stop).off("exit", onExit);
+        child.stderr?.off("data", onComplaint);
       };
-      const stop = (error: Error): void => {
+      const onMessage = (reply: Serializable): void => {
+        // Too late: it is already being stopped, and `exit` answers.
+        if (reason !== undefined) return;
         release();
-        // A stopped thread can still report an error on its way out. Nobody is waiting for it.
-        worker.on("error", () => {});
-        void worker.terminate();
-        fail(error);
+        // An idle process must not keep this one alive.
+        hold(child, false);
+        idle.push(child);
+        const { ok, ...rest } = reply as unknown as Reply;
+        if (ok) done((rest as { value: T }).value);
+        else fail(new Error((rest as { message: string }).message));
       };
-      const onMessage = (reply: Reply): void => {
+      const onExit = (): void => {
         release();
-        // An idle thread must not keep the process alive.
-        worker.unref();
-        idle.push(worker);
-        if (reply.ok) done(reply.value as T);
-        else fail(new Error(reply.message));
-      };
-      const onError = (error: NodeJS.ErrnoException): void =>
-        stop(
-          error.code === "ERR_WORKER_OUT_OF_MEMORY"
-            ? new LimitError("memory", "This document needs more memory than is allowed, so it was stopped. Try a smaller document.")
-            : error,
+        fail(
+          reason ??
+            (/heap out of memory|allocation failed/i.test(complaint)
+              ? new LimitError("memory", "This document needs more memory than is allowed, so it was stopped. Try a smaller document.")
+              : new Error("The conversion stopped unexpectedly. Something in this document could not be handled.")),
         );
-      const onExit = (): void => stop(new Error("the conversion stopped unexpectedly"));
+      };
+      const onComplaint = (chunk: Buffer): void => {
+        complaint = (complaint + chunk.toString("utf8")).slice(-4000);
+      };
       const onAbort = (): void => stop(new Error("the request was cancelled"));
       const timer = setTimeout(
         () => stop(new LimitError("time", `This took longer than ${Math.max(1, Math.round(limits.timeoutMs / 1000))} seconds, so it was stopped. Try a smaller document.`)),
         limits.timeoutMs,
       );
 
-      worker.on("message", onMessage).on("error", onError).on("exit", onExit);
+      child.on("message", onMessage).on("error", stop).on("exit", onExit);
+      child.stderr?.on("data", onComplaint);
       signal?.addEventListener("abort", onAbort);
-      worker.postMessage(data);
+      child.send(data as Serializable, (error) => {
+        if (error) stop(error);
+      });
     });
+}
+
+/** Whether a child process keeps this one running. */
+function hold(child: ChildProcess, active: boolean): void {
+  const pipe = child.stderr as Socket | null;
+  if (active) {
+    child.ref();
+    child.channel?.ref();
+    pipe?.ref();
+  } else {
+    child.unref();
+    child.channel?.unref();
+    pipe?.unref();
+  }
 }
 
 /** The other half of `createWorkerPool`: what a worker file calls. */
 export function answerJobs<T>(work: (data: T) => Promise<unknown>): void {
-  parentPort?.on("message", (data: T) => {
-    work(data).then(
-      (value) => parentPort?.postMessage({ ok: true, value } satisfies Reply),
-      (error: unknown) =>
-        parentPort?.postMessage({ ok: false, message: error instanceof Error ? error.message : String(error) } satisfies Reply),
+  const reply = (answer: Reply): void => void process.send?.(answer);
+  process.on("message", (data) => {
+    work(data as T).then(
+      (value) => reply({ ok: true, value }),
+      (error: unknown) => reply({ ok: false, message: error instanceof Error ? error.message : String(error) }),
     );
   });
+  // The server is gone, so nobody is waiting for an answer.
+  process.once("disconnect", () => process.exit());
 }

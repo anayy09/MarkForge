@@ -419,11 +419,24 @@ export async function convert(
       ...(options.explain ? { explanation: explainDecisions([]) } : {}),
     };
   }
-  all.merge(parsed.diagnostics);
+  return finishConversion(parsed.document, parsed.diagnostics.all(), options);
+}
+
+/**
+ * Everything after reading: headings, pictures, the writer. For a document that was read somewhere
+ * else, such as on a server, so that it is written exactly as `convert` would have written it.
+ */
+export async function finishConversion(
+  document: MarkForgeDocument,
+  noted: readonly Diagnostic[],
+  options: ConvertOptions & { to: Format; path?: string },
+): Promise<ConvertResult> {
+  const all = new DiagnosticBag(CORE);
+  for (const d of noted) all.add(d);
 
   let decisions: Decision[] = [];
   if (options.infer !== false) {
-    const inferred = inferAll(parsed.document, options.infer ?? {});
+    const inferred = inferAll(document, options.infer ?? {});
     all.merge(inferred.diagnostics);
     decisions = inferred.decisions;
 
@@ -434,7 +447,7 @@ export async function convert(
     if (inferred.ambiguous.length > 0) {
       if (options.assist?.headingTiebreak) {
         const resolved = await resolveAmbiguities(
-          parsed.document,
+          document,
           inferred.ambiguous,
           options.assist.headingTiebreak,
         );
@@ -452,30 +465,30 @@ export async function convert(
     }
   }
 
-  measureImages(parsed.document);
+  measureImages(document);
 
   // No writer repeats what a page carried at its edges, because the pages are not the same pages.
-  if (parsed.document.furniture.some((f) => textContent(f.content as unknown as AnyNode).trim() !== "")) {
+  if (document.furniture.some((f) => textContent(f.content as unknown as AnyNode).trim() !== "")) {
     all.info(DiagnosticCode.DOCX_FURNITURE_OMITTED, "The text at the top or bottom of each page (header and footer) was left out.");
   }
 
   // Word and PDF embed pictures, so their bytes have to be in the document before rendering.
   // Markdown and HTML output keep the address the author wrote.
   if (options.to === "docx" || options.to === "pdf") {
-    all.merge(await attachImages(parsed.document, options.images ?? {}));
+    all.merge(await attachImages(document, options.images ?? {}));
   }
 
-  const rendered = await render(parsed.document, options.to, {
+  const rendered = await render(document, options.to, {
     ...options,
     markdown: { imageDir: imageFolderFor(options.path), ...(options.markdown ?? {}) },
   });
   all.merge(rendered.diagnostics);
 
   const diagnostics = all.all();
-  parsed.document.diagnostics = diagnostics;
+  document.diagnostics = diagnostics;
 
   const result: ConvertResult = {
-    bytes: rendered.bytes, document: parsed.document, diagnostics, decisions,
+    bytes: rendered.bytes, document, diagnostics, decisions,
     assets: rendered.assets ?? [],
   };
   if (options.explain) result.explanation = explainDecisions(decisions);

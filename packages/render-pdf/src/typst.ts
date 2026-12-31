@@ -15,7 +15,7 @@ import {
 } from "@markforge/ir";
 import { documentEquations, isOnlyDefinitions, ommlToTex, replaceReferences, texToTypst } from "@markforge/math";
 import { array, call, labelled, sequence, str } from "./code.js";
-import { drawPicture, fitted, readPicture, type Picture } from "./images.js";
+import { UNREADABLE, drawPicture, fitted, readPicture, type Picture } from "./images.js";
 import { ALERTS, LOOK, PAGE } from "./look.js";
 
 /** Something the PDF shows differently from the document, or not at all. */
@@ -618,7 +618,7 @@ class Writer {
       return this.description(alt || text(n, "url"));
     }
     const picture = this.picture(id);
-    if (picture) {
+    if (!("problem" in picture)) {
       const size = fitted(picture.picture, { ...(typeof n["widthPx"] === "number" ? { widthPx: n["widthPx"] } : {}), ...(typeof n["heightPx"] === "number" ? { heightPx: n["heightPx"] } : {}) }, PAGE);
       const code = drawPicture(picture.name, size, alt);
       if (!this.rejected.has(code)) {
@@ -631,16 +631,17 @@ class Writer {
     if (!this.unreadable.has(id)) {
       this.unreadable.add(id);
       const kind = resource.mediaType.replace(/^image\/(?:x-)?/, "").replace(/\+xml$/, "").toUpperCase();
-      this.lose("image", `A ${kind} picture${alt ? ` ("${short(alt)}")` : ""} is damaged or in a format a PDF cannot hold, so its description is shown instead. Saving it as PNG usually helps.`, DiagnosticCode.IMAGE_FORMAT_UNSUPPORTED);
+      const { problem, advice } = "problem" in picture ? picture : UNREADABLE;
+      this.lose("image", `${/^[AEFHILMNORSX]/.test(kind) ? "An" : "A"} ${kind} picture${alt ? ` ("${short(alt)}")` : ""} ${problem}, so its description is shown instead. ${advice}`, DiagnosticCode.IMAGE_FORMAT_UNSUPPORTED);
     }
     return this.description(alt);
   }
 
-  private picture(id: string): { name: string; picture: Picture } | undefined {
+  private picture(id: string): { name: string; picture: Picture } | { problem: string; advice: string } {
     const known = this.pictures.get(id);
     if (known) return known;
     const picture = readPicture(this.doc.resources[id]!);
-    if (!picture) return undefined;
+    if ("problem" in picture) return picture;
     const entry = { name: `mf-picture-${this.pictures.size + 1}`, picture };
     this.pictures.set(id, entry);
     return entry;

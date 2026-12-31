@@ -265,7 +265,7 @@ describe("the stdio transport", () => {
     },
   );
 
-  it("runs tools in a thread and answers with their result", async () => {
+  it("runs tools in another process and answers with their result", async () => {
     const [answer] = await session([convertCall]);
     expect((answer!["result"] as ToolResult).content[0]!.text).toContain("# Spec");
   });

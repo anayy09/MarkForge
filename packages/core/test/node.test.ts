@@ -9,10 +9,14 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { formatFromPath, imageFolderFor, unknownFormatHelp } from "../src/index.js";
 import {
+  LimitError,
   createImageResolver,
+  createWorkerPool,
   fetchPublicImage,
   formatFile,
+  isNetworkPath,
   isPublicAddress,
+  printable,
   resolveInside,
   writeConversion,
   writeFileSafely,
@@ -212,6 +216,56 @@ describe("downloading pictures", () => {
       expect(isPublicAddress(a), a).toBe(false);
     }
   });
+});
+
+describe("work in another process", () => {
+  let worker: URL;
+  beforeAll(() => {
+    const file = join(base, "worker.mjs");
+    writeFileSync(file, `import { writeFileSync } from "node:fs";
+      process.on("message", ({ job, note }) => {
+        if (note) writeFileSync(note, String(process.pid));
+        if (job === "loop") for (;;);
+        if (job === "crash") process.abort();
+        if (job === "print") console.log("noise");
+        process.send({ ok: true, value: { pid: process.pid, bytes: new Uint8Array([1, 2]) } });
+      });`);
+    worker = pathToFileURL(file);
+  });
+  const isRunning = (pid: number): boolean => {
+    try { return process.kill(pid, 0); } catch { return false; }
+  };
+
+  it("answers a job that will not end only when its process is gone", async () => {
+    const note = join(base, "pid");
+    const run = createWorkerPool(worker, { timeoutMs: 1500, maxMemoryMb: 64 });
+    await expect(run({ job: "loop", note })).rejects.toThrow(LimitError);
+    expect(isRunning(Number(readFileSync(note, "utf8")))).toBe(false);
+  });
+
+  it("survives a crash, and keeps a process that did well", async () => {
+    const run = createWorkerPool(worker);
+    await expect(run({ job: "crash" })).rejects.toThrow(/stopped unexpectedly/);
+    const first = await run<{ pid: number; bytes: Uint8Array }>({ job: "print" });
+    expect(first.bytes).toEqual(new Uint8Array([1, 2]));
+    expect((await run<{ pid: number }>({})).pid).toBe(first.pid);
+  });
+
+  it("stops the work of a caller who left", async () => {
+    const note = join(base, "pid2");
+    const caller = new AbortController();
+    const work = createWorkerPool(worker)({ job: "loop", note }, caller.signal);
+    while (!existsSync(note) || readFileSync(note, "utf8") === "") await new Promise((r) => setTimeout(r, 20));
+    caller.abort();
+    await expect(work).rejects.toThrow(/cancelled/);
+    expect(isRunning(Number(readFileSync(note, "utf8")))).toBe(false);
+  });
+});
+
+it("tells a path on another computer from one on this one, and makes names safe to print", () => {
+  expect(["\\\\host\\share\\a.docx", "//host/share/a.docx", "\\\\?\\C:\\a"].map(isNetworkPath)).toEqual([true, true, true]);
+  expect(["C:\\a.docx", "/home/a", "a\\b"].map(isNetworkPath)).toEqual([false, false, false]);
+  expect(printable("a\n::error::b\u001b[2J\u202egpj.exe é 报告.md")).toBe("a?::error::b?[2J?gpj.exe é 报告.md");
 });
 
 describe("names", () => {

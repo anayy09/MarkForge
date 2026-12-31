@@ -54,7 +54,7 @@ export async function attachImages(
 
   async function load(url: string): Promise<string | undefined> {
     let bytes: Uint8Array | undefined;
-    let reason = "it was not found";
+    let reason = options.resolve ? "it was not found" : "only the document itself can be read here, not the files beside it";
     let attempted = false;
     if (/^data:/i.test(url)) {
       bytes = decodeDataUrl(url);

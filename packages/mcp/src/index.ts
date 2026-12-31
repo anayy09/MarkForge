@@ -107,7 +107,7 @@ export interface ServeOptions extends ToolContext {
   limits?: Partial<WorkLimits>;
 }
 
-/** From `src` in a test and from `dist` when installed, the thread always runs the built file. */
+/** From `src` in a test and from `dist` when installed, the process always runs the built file. */
 const WORKER = new URL("../dist/worker.js", import.meta.url);
 
 /** Runs the server over a stdio-shaped pair of streams until the input closes. */
@@ -119,11 +119,11 @@ export async function serve(options: ServeOptions): Promise<void> {
     ...(options.targetsDir ? { targetsDir: options.targetsDir } : {}),
   };
 
-  // In its own thread, so a document that never finishes converting costs one answer and not
+  // In its own process, so a document that never finishes converting costs one answer and not
   // the session.
-  const callInThread = createWorkerPool(WORKER, { ...DEFAULT_LIMITS, ...options.limits });
+  const callApart = createWorkerPool(WORKER, { ...DEFAULT_LIMITS, ...options.limits });
   const run: typeof callTool = (name, args, context) =>
-    callInThread<ToolResult>({ name, args, ctx: context } satisfies Job);
+    callApart<ToolResult>({ name, args, ctx: context } satisfies Job);
 
   const lines = createInterface({ input, crlfDelay: Infinity });
 

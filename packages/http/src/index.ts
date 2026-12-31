@@ -30,7 +30,7 @@
  *
  * ## One request cannot take the server down
  *
- * Conversions run in separate threads with a time and memory limit, and only a few run at
+ * Conversions run in separate processes with a time and memory limit, and only a few run at
  * once. A document that hits a limit gets an answer (408, 413 or 503) and the rest carry on.
  *
  * ## No framework
@@ -103,7 +103,7 @@ const INPUT_FORMATS: readonly Format[] = ["md", "docx", "html", "pptx", "xlsx"];
 
 const IMAGE_MODES = ["files", "embed", "omit"] as const;
 
-/** From `src` in a test and from `dist` when installed, the thread always runs the built file. */
+/** From `src` in a test and from `dist` when installed, the process always runs the built file. */
 const WORKER = new URL("../dist/worker.js", import.meta.url);
 
 class HttpError extends Error {
@@ -193,7 +193,7 @@ export function createServer(options: ServerOptions = {}): Server {
   const allowedHosts = new Set(["localhost", ...(options.allowedHosts ?? []).map((h) => h.toLowerCase())]);
   const limits: WorkLimits = { ...DEFAULT_LIMITS, ...options.limits };
   const maxConcurrent = options.maxConcurrent ?? Math.max(1, Math.min(4, availableParallelism() - 1));
-  const convertInThread = createWorkerPool(WORKER, limits);
+  const convertApart = createWorkerPool(WORKER, limits);
   let running = 0;
 
   async function handleConvert(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
@@ -203,13 +203,13 @@ export function createServer(options: ServerOptions = {}): Server {
       throw new HttpError(503, "The server is busy with other conversions. Try again in a moment.");
     }
     running++;
-    // A client that hangs up should not keep a thread busy.
+    // A client that hangs up should not keep a process busy.
     const gone = new AbortController();
     res.once("close", () => gone.abort());
     try {
       const bytes = await readBody(req, maxBodyBytes);
       if (bytes.length === 0) throw new HttpError(400, "The file is empty, so there is nothing to convert.");
-      const result = await convertInThread<Converted>({ ...job, bytes } satisfies Job, gone.signal);
+      const result = await convertApart<Converted>({ ...job, bytes } satisfies Job, gone.signal);
       respond(res, url, job, result);
     // degradation: rethrows
     } catch (e) {

@@ -1,6 +1,8 @@
 /** Pictures as Typst code, from their bytes alone. */
 import { fromBase64, type Resource } from "@markforge/ir";
 import { call, str } from "./code.js";
+import { MAX_PIXELS, pixelsOf } from "./pixels.js";
+import { tameSvg } from "./svg.js";
 
 /** CSS pixels to points. */
 const POINTS_PER_PIXEL = 0.75;
@@ -12,15 +14,19 @@ export interface Picture {
   heightPt: number;
 }
 
-/** Undefined when the format is one Typst cannot draw, or the file is cut short. */
-export function readPicture(resource: Resource): Picture | undefined {
-  if (!resource.data) return undefined;
+export const UNREADABLE = { problem: "is damaged or in a format a PDF cannot hold", advice: "Saving it as PNG usually helps." };
+
+/** The picture, or why it cannot be drawn, as the end of the sentence "The picture ...". */
+export function readPicture(resource: Resource): Picture | { problem: string; advice: string } {
+  if (!resource.data) return UNREADABLE;
   const bytes = fromBase64(resource.data);
   if (resource.mediaType === "image/svg+xml") {
-    const markup = new TextDecoder().decode(bytes);
-    return { data: `bytes(${str(markup)})`, ...sizeOf(resource, false) };
+    const tamed = tameSvg(new TextDecoder().decode(bytes));
+    if ("problem" in tamed) return { problem: tamed.problem, advice: UNREADABLE.advice };
+    return { data: `bytes(${str(tamed.markup)})`, ...sizeOf(resource, false) };
   }
-  if (!isComplete(bytes, resource.mediaType)) return undefined;
+  if (!isComplete(bytes, resource.mediaType)) return UNREADABLE;
+  if ((pixelsOf(bytes) ?? 0) > MAX_PIXELS) return { problem: "is too large for a PDF", advice: "Make it smaller than 50 megapixels." };
   const turn = resource.mediaType === "image/jpeg" ? jpegTurn(bytes) : 0;
   const size = sizeOf(resource, turn % 180 !== 0);
   // Typst takes bytes as an array of numbers, which costs 140 times their size in memory: 5 MB of
