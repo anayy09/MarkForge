@@ -40,10 +40,10 @@ low is being penalised by the shared parser.
 | clean-report | Text | 100.0% | 100.0% | 100.0% | tie |
 | clean-report | Table F1 | 100.0% | 100.0% | 100.0% | tie |
 | clean-report | Span F1 | 100.0% | 100.0% | 100.0% | tie |
-| flavor-probe | Structural | 94.6% | 94.6% | 84.9% | tie |
-| flavor-probe | Text | 100.0% | 100.0% | 98.5% | tie |
+| flavor-probe | Structural | 100.0% | 91.5% | 85.0% | MarkForge |
+| flavor-probe | Text | 100.0% | 98.0% | 94.8% | MarkForge |
 | flavor-probe | Table F1 | 100.0% | 100.0% | 100.0% | tie |
-| flavor-probe | Span F1 | 50.0% | 50.0% | 0.0% | tie |
+| flavor-probe | Span F1 | 100.0% | 0.0% | 0.0% | MarkForge |
 | generated-profile-source | Structural | 100.0% | 100.0% | 100.0% | tie |
 | generated-profile-source | Text | 100.0% | 100.0% | 100.0% | tie |
 | generated-profile-source | Table F1 | 100.0% | 100.0% | 100.0% | tie |
@@ -57,13 +57,13 @@ low is being penalised by the shared parser.
 | nested-restarting-lists | Table F1 | 100.0% | 100.0% | 100.0% | tie |
 | nested-restarting-lists | Span F1 | 100.0% | 100.0% | 100.0% | tie |
 | rtl-arabic | Structural | 100.0% | 100.0% | 95.5% | tie |
-| rtl-arabic | Text | 100.0% | 100.0% | 99.8% | tie |
+| rtl-arabic | Text | 100.0% | 99.6% | 99.8% | tie |
 | rtl-arabic | Table F1 | 100.0% | 100.0% | 100.0% | tie |
-| rtl-arabic | Span F1 | 100.0% | 100.0% | 80.0% | tie |
+| rtl-arabic | Span F1 | 100.0% | 0.0% | 80.0% | MarkForge |
 | rtl-hebrew | Structural | 100.0% | 100.0% | 95.5% | tie |
-| rtl-hebrew | Text | 100.0% | 100.0% | 99.8% | tie |
+| rtl-hebrew | Text | 100.0% | 99.5% | 99.8% | tie |
 | rtl-hebrew | Table F1 | 100.0% | 100.0% | 100.0% | tie |
-| rtl-hebrew | Span F1 | 100.0% | 100.0% | 80.0% | tie |
+| rtl-hebrew | Span F1 | 100.0% | 0.0% | 80.0% | MarkForge |
 | scanned-source | Structural | 100.0% | 100.0% | 100.0% | tie |
 | scanned-source | Text | 100.0% | 100.0% | 100.0% | tie |
 | scanned-source | Table F1 | 100.0% | 100.0% | 100.0% | tie |
@@ -81,14 +81,14 @@ low is being penalised by the shared parser.
 
 | Metric | MarkForge | Pandoc | word-to-markdown |
 | --- | --: | --: | --: |
-| Structural | 99.6% | 99.3% | 97.0% |
-| Text | 100.0% | 100.0% | 99.8% |
+| Structural | 100.0% | 99.0% | 97.0% |
+| Text | 100.0% | 99.8% | 99.5% |
 | Table F1 | 100.0% | 100.0% | 100.0% |
-| Span F1 | 95.8% | 95.8% | 82.7% |
+| Span F1 | 100.0% | 75.0% | 82.7% |
 | *md -> md self-consistency* | 100.0% | 100.0% | 100.0% |
 
-Metric-fixture pairs, MarkForge against Pandoc: **1 to MarkForge, 0 to
-Pandoc, 47 tied** (within half a percentage point). Against the reference project,
+Metric-fixture pairs, MarkForge against Pandoc: **6 to MarkForge, 0 to
+Pandoc, 42 tied** (within half a percentage point). Against the reference project,
 word-to-markdown leads on **0** of the 48 pairs.
 
 **Why the reference project is a separate column rather than a third contender in the win
