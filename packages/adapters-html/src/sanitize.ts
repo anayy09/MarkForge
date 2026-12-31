@@ -20,20 +20,35 @@ const FORBIDDEN = new Set([
 ]);
 /** Their text is code or a fallback, never content. */
 const WITHOUT_TEXT = new Set(["script", "style", "iframe", "noscript", "noembed", "noframes", "title"]);
+/** Attributes the browser follows. In any other, `Note: see below` is words and not a scheme. */
+const ADDRESSES = new Set(["href", "src", "srcset", "xlink:href", "cite", "poster", "background", "data", "longdesc", "usemap"]);
 const VOID = new Set(["area", "br", "col", "hr", "img", "input", "source", "track", "wbr"]);
 
 const escapeText = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\u00a0/g, "&nbsp;");
 const escapeAttr = (s: string): string => escapeText(s).replace(/"/g, "&quot;");
 
+/** Addresses that open a page, a mail or a call. Everything else a computer acts on some other way. */
+const LINK_SCHEMES = new Set(["http", "https", "mailto", "tel", "ftp"]);
+
 /**
- * True for an address that runs code or opens a file on the reader's computer. Browsers ignore
- * control characters and spaces inside a scheme, so `java\nscript:` counts.
+ * Whether an address may be written into a document as a link: a web, mail, phone or ftp address,
+ * a path relative to the document, or a place inside it. The one list for every output format.
+ *
+ * An allow list, because Windows hands any other scheme to whatever program claimed it. A path
+ * that starts with two slashes is a network share there, and opening it sends the reader's login.
  */
+export function isAllowedLink(url: string): boolean {
+  // Browsers ignore control characters and spaces inside a scheme, so `java\nscript:` counts.
+  const bare = url.replace(/[\u0000-\u0020\u007f-\u009f\u200b-\u200f\ufeff]/g, "");
+  if (/^[\\/]{2}/.test(bare)) return false;
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(bare)?.[1]?.toLowerCase();
+  return scheme === undefined || LINK_SCHEMES.has(scheme);
+}
+
+/** The opposite of `isAllowedLink`, except that a picture may also carry its own data. */
 export function isUnsafeUrl(url: string, picture = false): boolean {
-  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(url.replace(/[\u0000-\u0020\u007f-\u009f\u200b-\u200f\ufeff]/g, ""))?.[1]?.toLowerCase();
-  if (scheme === undefined) return false;
-  if (scheme === "data") return !(picture && /^\s*data:image\//i.test(url));
-  return scheme === "javascript" || scheme === "vbscript" || scheme === "file" || scheme === "livescript" || scheme === "mocha";
+  if (picture && (/^\s*data:image\//i.test(url) || /^\s*\/\/[^\\/]/.test(url))) return false;
+  return !isAllowedLink(url);
 }
 
 export function sanitizeHtml(source: string): SanitizedHtml {
@@ -66,7 +81,7 @@ export function sanitizeHtml(source: string): SanitizedHtml {
           removed.add(/^on/.test(name) ? "event handlers" : `the ${name} attribute`);
           continue;
         }
-        if (isUnsafeUrl(value, tag === "img" || tag === "source")) { removed.add("an unsafe address"); continue; }
+        if (ADDRESSES.has(name) ? isUnsafeUrl(value, tag === "img" || tag === "source") : /^\s*(?:java|vb|live)script:/i.test(value)) { removed.add("an unsafe address"); continue; }
         if (name === "style" && /url\s*\(|expression\s*\(|javascript:|@import|\\/i.test(value)) { removed.add("an unsafe style"); continue; }
         attrs.push(` ${name}="${escapeAttr(value)}"`);
       }

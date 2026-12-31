@@ -25,6 +25,7 @@ import { isUnsafeUrl, sanitizeHtml } from "@markforge/adapters-html";
 import { documentEquations, isOnlyDefinitions, ommlToTex, replaceReferences, texToMathml, type DocumentEquations } from "@markforge/math";
 
 export { DEFAULT_STYLESHEET } from "./stylesheet.js";
+export { isAllowedLink } from "@markforge/adapters-html";
 
 const RENDERER = { kind: "adapter" as const, name: "@markforge/render-html", version: "0.1.0" };
 
@@ -175,7 +176,7 @@ function finish(ctx: Ctx): void {
   if (ctx.blockedLinks > 0) {
     ctx.diagnostics.degraded(
       DiagnosticCode.RENDER_LINK_BLOCKED, "link",
-      `${ctx.blockedLinks === 1 ? "A link was" : `${ctx.blockedLinks} links were`} turned into plain text because the address could run code or open a file on the reader's computer.`,
+      `${ctx.blockedLinks === 1 ? "A link was" : `${ctx.blockedLinks} links were`} turned into plain text because the address is not a web, mail or phone address or a place next to the document, so opening it could run a program or open a file on the reader's computer.`,
     );
   }
   if (ctx.comments > 0) {

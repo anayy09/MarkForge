@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { emptyDocument, selectType, type AnyNode, type MarkForgeDocument } from "@markforge/ir";
-import { parseHtmlDocument, sanitizeHtml } from "@markforge/adapters-html";
+import { isAllowedLink, parseHtmlDocument, sanitizeHtml } from "@markforge/adapters-html";
 import { parseMarkdown } from "@markforge/adapters-md";
 import { DEFAULT_STYLESHEET, renderHtml, renderHtmlFragment } from "../src/index.js";
 
@@ -162,7 +162,7 @@ describe("what must not reach a browser", () => {
   });
 
   it("keeps ordinary addresses", () => {
-    for (const url of ["https://a.b/c?d=e", "mailto:a@b.c", "/x", "#y", "tel:+1", "a:b/../c"]) {
+    for (const url of ["https://a.b/c?d=e", "mailto:a@b.c", "/x", "#y", "tel:+1", "a/b:c"]) {
       expect(body(p({ type: "link", url, children: [text("go")] }))).toBe(`<p><a href="${url}">go</a></p>`);
     }
   });
@@ -197,5 +197,18 @@ describe("what must not reach a browser", () => {
     expect(html).toContain("words");
     expect(html).not.toContain("w:x/");
     expect(codes).toEqual(["MF-RENDER-0004", "MF-RENDER-0004"]);
+  });
+});
+
+describe("addresses", () => {
+  it.each(["https://a.org", "mailto:a@b.c", "tel:+1", "ftp://a.org/x", "docs/a.md", "../a b.md", "#part", "?q=1:2"])("allows %s", (url) => {
+    expect(isAllowedLink(url)).toBe(true);
+  });
+  it.each(["javascript:x", "java\nscript:x", " file:///c:/x", "\\\\host\\share", "//host/share", "/\\host/x", "ms-msdt:/id", "search-ms:q", "C:\\x.exe", "data:text/html,x"])("refuses %j", (url) => {
+    expect(isAllowedLink(url)).toBe(false);
+  });
+  it("reads a colon in an ordinary attribute as words", () => {
+    expect(sanitizeHtml('<p style="color: red" title="Note: this">x</p>')).toEqual({ html: '<p style="color: red" title="Note: this">x</p>', removed: [] });
+    expect(sanitizeHtml('<a href="ms-word:x">x</a>').removed).toEqual(["an unsafe address"]);
   });
 });

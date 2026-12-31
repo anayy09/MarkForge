@@ -148,5 +148,5 @@ function attachSideTables(
 
 export { parseHtml, textOf } from "./parse.js";
 export type { HtmlElement, HtmlNode } from "./parse.js";
-export { sanitizeHtml, isUnsafeUrl } from "./sanitize.js";
+export { sanitizeHtml, isAllowedLink, isUnsafeUrl } from "./sanitize.js";
 export type { SanitizedHtml } from "./sanitize.js";
