@@ -27,7 +27,10 @@ import {
   type JsonRpcRequest,
   type JsonRpcResponse,
 } from "./protocol.js";
+import { DEFAULT_LIMITS, createWorkerPool, type WorkLimits } from "@markforge/core/node";
 import { TOOLS, callTool, type ToolContext } from "./tools.js";
+import type { ToolResult } from "./protocol.js";
+import type { Job } from "./worker.js";
 
 export { TOOLS, callTool, resolveInRoot, type ToolContext } from "./tools.js";
 export { PROTOCOL_VERSION, type ToolDefinition, type ToolResult } from "./protocol.js";
@@ -44,6 +47,7 @@ export const SERVER_INFO = { name: "markforge", version: "0.1.0" } as const;
 export async function handleRequest(
   request: JsonRpcRequest,
   ctx: ToolContext,
+  run: typeof callTool = callTool,
 ): Promise<JsonRpcResponse | null> {
   const id = request.id ?? null;
   const isNotification = request.id === undefined;
@@ -78,7 +82,7 @@ export async function handleRequest(
       if (typeof name !== "string") return err(id, ErrorCode.InvalidParams, "`name` is required");
       const args = (request.params?.["arguments"] ?? {}) as Record<string, unknown>;
       try {
-        return ok(id, await callTool(name, args, ctx));
+        return ok(id, await run(name, args, ctx));
       // degradation: benign — a tool throw becomes a tool result with isError, which is how MCP reports a tool failure as distinct from a protocol one
       } catch (e) {
         // A tool throwing is a *tool* failure, not a protocol failure: the client gets a
@@ -99,7 +103,12 @@ export interface ServeOptions extends ToolContext {
   output?: Writable;
   /** Where human-readable notices go. Never stdout — that carries the protocol. */
   log?: Writable;
+  /** Time and memory for one tool call. */
+  limits?: Partial<WorkLimits>;
 }
+
+/** From `src` in a test and from `dist` when installed, the thread always runs the built file. */
+const WORKER = new URL("../dist/worker.js", import.meta.url);
 
 /** Runs the server over a stdio-shaped pair of streams until the input closes. */
 export async function serve(options: ServeOptions): Promise<void> {
@@ -110,30 +119,37 @@ export async function serve(options: ServeOptions): Promise<void> {
     ...(options.targetsDir ? { targetsDir: options.targetsDir } : {}),
   };
 
+  // In its own thread, so a document that never finishes converting costs one answer and not
+  // the session.
+  const callInThread = createWorkerPool(WORKER, { ...DEFAULT_LIMITS, ...options.limits });
+  const run: typeof callTool = (name, args, context) =>
+    callInThread<ToolResult>({ name, args, ctx: context } satisfies Job);
+
   const lines = createInterface({ input, crlfDelay: Infinity });
 
   for await (const line of lines) {
     if (line.trim() === "") continue;
 
-    let request: JsonRpcRequest;
+    let request: Partial<JsonRpcRequest> | null;
     try {
-      request = JSON.parse(line) as JsonRpcRequest;
+      request = JSON.parse(line) as Partial<JsonRpcRequest> | null;
     // degradation: benign — a malformed line becomes a ParseError response and the session continues, asserted in mcp.test.ts
     } catch {
       output.write(JSON.stringify(err(null, ErrorCode.ParseError, "invalid JSON")) + "\n");
       continue;
     }
 
-    if (request.jsonrpc !== "2.0" || typeof request.method !== "string") {
+    // `null` is valid JSON, and so is a list or a number.
+    if (request?.jsonrpc !== "2.0" || typeof request.method !== "string") {
       output.write(
-        JSON.stringify(err(request.id ?? null, ErrorCode.InvalidRequest, "not a JSON-RPC 2.0 request")) + "\n",
+        JSON.stringify(err(request?.id ?? null, ErrorCode.InvalidRequest, "not a JSON-RPC 2.0 request")) + "\n",
       );
       continue;
     }
 
     let response: JsonRpcResponse | null;
     try {
-      response = await handleRequest(request, ctx);
+      response = await handleRequest(request as JsonRpcRequest, ctx, run);
     // degradation: benign — a handler throw becomes a JSON-RPC InternalError, which is the surface a client reads
     } catch (e) {
       response = err(request.id ?? null, ErrorCode.InternalError, e instanceof Error ? e.message : String(e));

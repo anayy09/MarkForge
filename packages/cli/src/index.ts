@@ -11,20 +11,25 @@
  */
 import { Command, Option } from "commander";
 import { readFile, writeFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
-import { resolve, relative } from "node:path";
+import { existsSync, realpathSync } from "node:fs";
+import { isIP } from "node:net";
+import { dirname, isAbsolute, resolve, relative } from "node:path";
 import {
   ExitCode,
   FLAVORS,
   OUTPUT_FORMATS,
   convert,
-  formatMarkdownSync,
   formatFromPath,
   isOutputFormat,
   parse,
+  unknownFormatHelp,
   type Assist,
+  type ConvertOptions,
+  type DocumentLook,
   type Format,
+  type PageSetup,
 } from "@markforge/core";
+import { createImageResolver, formatFile, readDocument, writeConversion } from "@markforge/core/node";
 import {
   canonicalJsonPretty,
   countNodes,
@@ -57,6 +62,9 @@ import {
 import { runAgentify, type AgentifyFlags } from "./agentify-command.js";
 import { runDiff } from "./diff-command.js";
 import { runInit } from "./init-command.js";
+import { nodePdfReader } from "./pdf-reader.js";
+import { loadConfig, type Config } from "./config.js";
+import { describeConversion } from "./summary.js";
 import { runFidelityCheck } from "./fidelity-command.js";
 import type { AgentifyAssist } from "@markforge/agentify";
 
@@ -113,41 +121,7 @@ function fail(message: string): void {
 }
 
 /**
- * Assembles the optional assistance from the flags as typed.
- *
- * Returns nothing at all unless `--llm` or `--ocr` was given, which is what makes
- * `--no-llm` the default rather than a mode (ADR-0009). The two are independent: `--ocr`
- * is local tesseract and needs no network, `--llm` is the gateway and covers both the
- * vision transcription and heading tie-breaks. Given both, tesseract wins for
- * transcription, because a local recogniser that is already installed should not be
- * silently replaced by a network call.
- */
-/**
- * The PDF reader, injected because `@markforge/core` no longer imports it.
- *
- * **Not part of `buildAssist`**, despite travelling in the same object. `Assist` otherwise
- * holds things the user opts into with a flag, and `buildAssist` returns nothing at all
- * unless `--llm` or `--ocr` was given — which is what makes `--no-llm` the default. A PDF
- * reader is not an opt-in: `markforge convert paper.pdf -o paper.md` must work with no
- * flags, so wiring it inside `buildAssist` would have silently broken every plain PDF
- * conversion. It is a *platform capability*, present in the Node build by definition and
- * absent in the browser one.
- *
- * Why it is injected at all: core used to reach `@markforge/adapters-pdf` through
- * `await import(...)`, on the reasoning that a dynamic import is the lazy boundary
- * ADR-0015 asks for. Measured, it is not — a bundler follows a dynamic import like any
- * other, and `splitting: true` decides which *chunk* a module lands in, not whether
- * `node:zlib` resolves. `core` and `@markforge/browser` failed to bundle for a browser
- * under every standard esbuild configuration; the gate only passed because it supplied a
- * stub plugin, so a build-tool flag was standing in for a property of the code. ADR-0017
- * already made the OCR recogniser injected for this exact reason, and `adapters-ocr`
- * bundles cleanly as a result.
- */
-const nodePdfReader: NonNullable<Assist["readPdf"]> = async (bytes, options) =>
-  (await import("@markforge/adapters-pdf")).readPdf(bytes, options);
-
-/**
- * The PDF writer, the mirror of `nodePdfReader` and injected for the same reason.
+ * The PDF writer, injected for the same reason as `nodePdfReader`.
  *
  * Also a platform capability rather than an opt-in: `markforge convert report.md -o report.pdf`
  * takes no flag. The compiler and the shipped font set both live in `@markforge/typst-node`,
@@ -157,6 +131,16 @@ const nodePdfReader: NonNullable<Assist["readPdf"]> = async (bytes, options) =>
  */
 const nodePdfRenderer = createNodePdfRenderer();
 
+/**
+ * Assembles the optional assistance from the flags as typed.
+ *
+ * Returns nothing at all unless `--llm` or `--ocr` was given, which is what makes
+ * `--no-llm` the default rather than a mode (ADR-0009). The two are independent: `--ocr`
+ * is local tesseract and needs no network, `--llm` is the gateway and covers both the
+ * vision transcription and heading tie-breaks. Given both, tesseract wins for
+ * transcription, because a local recogniser that is already installed should not be
+ * silently replaced by a network call.
+ */
 function buildAssist(
   opts: Record<string, unknown>,
   argv: string[],
@@ -244,6 +228,42 @@ function reportDiagnostics(diagnostics: Diagnostic[], flags: GlobalFlags): void 
   if (lossy.length > 20) process.stderr.write(`  ...and ${lossy.length - 20} more\n`);
 }
 
+/** The Word options as typed, over the config file. Only what was asked for, so defaults stay the writer's. */
+function wordOptions(
+  opts: Record<string, unknown>,
+  config: Config,
+  referenceDoc: Uint8Array | undefined,
+): NonNullable<ConvertOptions["docx"]> {
+  const { referenceDoc: _path, ...fromConfig } = config.docx ?? {};
+  const page: PageSetup = {
+    ...(opts["pageSize"] !== undefined ? { size: opts["pageSize"] as "letter" | "a4" } : {}),
+    ...(opts["landscape"] === true ? { orientation: "landscape" as const } : {}),
+  };
+  return {
+    ...fromConfig,
+    ...(opts["onMissingStyle"] !== undefined ? { onMissingStyle: opts["onMissingStyle"] as "warn" | "error" | "synthesize" } : {}),
+    ...(opts["look"] !== undefined ? { look: opts["look"] as DocumentLook } : {}),
+    ...(Object.keys(page).length > 0 ? { page } : {}),
+    ...(opts["toc"] === true ? { tableOfContents: true } : {}),
+    ...(opts["titleBlock"] === false ? { titleBlock: false } : {}),
+    ...(opts["pageNumbers"] === true ? { pageNumbers: true } : {}),
+    ...(referenceDoc ? { referenceDoc } : {}),
+  };
+}
+
+/** Options that mean nothing for the format being written. Said aloud, or they look broken. */
+function unusedOptions(opts: Record<string, unknown>, to: Format): string[] {
+  const used = (names: Record<string, string>): string[] =>
+    Object.entries(names).filter(([key]) => opts[key] !== undefined && opts[key] !== (key === "titleBlock")).map(([, name]) => name);
+  return [
+    ...(to === "docx" ? [] : used({
+      referenceDoc: "--reference-doc", look: "--look", pageSize: "--page-size", landscape: "--landscape", toc: "--toc",
+      titleBlock: "--no-title-block", pageNumbers: "--page-numbers", onMissingStyle: "--on-missing-style",
+    })),
+    ...(to === "md" ? [] : used({ mdFlavor: "--md-flavor", images: "--images", imageDir: "--image-dir", keepComments: "--keep-comments" })),
+  ];
+}
+
 const convertCommand = program
   .command("convert")
   .description("Convert a document between formats")
@@ -252,14 +272,35 @@ const convertCommand = program
   // Interpolated rather than spelled out: this string said "(md, docx, html)" while the two
   // error messages below already derived theirs from OUTPUT_FORMATS, so adding a format made
   // the help text wrong and the errors right.
-  .option("--to <format>", `output format (${OUTPUT_FORMATS.join(", ")}); inferred from --output otherwise`)
-  .option("--from <format>", "input format (md, docx, html, pptx, xlsx, pdf); inferred from the input path otherwise")
-  .option("--reference-doc <path>", "DOCX reference document supplying named styles")
+  .addOption(new Option("--to <format>", "output format; inferred from --output otherwise").choices(OUTPUT_FORMATS))
+  .addOption(
+    new Option("--from <format>", "input format; inferred from the input path otherwise")
+      .choices(["md", "docx", "html", "pptx", "xlsx", "pdf"]),
+  )
+  .option("--reference-doc <path>", "Word file whose styles the output uses")
+  .addOption(new Option("--look <name>", "built-in look for Word output").choices(["report", "academic", "minimal"]))
+  .addOption(new Option("--page-size <size>", "page size for Word output").choices(["letter", "a4"]))
+  .option("--landscape", "turn the pages of Word output sideways")
+  .option("--toc", "add a table of contents to Word output")
+  .option("--no-title-block", "do not write the front matter as a title at the top of Word output")
+  .option("--page-numbers", "number the pages of Word output")
+  .addOption(
+    new Option("--images <mode>", "pictures in Markdown output: files beside it, embedded in the text, or left out (default: files)")
+      .choices(["files", "embed", "omit"]),
+  )
+  .option("--image-dir <folder>", "folder for --images files, relative to the output (default: <input name>_media)")
+  .option("--overwrite", "replace pictures that are already in the image folder")
+  .option("--allow-outside-images", "let the document use pictures from outside its own folder")
+  .option("--allow-remote-images", "download pictures the document links to on the web (https only)")
+  .option("--keep-comments", "write reviewer comments into Markdown output")
   .option("--no-infer", "skip structure inference; evidence stays evidence")
   .option("--explain", "print the inference decision log")
   .option("--emit-ir <path>", "also write the IR as canonical JSON")
   .option("--report <path>", "also write the conversion report as JSON")
-  .option("--on-missing-style <mode>", "warn | error | synthesize", "synthesize")
+  .addOption(
+    new Option("--on-missing-style <mode>", "when the reference document lacks a style (default: synthesize)")
+      .choices(["warn", "error", "synthesize"]),
+  )
   .option(
     "--md-flavor <name>",
     `Markdown flavour: ${FLAVOR_NAMES.join(", ")} (ADR-0021). Decides which constructs the ` +
@@ -267,6 +308,7 @@ const convertCommand = program
   )
   .option("--json", "emit a machine-readable result on stdout")
   .option("--strict", "exit 2 if anything was lost")
+  .option("--verbose", "list everything that was noted, not only what needs checking")
   .option("--quiet", "suppress human output")
   .option(
     "--llm",
@@ -281,44 +323,47 @@ convertCommand
   .action(async (input: string, opts: Record<string, unknown>) => {
     const flags = opts as GlobalFlags;
     try {
-      const inputPath = resolve(input);
-      if (!existsSync(inputPath)) {
-        process.stderr.write(`markforge: no such file: ${input}\n`);
-        process.exit(ExitCode.ERROR);
-      }
+      const config = await loadConfig(process.cwd(), (message) => log(`markforge: ${message}`, flags));
+      if (config.strict === true) flags.strict = true;
 
+      const inputPath = resolve(input);
       const output = String(opts["output"]);
+      const outputPath = resolve(output);
+      const bytes = await readDocument(inputPath, input);
+
       const from = (opts["from"] as Format | undefined) ?? formatFromPath(input);
       const to = (opts["to"] as Format | undefined) ?? formatFromPath(output);
-
       if (!from) {
-        process.stderr.write(
-          `markforge: cannot tell the input format from "${input}". ` +
-            `Pass --from md|docx|html|pptx|xlsx.\n`,
-        );
+        const help = unknownFormatHelp(input);
+        fail(help.includes("does not know") ? `${help} If the name is misleading, say what it is with --from.` : help);
         process.exit(ExitCode.ERROR);
       }
       if (!to) {
-        process.stderr.write(
-          `markforge: cannot tell the output format from "${output}". ` +
-            `Pass --to ${OUTPUT_FORMATS.join("|")}.\n`,
-        );
+        fail(`cannot tell what kind of file to write from "${output}". Pass --to ${OUTPUT_FORMATS.join("|")}.`);
         process.exit(ExitCode.ERROR);
       }
       // Caught here rather than in the renderer so the message names the flag the
       // user typed, not an internal function.
       if (!isOutputFormat(to)) {
-        process.stderr.write(
-          `markforge: ${to} is an input format only — MarkForge reads it but does not ` +
-            `generate it. Pass --to ${OUTPUT_FORMATS.join("|")}.\n`,
-        );
+        fail(`${to} is an input format only. MarkForge reads it but does not write it. Pass --to ${OUTPUT_FORMATS.join("|")}.`);
+        process.exit(ExitCode.ERROR);
+      }
+      if (existsSync(outputPath) && realpathSync(outputPath) === realpathSync(inputPath)) {
+        fail(`the output is the same file as the input, so it would be destroyed. Choose another name for -o.`);
+        process.exit(ExitCode.ERROR);
+      }
+      const imageDir = (opts["imageDir"] as string | undefined)?.replace(/\\/g, "/").replace(/\/+$/, "");
+      if (imageDir !== undefined && (imageDir === "" || isAbsolute(imageDir))) {
+        fail(`--image-dir must be a folder relative to the output, because the Markdown links to it.`);
         process.exit(ExitCode.ERROR);
       }
 
-      const bytes = new Uint8Array(await readFile(inputPath));
-      const referenceDocPath = opts["referenceDoc"] as string | undefined;
+      const unused = unusedOptions(opts, to);
+      if (unused.length > 0) log(`markforge: ${unused.join(", ")} had no effect, because the output is ${to}.`, flags);
+
+      const referenceDocPath = (opts["referenceDoc"] as string | undefined) ?? config.docx?.referenceDoc;
       const referenceDoc = referenceDocPath
-        ? new Uint8Array(await readFile(resolve(referenceDocPath)))
+        ? await readDocument(resolve(referenceDocPath), referenceDocPath)
         : undefined;
 
       // Assistance is assembled here, in the composition root, and is empty unless the
@@ -334,14 +379,24 @@ convertCommand
         // Relative, so the recorded provenance does not embed this machine's
         // directory layout (SPEC §1 forbids absolute paths in output).
         path: relative(process.cwd(), inputPath).replace(/\\/g, "/"),
-        infer: opts["infer"] === false ? false : {},
+        infer: opts["infer"] === false ? false : (config.inference ?? {}),
         explain: opts["explain"] === true,
-        ...(typeof opts["mdFlavor"] === "string"
-          ? { markdown: { flavor: mdFlavor(opts["mdFlavor"]) } }
-          : {}),
-        docx: {
-          onMissingStyle: opts["onMissingStyle"] as "warn" | "error" | "synthesize",
-          ...(referenceDoc ? { referenceDoc } : {}),
+        // Options the user typed, over the config file, over the defaults each writer has.
+        markdown: {
+          ...config.markdown,
+          ...(typeof opts["mdFlavor"] === "string" ? { flavor: mdFlavor(opts["mdFlavor"]) } : {}),
+          ...(opts["images"] !== undefined ? { images: opts["images"] as "files" | "embed" | "omit" } : {}),
+          ...(imageDir !== undefined ? { imageDir } : {}),
+          ...(opts["keepComments"] === true ? { comments: true } : {}),
+        },
+        docx: wordOptions(opts, config, referenceDoc),
+        images: {
+          resolve: createImageResolver({
+            folder: dirname(inputPath),
+            boundary: opts["allowOutsideImages"] === true ? null : dirname(inputPath),
+            outsideHint: "Add --allow-outside-images if you trust this document",
+            allowRemote: opts["allowRemoteImages"] === true,
+          }),
         },
         // The reader is always present in the Node build; anything the user opted into
         // is layered over it. Merged here rather than inside `buildAssist` so that
@@ -388,7 +443,13 @@ convertCommand
         });
       }
 
-      await writeFile(resolve(output), result.bytes);
+      const pictures = await writeConversion(outputPath, result, {
+        assetRoot: resolve(dirname(outputPath), imageDir ?? "."),
+        // Naming the file with -o is asking for it to be written. The pictures were not named.
+        overwriteOutput: true,
+        overwriteAssets: opts["overwrite"] === true,
+        overwriteHint: "Pass --overwrite to replace the pictures, or --image-dir to use another folder.",
+      });
 
       const lossy = result.diagnostics.filter((d) => d.lossy);
       const strictFailing = result.diagnostics.filter((d) => d.lossy || d.degraded === true);
@@ -449,6 +510,7 @@ convertCommand
               ok: !llmTotallyFailed,
               input, output, from, to,
               bytesWritten: result.bytes.byteLength,
+              pictures,
               documentId: result.document.id,
               diagnostics: result.diagnostics,
               lossyCount: lossy.length,
@@ -463,9 +525,11 @@ convertCommand
           ) + "\n",
         );
       } else {
-        log(`${input} -> ${output}  (${result.bytes.byteLength} bytes)`, flags);
+        log(describeConversion(input, output, result, pictures, opts["verbose"] === true), flags);
         if (result.explanation) process.stderr.write("\n" + result.explanation);
-        reportDiagnostics(result.diagnostics, flags);
+        if (flags.strict && strictFailing.length > 0) {
+          log(`Exit code 2: --strict was given and ${strictFailing.length} thing(s) changed.`, flags);
+        }
       }
 
       if (llmTotallyFailed) {
@@ -492,52 +556,58 @@ convertCommand
 program
   .command("fmt")
   .description("Normalise Markdown files in place")
-  .argument("<files...>", "files to format")
+  .argument("<files...>", ".md or .markdown files to format")
   .option("--check", "do not write; exit 3 if any file would change")
   .option("--write", "write changes (default when --check is absent)")
+  .option("--force-type", "format files with another extension as Markdown")
   .option("--json", "emit a machine-readable result on stdout")
   .option("--quiet", "suppress human output")
   .action(async (files: string[], opts: Record<string, unknown>) => {
     const flags = opts as GlobalFlags;
     const check = opts["check"] === true;
-    const results: { file: string; changed: boolean }[] = [];
+    const results: { file: string; changed: boolean; error?: string }[] = [];
 
     try {
+      const config = await loadConfig(process.cwd(), (message) => log(`markforge: ${message}`, flags));
       for (const file of files) {
-        const path = resolve(file);
-        if (!existsSync(path)) {
-          process.stderr.write(`markforge: no such file: ${file}\n`);
-          process.exit(ExitCode.ERROR);
-        }
-        const source = await readFile(path, "utf8");
-        const result = formatMarkdownSync(source);
-        results.push({ file, changed: result.changed });
-
-        if (result.changed && !check) {
-          await writeFile(path, result.markdown, "utf8");
+        try {
+          const { changed } = await formatFile(resolve(file), {
+            check,
+            forceType: opts["forceType"] === true,
+            ...(config.markdown ? { markdown: config.markdown } : {}),
+          });
+          results.push({ file, changed });
+        // degradation: benign: reported below and in --json, and the command exits 1. One file that
+        // cannot be formatted does not stop the others.
+        } catch (error) {
+          results.push({ file, changed: false, error: (error as Error).message });
         }
       }
 
       const changed = results.filter((r) => r.changed);
+      const refused = results.filter((r) => r.error !== undefined);
 
       if (flags.json) {
         process.stdout.write(
-          JSON.stringify({ ok: true, mode: check ? "check" : "write", results, changedCount: changed.length }, null, 2) + "\n",
-        );
-      } else if (check) {
-        for (const r of changed) log(`would reformat ${r.file}`, flags);
-        log(
-          changed.length === 0
-            ? `${results.length} file(s) already formatted`
-            : `${changed.length} of ${results.length} file(s) need formatting`,
-          flags,
+          JSON.stringify({ ok: refused.length === 0, mode: check ? "check" : "write", results, changedCount: changed.length }, null, 2) + "\n",
         );
       } else {
-        for (const r of changed) log(`formatted ${r.file}`, flags);
-        log(`${changed.length} of ${results.length} file(s) changed`, flags);
+        for (const r of changed) log(`${check ? "would reformat" : "formatted"} ${r.file}`, flags);
+        const done = results.length - refused.length;
+        log(
+          !check
+            ? `${changed.length} of ${done} file(s) changed`
+            : changed.length === 0
+              ? `${done} file(s) already formatted`
+              : `${changed.length} of ${done} file(s) need formatting`,
+          flags,
+        );
       }
+      for (const r of refused) fail(r.error!);
 
-      process.exit(check && changed.length > 0 ? ExitCode.NEEDS_FORMATTING : ExitCode.SUCCESS);
+      process.exit(
+        refused.length > 0 ? ExitCode.ERROR : check && changed.length > 0 ? ExitCode.NEEDS_FORMATTING : ExitCode.SUCCESS,
+      );
     // degradation: rethrows
     } catch (error) {
       fail((error as Error).message);
@@ -571,6 +641,9 @@ checkCommand
     let exit: number = ExitCode.SUCCESS;
 
     try {
+      const config = await loadConfig(process.cwd(), (message) => log(`markforge: ${message}`, flags));
+      if (config.strict === true) flags.strict = true;
+
       // --- Fidelity against baselines (SPEC §8). The clause that made exit 4 reachable.
       if (typeof opts["fidelity"] === "string") {
         if (paths.length === 0) {
@@ -616,7 +689,7 @@ checkCommand
           // The skeleton, not just a count: measured against real templates, most define a
           // small minority of these names (OPEN_QUESTIONS §4), so adapting one has to be an
           // edit rather than an investigation.
-          log(`\n  Paste into markforge.config docx.styleMap, filling the blanks:`, flags);
+          log(`\n  Paste into docx.styleMap in markforge.config.json, filling the blanks:`, flags);
           for (const [role, name] of Object.entries(coverage.skeleton)) {
             log(`    ${JSON.stringify(role)}: ${JSON.stringify(name)},`, flags);
           }
@@ -656,12 +729,10 @@ checkCommand
         }
         const format = formatFromPath(file);
         if (!format) {
-          process.stderr.write(
-            `markforge: cannot tell the format of "${file}" from its extension.\n`,
-          );
+          fail(unknownFormatHelp(file));
           process.exit(ExitCode.ERROR);
         }
-        const bytes = new Uint8Array(await readFile(path));
+        const bytes = await readDocument(path, file);
         // `check` reads PDFs too, so it needs the reader for the same reason `convert`
         // does. Missing it here would have made `markforge check paper.pdf` fail with a
         // "this build has no PDF reader" message on a build that plainly has one.
@@ -862,11 +933,27 @@ program
   .option("--host <addr>", "address to bind; defaults to loopback only", "127.0.0.1")
   .option("--max-body <bytes>", "reject request bodies larger than this", String(32 * 1024 * 1024))
   .option("--allow-origin <origin...>", "CORS origins to permit; none by default")
+  .option("--allow-host <name...>", "names this server may be reached by, besides localhost and IP addresses")
+  .option("--timeout <seconds>", "stop a conversion that takes longer than this", "60")
+  .option("--max-concurrent <n>", "conversions running at once; more are refused with 503")
   .option("--json", "emit the listening address as JSON on stdout")
-  .action(async (opts: { port: string; host: string; maxBody: string; allowOrigin?: string[]; json?: boolean }) => {
+  .action(async (opts: {
+    port: string; host: string; maxBody: string; timeout: string; maxConcurrent?: string;
+    allowOrigin?: string[]; allowHost?: string[]; json?: boolean;
+  }) => {
     const { createServer, ROUTES } = await import("@markforge/http");
+    // A limit that is not a number compares false with everything, which would mean no limit.
+    const limit = (name: string, value: string): number => {
+      const n = Number(value);
+      if (Number.isFinite(n) && n > 0) return n;
+      fail(`${name} must be a number above zero, not "${value}".`);
+      process.exit(ExitCode.ERROR);
+    };
     const server = createServer({
-      maxBodyBytes: Number(opts.maxBody),
+      maxBodyBytes: limit("--max-body", opts.maxBody),
+      limits: { timeoutMs: limit("--timeout", opts.timeout) * 1000 },
+      allowedHosts: [...(isIP(opts.host) === 0 ? [opts.host] : []), ...(opts.allowHost ?? [])],
+      ...(opts.maxConcurrent !== undefined ? { maxConcurrent: limit("--max-concurrent", opts.maxConcurrent) } : {}),
       ...(opts.allowOrigin ? { allowedOrigins: opts.allowOrigin } : {}),
     });
 

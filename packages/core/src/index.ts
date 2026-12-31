@@ -68,6 +68,9 @@ export function formatFromPath(path: string): Format | undefined {
   switch (ext) {
     case "md":
     case "markdown":
+    // Plain text is Markdown with nothing marked up, and notes are often saved this way.
+    case "txt":
+    case "text":
       return "md";
     case "docx":
       return "docx";
@@ -83,6 +86,37 @@ export function formatFromPath(path: string): Format | undefined {
     default:
       return undefined;
   }
+}
+
+/** What to tell someone whose file `formatFromPath` does not recognise. */
+export function unknownFormatHelp(path: string): string {
+  const name = path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
+  const ext = name.includes(".") ? name.slice(name.lastIndexOf(".") + 1).toLowerCase() : "";
+  const resave: Record<string, string> = {
+    doc: "Word and save it as .docx",
+    rtf: "Word and save it as .docx",
+    odt: "LibreOffice or Word and save it as .docx",
+    pages: "Pages and export it as Word (.docx)",
+    ppt: "PowerPoint and save it as .pptx",
+    xls: "Excel and save it as .xlsx",
+  };
+  if (Object.hasOwn(resave, ext)) {
+    return `${name} is in a format MarkForge cannot read. Open it in ${resave[ext]}, then try again.`;
+  }
+  if (ext === "mdx") return `${name} is MDX, which holds program code as well as Markdown. MarkForge does not support it.`;
+  return `MarkForge does not know what kind of file ${name} is. It works with .md, .txt, .docx, .html, .pptx, .xlsx and .pdf files.`;
+}
+
+/**
+ * The folder a document's pictures go in: `report_media` for `report.docx`.
+ *
+ * Decided here because the name is written into the Markdown, and every surface has to write the
+ * same Markdown. Characters that would need escaping in a link become hyphens.
+ */
+export function imageFolderFor(path: string | undefined): string {
+  const name = (path ?? "").replace(/^.*[\\/]/s, "").replace(/\.[^.]*$/, "");
+  const safe = name.replace(/[^\p{L}\p{N}._-]+/gu, "-").replace(/^[-.]+|-+$/g, "");
+  return safe === "" ? "media" : `${safe}_media`;
 }
 
 /**
@@ -406,7 +440,10 @@ export async function convert(
     all.merge(await attachImages(parsed.document, options.images ?? {}));
   }
 
-  const rendered = await render(parsed.document, options.to, options);
+  const rendered = await render(parsed.document, options.to, {
+    ...options,
+    markdown: { imageDir: imageFolderFor(options.path), ...(options.markdown ?? {}) },
+  });
   all.merge(rendered.diagnostics);
 
   const diagnostics = all.all();

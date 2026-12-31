@@ -18,7 +18,8 @@ set -eu
 
 MARKFORGE="${MARKFORGE_BIN:-node $(git rev-parse --show-toplevel)/packages/cli/dist/index.js}"
 
-staged=$(git diff --cached --name-only --diff-filter=ACM -- '*.md' || true)
+# Unquoted, git writes names with accents as they are instead of as octal codes.
+staged=$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACM -- '*.md' || true)
 [ -z "$staged" ] && exit 0
 
 # The staged content, materialised. `git stash` would be the other route and is worse: it
@@ -27,24 +28,31 @@ staged=$(git diff --cached --name-only --diff-filter=ACM -- '*.md' || true)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-files=""
+# One name per line, and names may hold spaces or `*`. `$MARKFORGE` is a command with
+# arguments, so it is split here, before the separator changes.
+# shellcheck disable=SC2086
+cli() {
+  (IFS=' '; exec $MARKFORGE "$@")
+}
+set -f
+IFS='
+'
+set --
 for path in $staged; do
   mkdir -p "$tmp/$(dirname "$path")"
   git show ":$path" > "$tmp/$path"
-  files="$files $tmp/$path"
+  set -- "$@" "$tmp/$path"
 done
 
 status=0
 
-# shellcheck disable=SC2086
-if ! $MARKFORGE fmt --check $files >/dev/null 2>"$tmp/.fmt-err"; then
-  echo "pre-commit: staged Markdown is not formatted. Run:"
-  echo "  markforge fmt $(echo "$staged" | tr '\n' ' ')"
+if ! cli fmt --check "$@" >/dev/null 2>"$tmp/.fmt-err"; then
+  echo "pre-commit: staged Markdown is not formatted. Run markforge fmt on:"
+  echo "$staged" | sed 's/^/  /'
   status=1
 fi
 
-# shellcheck disable=SC2086
-if ! $MARKFORGE check $files >"$tmp/.check-out" 2>&1; then
+if ! cli check "$@" >"$tmp/.check-out" 2>&1; then
   echo "pre-commit: a staged document does not parse into a valid IR:"
   sed "s|$tmp/||" "$tmp/.check-out" | sed 's/^/  /'
   status=1

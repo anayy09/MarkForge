@@ -18,12 +18,28 @@
  * there is no argument a client could pass to reach a model. An agent calling this server
  * gets the deterministic pipeline, offline, or it gets a diagnostic.
  */
-import { readFile, writeFile, mkdir } from "node:fs/promises";
-import { dirname, join, relative, resolve, sep } from "node:path";
-import { convert, parse, formatMarkdownSync, formatFromPath, isOutputFormat, OUTPUT_FORMATS, type Format } from "@markforge/core";
+import { dirname, join, resolve } from "node:path";
+import {
+  OUTPUT_FORMATS,
+  convert,
+  formatFromPath,
+  isOutputFormat,
+  parse,
+  unknownFormatHelp,
+  type ConvertOptions,
+  type Format,
+} from "@markforge/core";
+import {
+  createImageResolver,
+  formatFile,
+  readDocument,
+  resolveInside,
+  writeConversion,
+  writeFileSafely,
+} from "@markforge/core/node";
 import { createNodePdfRenderer } from "@markforge/typst-node";
 
-/** See `@markforge/http`'s note: module-local, a build property rather than a caller's option. */
+/** Fixed here rather than passed in, so no way of starting the server can leave it out. */
 const nodePdfRenderer = createNodePdfRenderer();
 import type { Diagnostic } from "@markforge/ir";
 import { compile, authorityOf, type SourceDocument } from "@markforge/agentify";
@@ -44,16 +60,12 @@ export interface ToolContext {
 }
 
 /**
- * Resolves a client-supplied path inside the root, or throws.
- *
- * `resolve` then `relative` rather than string-prefix matching: a prefix test says
- * `/srv/rootless` is inside `/srv/root`, and a `..` segment that normalises back inside is
- * legitimate. The relative path escaping is the actual question.
+ * Resolves a client-supplied path inside the root, or throws. Links are followed first: a link
+ * inside the root that leads out of it would otherwise be a way to read and write anywhere.
  */
 export function resolveInRoot(root: string, candidate: string): string {
-  const full = resolve(root, candidate);
-  const rel = relative(root, full);
-  if (rel === "" || rel === ".." || rel.startsWith(".." + sep) || resolve(rel) === rel) {
+  const full = resolveInside(root, candidate);
+  if (full === undefined || full === resolve(root)) {
     throw new Error(
       `path "${candidate}" resolves outside the server root. This server reads and writes ` +
         `only within ${root}.`,
@@ -62,7 +74,9 @@ export function resolveInRoot(root: string, candidate: string): string {
   return full;
 }
 
-const FORMATS = ["md", "docx", "html", "pptx", "xlsx", "pdf"] as const;
+/** A PDF needs a reader this server does not carry, so it is not offered as an input. */
+const FORMATS = ["md", "docx", "html", "pptx", "xlsx"] as const;
+const IMAGE_MODES = ["files", "embed", "omit"] as const;
 
 export const TOOLS: ToolDefinition[] = [
   {
@@ -82,6 +96,12 @@ export const TOOLS: ToolDefinition[] = [
         // on refusing `pdf` after core gained it — a three-of-four asymmetry no gate reports,
         // because `check-surface-parity.mjs` enumerates its own output list too.
         to: { type: "string", enum: OUTPUT_FORMATS, description: "Output format. Inferred from the output extension if omitted." },
+        overwrite: { type: "boolean", description: "Replace the output, and any picture beside it, if it already exists. Refused otherwise." },
+        images: {
+          type: "string",
+          enum: IMAGE_MODES,
+          description: "For Markdown output: write pictures as files beside it (the default), embed them in the text, or leave them out.",
+        },
       },
       required: ["input"],
       additionalProperties: false,
@@ -91,7 +111,7 @@ export const TOOLS: ToolDefinition[] = [
     name: "fmt",
     title: "Normalise Markdown",
     description:
-      "Normalise Markdown deterministically and idempotently. With check=true it reports " +
+      "Normalise a .md or .markdown file in place, deterministically. With check=true it reports " +
       "whether the file would change without writing anything.",
     inputSchema: {
       type: "object",
@@ -169,45 +189,69 @@ async function runConvert(args: Record<string, unknown>, ctx: ToolContext): Prom
   const inputPath = resolveInRoot(ctx.root, input);
 
   const from = (args["from"] as Format | undefined) ?? formatFromPath(input);
-  if (!from) return toolError(`cannot infer the input format of "${input}" — pass \`from\``);
+  if (!from) return toolError(unknownFormatHelp(input));
+  if (!(FORMATS as readonly string[]).includes(from)) {
+    return toolError(
+      from === "pdf"
+        ? "PDF files can be read by the markforge command line tool, not by this server."
+        : `unknown input format "${String(from)}". Expected one of ${FORMATS.join(", ")}.`,
+    );
+  }
 
   const outputArg = args["output"] ? String(args["output"]) : undefined;
   const to = (args["to"] as Format | undefined) ?? (outputArg ? formatFromPath(outputArg) : "md");
-  if (!to) return toolError(`cannot infer the output format of "${outputArg}" — pass \`to\``);
-  if (!isOutputFormat(to)) {
-    return toolError(`${to} is an input format only — it has no renderer (OPEN_QUESTIONS §7f)`);
+  if (!to) return toolError(unknownFormatHelp(outputArg ?? ""));
+  if (!isOutputFormat(to)) return toolError(`${String(to)} is an input format only. MarkForge reads it but does not write it.`);
+
+  const images = args["images"] as (typeof IMAGE_MODES)[number] | undefined;
+  if (images !== undefined && !IMAGE_MODES.includes(images)) {
+    return toolError(`unknown \`images\` "${String(images)}". Expected one of ${IMAGE_MODES.join(", ")}.`);
   }
+  // Checked before the work rather than after it.
+  const outputPath = outputArg ? resolveInRoot(ctx.root, outputArg) : undefined;
 
-  const bytes = new Uint8Array(await readFile(inputPath));
-  // No `assist`: this surface has no model path at all. See the module comment. `pdf` is a
-  // renderer rather than assistance — no network, no model.
-  const result = await convert(bytes, {
-    from,
-    to,
+  const bytes = await readDocument(inputPath, input);
+  const options: ConvertOptions = {
     pdf: { render: nodePdfRenderer },
-    path: input,
-  });
+    images: {
+      resolve: createImageResolver({
+        folder: dirname(inputPath),
+        boundary: ctx.root,
+        outsideHint: `This server only reads files within ${ctx.root}.`,
+      }),
+    },
+    ...(images !== undefined ? { markdown: { images } } : {}),
+  };
+  // No `assist`: this surface has no model path at all. See the module comment.
+  const result = await convert(bytes, { ...options, from, to, path: input });
 
-  if (outputArg) {
-    const outputPath = resolveInRoot(ctx.root, outputArg);
-    await mkdir(dirname(outputPath), { recursive: true });
-    await writeFile(outputPath, result.bytes);
+  if (outputPath !== undefined) {
+    const overwrite = args["overwrite"] === true;
+    const pictures = await writeConversion(outputPath, result, {
+      assetRoot: ctx.root,
+      overwriteOutput: overwrite,
+      overwriteAssets: overwrite,
+      overwriteHint: "Pass overwrite=true to replace it, or choose another output.",
+    });
     return toolText(
-      `Converted ${input} (${from}) to ${outputArg} (${to}), ${result.bytes.length} bytes.\n\n` +
-        describeDiagnostics(result.diagnostics),
+      `Converted ${input} (${from}) to ${outputArg} (${to}), ${result.bytes.length} bytes.\n` +
+        (pictures.length > 0 ? `Wrote ${pictures.length} picture(s): ${pictures.join(", ")}\n` : "") +
+        `\n${describeDiagnostics(result.diagnostics)}`,
     );
   }
 
-  // `pdf` joins `docx` here, and it had to: without it the Buffer below would
-  // `toString("utf8")` a PDF and hand the client mojibake that looks like a successful
-  // conversion.
+  // Decoding these as text would hand back noise that looks like a successful conversion.
   if (to === "docx" || to === "pdf") {
     return toolError(
-      `${to} output is binary and cannot be returned inline — pass \`output\` to write it to a file`,
+      `${to} output is binary and cannot be returned inline. Pass \`output\` to write it to a file.`,
     );
   }
   return toolText(
-    Buffer.from(result.bytes).toString("utf8") + `\n\n---\n${describeDiagnostics(result.diagnostics)}`,
+    Buffer.from(result.bytes).toString("utf8") +
+      `\n\n---\n${describeDiagnostics(result.diagnostics)}` +
+      (result.assets.length > 0
+        ? `\n${result.assets.length} linked picture(s) are not included here. Pass \`output\` to write them to files, or images=embed.`
+        : ""),
   );
 }
 
@@ -215,19 +259,10 @@ async function runFmt(args: Record<string, unknown>, ctx: ToolContext): Promise<
   const input = String(args["input"] ?? "");
   if (!input) return toolError("`input` is required");
   const path = resolveInRoot(ctx.root, input);
-  const source = await readFile(path, "utf8");
-  const formatted = formatMarkdownSync(source);
-
-  if (args["check"] === true) {
-    return toolText(
-      formatted.changed
-        ? `${input} needs formatting.`
-        : `${input} is already formatted.`,
-    );
-  }
-  if (!formatted.changed) return toolText(`${input} was already formatted; nothing written.`);
-  await writeFile(path, formatted.markdown, "utf8");
-  return toolText(`Formatted ${input}.`);
+  const check = args["check"] === true;
+  const { changed } = await formatFile(path, { check });
+  if (check) return toolText(changed ? `${input} needs formatting.` : `${input} is already formatted.`);
+  return toolText(changed ? `Formatted ${input}.` : `${input} was already formatted; nothing written.`);
 }
 
 async function runAgentify(args: Record<string, unknown>, ctx: ToolContext): Promise<ToolResult> {
@@ -250,10 +285,9 @@ async function runAgentify(args: Record<string, unknown>, ctx: ToolContext): Pro
   for (const p of sourcePaths) {
     const full = resolveInRoot(ctx.root, p);
     const format = formatFromPath(p);
-    if (!format) {
-      return toolError(`${p}: cannot infer a format from the extension (SPEC §10.1)`);
-    }
-    const bytes = new Uint8Array(await readFile(full));
+    if (!format) return toolError(unknownFormatHelp(p));
+    if (format === "pdf") return toolError("PDF files can be read by the markforge command line tool, not by this server.");
+    const bytes = await readDocument(full, p);
     const parsed = await parse(bytes, format, p);
     // Only text-shaped formats carry a source string; decoding a DOCX as UTF-8 would
     // produce noise rather than text, and it is used only to locate nodes.
@@ -278,9 +312,7 @@ async function runAgentify(args: Record<string, unknown>, ctx: ToolContext): Pro
   for (const target of result.results) {
     for (const file of target.files) {
       if (!dryRun) {
-        const out = resolveInRoot(ctx.root, file.path);
-        await mkdir(dirname(out), { recursive: true });
-        await writeFile(out, file.content, "utf8");
+        await writeFileSafely(resolveInRoot(ctx.root, file.path), file.content, { overwrite: true });
       }
       lines.push(`  ${file.path} — ${file.tokens} tokens`);
     }

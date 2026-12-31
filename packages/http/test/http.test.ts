@@ -11,8 +11,9 @@
 import { describe, expect, it, afterAll, beforeAll } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { connect } from "node:net";
 import type { Server } from "node:http";
-import { createServer, ROUTES, DEFAULT_MAX_BODY_BYTES } from "../src/index.js";
+import { createServer, ROUTES, DEFAULT_MAX_BODY_BYTES, type ServerOptions } from "../src/index.js";
 
 const REPO = fileURLToPath(new URL("../../../", import.meta.url));
 const fixture = (p: string) => new Uint8Array(readFileSync(REPO + p));
@@ -142,6 +143,120 @@ describe("POST /convert", () => {
 
   it("has a default cap, so an unconfigured server is not unbounded", () => {
     expect(DEFAULT_MAX_BODY_BYTES).toBe(32 * 1024 * 1024);
+  });
+});
+
+/** Runs `use` against a server of its own, so limits can be set low without touching the others. */
+async function withServer(options: ServerOptions, use: (base: string, port: number) => Promise<void>): Promise<void> {
+  const own = createServer(options);
+  await new Promise<void>((resolve) => own.listen(0, "127.0.0.1", resolve));
+  const addr = own.address();
+  const port = typeof addr === "object" && addr ? addr.port : 0;
+  try {
+    await use(`http://127.0.0.1:${port}`, port);
+  } finally {
+    own.closeAllConnections();
+    await new Promise<void>((resolve) => own.close(() => resolve()));
+  }
+}
+
+/** Sends bytes as they are, for requests no well-behaved client would make. */
+const raw = (port: number, text: string): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const socket = connect(port, "127.0.0.1", () => socket.write(text));
+    let out = "";
+    socket.on("data", (d) => (out += d.toString("utf8")));
+    socket.on("close", () => resolve(out));
+    socket.on("error", reject);
+  });
+
+describe("requests meant to break the server", () => {
+  it.each([
+    ["an address that is only slashes", "GET // HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n", "400"],
+    ["a Host that is not a host", "GET /health HTTP/1.1\r\nHost: a b[\r\nConnection: close\r\n\r\n", "400"],
+  ])("answers %s and keeps running", async (_what, request, status) => {
+    await withServer({}, async (own, port) => {
+      expect((await raw(port, request)).split("\r\n")[0]).toContain(status);
+      expect((await fetch(`${own}/health`)).status).toBe(200);
+    });
+  });
+
+  it("refuses a name that a web page could point at this machine", async () => {
+    const ask = (host: string) => `GET /health HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\n\r\n`;
+    await withServer({ allowedHosts: ["docs.internal"] }, async (_own, port) => {
+      const refused = await raw(port, ask("evil.example"));
+      expect(refused).toMatch(/^HTTP\/1\.1 403/);
+      expect(refused).toContain("--allow-host");
+      for (const host of ["localhost:3000", "127.0.0.1", "[::1]:80", "DOCS.internal:3000"]) {
+        expect(await raw(port, ask(host)), host).toMatch(/^HTTP\/1\.1 200/);
+      }
+    });
+  });
+
+  it("stops a conversion that takes too long, and carries on", async () => {
+    await withServer({ limits: { timeoutMs: 1 } }, async (own) => {
+      const res = await fetch(`${own}/convert?from=md&to=html`, { method: "POST", body: "# slow" });
+      expect(res.status).toBe(408);
+      expect(((await res.json()) as { error: string }).error).toContain("Try a smaller document");
+      expect((await fetch(`${own}/health`)).status).toBe(200);
+    });
+  });
+
+  it("stops a conversion that needs too much memory, and carries on", async () => {
+    await withServer({ limits: { maxMemoryMb: 12 } }, async (own) => {
+      const res = await fetch(`${own}/convert?from=md&to=html`, { method: "POST", body: "- item\n".repeat(50_000) });
+      expect(res.status).toBe(413);
+      expect(((await res.json()) as { error: string }).error).toContain("memory");
+      expect((await fetch(`${own}/health`)).status).toBe(200);
+    });
+  });
+
+  it("refuses more work than it can do, and says when to try again", async () => {
+    await withServer({ maxConcurrent: 1 }, async (own) => {
+      let finish = (): void => {};
+      const slow = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode("# first\n"));
+          finish = () => controller.close();
+        },
+      });
+      const first = fetch(`${own}/convert?from=md&to=html`, { method: "POST", body: slow, duplex: "half" } as RequestInit);
+      await new Promise((r) => setTimeout(r, 200));
+      const second = await fetch(`${own}/convert?from=md&to=html`, { method: "POST", body: "# second" });
+      expect(second.status).toBe(503);
+      expect(second.headers.get("retry-after")).toBe("2");
+      finish();
+      expect((await first).status).toBe(200);
+      // The place is given back.
+      expect((await fetch(`${own}/convert?from=md&to=html`, { method: "POST", body: "# third" })).status).toBe(200);
+    });
+  });
+
+  it("does not hang or fail when a client leaves mid-upload", async () => {
+    await withServer({ maxConcurrent: 1 }, async (own, port) => {
+      const socket = connect(port, "127.0.0.1", () =>
+        socket.write("POST /convert?from=md&to=html HTTP/1.1\r\nHost: localhost\r\nContent-Length: 100\r\n\r\n# hal"));
+      await new Promise((r) => setTimeout(r, 150));
+      socket.destroy();
+      await new Promise((r) => setTimeout(r, 150));
+      expect((await fetch(`${own}/convert?from=md&to=html`, { method: "POST", body: "# next" })).status).toBe(200);
+    });
+  });
+});
+
+describe("what it says when it cannot convert", () => {
+  const post = async (query: string, body = "# x") => {
+    const res = await fetch(`${base}/convert?${query}`, { method: "POST", body });
+    return { status: res.status, error: ((await res.json()) as { error: string }).error };
+  };
+  it("explains old and unknown files", async () => {
+    expect((await post("filename=old.doc&to=md")).error).toContain("Open it in Word and save it as .docx");
+    expect((await post("filename=paper.pdf&to=md")).error).toContain("command line tool");
+    expect((await post("from=md&to=html&images=all")).error).toContain("files, embed, omit");
+  });
+  it("reads a .txt file as Markdown", async () => {
+    const res = await fetch(`${base}/convert?filename=notes.txt&to=html`, { method: "POST", body: "# Notes" });
+    expect(await res.text()).toContain("Notes</h1>");
   });
 });
 

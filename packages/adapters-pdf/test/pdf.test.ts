@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { analysePage, parsePdf, readPdf, groupIntoLines, detectColumns, joinBlockText, type TextRun, type Line } from "../src/index.js";
-import { buildPdf, paragraphPage } from "./helpers.js";
+import { buildPdf, paragraphPage, type PageSpec } from "./helpers.js";
 import { pageImage } from "../src/pages.js";
 import { DiagnosticBag, checkUnknownNodesDiagnosed, selectType, textContent, validateDocument } from "@markforge/ir";
 
@@ -555,6 +555,57 @@ describe("PDF adapter", () => {
  * So the failure is forced here rather than described, and the assertion is on `lossy`,
  * because `lossy` is the flag `--strict` exits non-zero on.
  */
+describe("running headers and footers", () => {
+  const body = (page: number, startY = 100): PageSpec["items"] =>
+    Array.from({ length: 12 }, (_, i) => ({
+      text: `Sentence ${"abcdefghijkl"[i]} of part ${"uvwxyz"[page]} says something of its own.`,
+      x: 72,
+      y: startY + i * 14,
+    }));
+  const parse = async (extra: (page: number) => PageSpec["items"], startY?: number) => {
+    const pages = [0, 1, 2, 3].map((n) => ({ items: [...extra(n), ...body(n, startY)] }));
+    const { document, diagnostics } = await parsePdf(buildPdf(pages));
+    return { text: textContent(document.body), diagnostics };
+  };
+
+  it("takes a running title and page numbers out of the text, and says so", async () => {
+    const { text, diagnostics } = await parse((n) => [
+      { text: "Annual report", x: 72, y: 40 },
+      { text: `Page ${n + 1} of 4`, x: 280, y: 760 },
+    ]);
+    expect(text).not.toContain("Annual report");
+    expect(text).not.toContain("Page 2 of 4");
+    expect(text).toContain("Sentence a of part u");
+    const note = diagnostics.all().find((d) => d.code === "MF-PDF-0005");
+    expect(note?.message).toContain('"Annual report"');
+  });
+
+  // Each of these is a repeated line inside the header or footer band that belongs to the text.
+  it("keeps a table heading repeated at the top of every page", async () => {
+    const { text } = await parse(() => [{ text: "Item   Quantity   Price", x: 72, y: 72 }], 86);
+    expect(text.match(/Item +Quantity +Price/g)).toHaveLength(4);
+  });
+
+  it("keeps lines at the page foot whose numbers differ but do not count pages", async () => {
+    const totals = [40, 75, 12, 310];
+    const { text } = await parse((n) => [{ text: `Total due: ${totals[n]}`, x: 72, y: 720 }]);
+    for (const total of totals) expect(text).toContain(`Total due: ${total}`);
+  });
+
+  it("keeps large numbered headings that open each page", async () => {
+    const { text } = await parse((n) => [{ text: `Chapter ${n + 1}`, x: 72, y: 60, sizePt: 20 }]);
+    for (const n of [1, 2, 3, 4]) expect(text).toContain(`Chapter ${n}`);
+  });
+});
+
+it("says that a PDF gives its text only", async () => {
+  const { diagnostics } = await parsePdf(buildPdf([paragraphPage(["One line of ordinary text."])]));
+  const note = diagnostics.all().find((d) => d.code === "MF-PDF-0003");
+  expect(note?.message).toContain("text only");
+  // Not a loss by itself, or `--strict` could never accept any PDF.
+  expect(note?.lossy).toBe(false);
+});
+
 describe("a page whose raster cannot be fetched degrades with a diagnostic", () => {
   const OPS = { paintImageXObject: 85 };
 

@@ -1,10 +1,8 @@
 /**
  * `markforge init` — scaffold config, a reference document pointer, and lint config (SPEC §8).
  *
- * `--print-config` resolves and prints the effective configuration instead of writing
- * anything, which SPEC §7 names as the way precedence is made visible: CLI flags > env >
- * config file > named profile > built-in defaults. A precedence chain nobody can print is a
- * precedence chain nobody can debug.
+ * `--print-config` prints the settings in effect in this folder, the config file laid over the
+ * defaults, instead of writing anything. Command line options win over both.
  *
  * The command refuses to overwrite. Scaffolding is a first-run convenience, and a first-run
  * convenience that silently replaces a configured project is a data-loss bug wearing a helpful
@@ -13,6 +11,7 @@
 import { writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { CONFIG_FILE, loadConfig, type Config } from "./config.js";
 
 export interface InitFlags {
   printConfig?: boolean;
@@ -20,38 +19,19 @@ export interface InitFlags {
   json?: boolean;
 }
 
-/** The scaffolded config. Every value is a default made visible rather than a suggestion. */
+/**
+ * The scaffolded config: the settings people change, at their defaults. Each one works, because
+ * a setting that is written for the user and then ignored is a trap (see `config.ts`).
+ *
+ * No `referenceDoc`: there is no file to point at until the user has one, and naming a missing
+ * one would make every conversion fail.
+ */
 export const DEFAULT_CONFIG = {
-  $schema: "./node_modules/@markforge/core/schema/markforge.config.v0.schema.json",
-  profile: "technical-documentation",
   strict: false,
-  markdown: {
-    flavor: "gfm",
-    headings: "atx",
-    bullet: "-",
-    emphasis: "_",
-    strong: "*",
-    // 0 = never reflow. Reflowing rewraps whole paragraphs, so a one-word edit produces a
-    // diff spanning every following line, and SPEC §10.8 needs minimal diffs.
-    lineWidth: 0,
-    tables: "auto",
-  },
-  whitespace: {
-    emptyParagraphsToSpacing: true,
-    collapseInteriorWhitespace: true,
-    preserveHardBreaks: true,
-    trimTrailing: true,
-  },
-  docx: {
-    referenceDoc: "./templates/technical-documentation.docx",
-    onMissingStyle: "synthesize",
-    revisionMode: "clean",
-  },
+  markdown: { flavor: "gfm" },
+  docx: { styleMap: {}, onMissingStyle: "synthesize" },
   inference: { headings: true, lists: true, tables: true, ambiguityMargin: 0.15 },
-  // Off, and never a default (brief §3.6). Present in the scaffold so its shape is
-  // discoverable without reading the schema.
-  llm: { enabled: false, apiKeyEnv: "MODEL_API_KEY" },
-} as const;
+} as const satisfies Config;
 
 /**
  * The markdownlint config, matching what `@markforge/render-md` already satisfies.
@@ -83,12 +63,20 @@ export async function runInit(
   flags: InitFlags,
 ): Promise<{ result: InitResult; text: string }> {
   if (flags.printConfig) {
-    const text = `${JSON.stringify(DEFAULT_CONFIG, null, 2)}\n`;
+    const own = await loadConfig(cwd, (message) => process.stderr.write(`markforge: ${message}\n`));
+    const resolved = {
+      ...DEFAULT_CONFIG,
+      ...own,
+      markdown: { ...DEFAULT_CONFIG.markdown, ...own.markdown },
+      docx: { ...DEFAULT_CONFIG.docx, ...own.docx },
+      inference: { ...DEFAULT_CONFIG.inference, ...own.inference },
+    };
+    const text = `${JSON.stringify(resolved, null, 2)}\n`;
     return { result: { ok: true, written: [], skipped: [] }, text };
   }
 
   const files: Array<[string, string]> = [
-    ["markforge.config.json", `${JSON.stringify(DEFAULT_CONFIG, null, 2)}\n`],
+    [CONFIG_FILE, `${JSON.stringify(DEFAULT_CONFIG, null, 2)}\n`],
     [".markdownlint.jsonc", `${JSON.stringify(DEFAULT_LINT_CONFIG, null, 2)}\n`],
   ];
 
@@ -109,9 +97,9 @@ export async function runInit(
   for (const s of skipped) lines.push(`skipped ${s} (already exists; pass --force to overwrite)`);
   if (written.length > 0) {
     lines.push("");
-    lines.push("Next: point `docx.referenceDoc` at your own .docx, then run");
+    lines.push("To use your own Word file as the style, add its path as `docx.referenceDoc`, then run");
     lines.push("  markforge check --reference-doc <path>");
-    lines.push("which reports which of the 38 Pandoc style names it defines and emits a styleMap skeleton.");
+    lines.push("which lists the styles it has and prints a `docx.styleMap` to fill in.");
   }
 
   return {

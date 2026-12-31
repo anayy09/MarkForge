@@ -530,23 +530,18 @@ export function median(values: number[]): number | undefined {
  * the no-silent-loss rule — so the destination has existed since Phase 0 and nothing ever
  * wrote to it. The PDF adapter never produced a single `furniture` entry.
  *
- * **Repetition is the only available evidence.** A PDF has no notion of a header: a running
- * title is a line of text near the top of the page, indistinguishable from a heading except
- * that it appears on *every* page in the *same place*. So the rule is:
+ * **Repetition alone is not enough.** The band where headers live also holds the first and last
+ * lines of ordinary text, so a table heading repeated on each page, or "Total: 40" at the foot of
+ * every invoice, repeats too. A line is a running header or footer only when all of these hold:
  *
- *   - the line sits in the top or bottom band of its page (12% by default — a header that
- *     reaches further down is not a running header, it is content);
- *   - a line with the same normalised text, or the same shape with a different number,
- *     appears in the same band on at least half the pages.
+ *   - it sits in the top or bottom band of its page, at the same height on every page counted;
+ *   - it reads the same on at least half the pages, numbers included, unless a number moves in
+ *     step with the pages (`Page 3 of 12`, then `Page 4 of 12`);
+ *   - it stands apart from the text next to it, by more than the text's own line spacing;
+ *   - it is no larger than the text: `Chapter 1`, `Chapter 2` in large type are headings.
  *
- * The second clause is what makes page numbers work: `Page 3 of 12` and `Page 4 of 12` are the
- * same furniture, and comparing raw text would treat every page as unique. Digits are masked
- * before comparison for exactly that reason.
- *
- * **A single-page document has no repetition and therefore no furniture**, which is correct
- * rather than a limitation: with one page there is no evidence that a top line is a running
- * header rather than a title, and inventing one would be structure not evidenced in the
- * source.
+ * When in doubt the line stays in the text: a header left in is untidy, a sentence taken out is
+ * a loss. A document of one or two pages has no repetition to speak of, so nothing is taken out.
  */
 export interface FurnitureCandidate {
   pageNumber: number;
@@ -560,38 +555,63 @@ export function detectFurniture(
   pages: { pageNumber: number; layout: PageLayout; height: number }[],
   bandRatio = 0.12,
 ): FurnitureCandidate[] {
-  // One page cannot repeat. Two is the minimum that can, and half of two is one, so the
-  // threshold below would accept anything — hence three.
   if (pages.length < 3) return [];
 
-  /** Digits masked, so `Page 3 of 12` and `Page 4 of 12` compare equal. */
-  const shape = (text: string): string => text.replace(/\d+/g, "#").replace(/\s+/g, " ").trim().toLowerCase();
-
-  const seen = new Map<string, { pages: Set<number>; kind: "header" | "footer" }>();
-  const candidates: { key: string; c: FurnitureCandidate }[] = [];
-
+  const candidates: FurnitureCandidate[] = [];
   for (const page of pages) {
     const band = page.height * bandRatio;
-    for (const column of page.layout.columns) {
-      for (const line of column.lines) {
-        // `y` increases downward here: every reading-order sort in this file is
-        // ascending by `y`, so small `y` is the top of the page. Stated because PDF's own
-        // coordinate space is bottom-left origin and SPEC §2.4 makes `BBox` name its
-        // orientation precisely because an unlabelled one silently mixes the two.
-        const isHeader = line.y < band;
-        const isFooter = line.y > page.height - band;
-        if (!isHeader && !isFooter) continue;
-        const kind = isHeader ? "header" : "footer";
-        const key = `${kind}:${shape(line.text)}`;
-        if (shape(line.text) === "") continue;
-        const entry = seen.get(key) ?? { pages: new Set<number>(), kind };
-        entry.pages.add(page.pageNumber);
-        seen.set(key, entry);
-        candidates.push({ key, c: { pageNumber: page.pageNumber, kind, text: line.text, line } });
-      }
+    const lines = page.layout.columns.flatMap((c) => c.lines);
+    for (const line of lines) {
+      // `y` grows downward here, unlike in the PDF itself: small is the top of the page.
+      const kind = line.y < band ? "header" : line.y > page.height - band ? "footer" : undefined;
+      if (kind === undefined || line.text.trim() === "") continue;
+      if (line.height > page.layout.bodyHeight * 1.15) continue;
+      candidates.push({ pageNumber: page.pageNumber, kind, text: line.text, line });
     }
   }
 
+  const pagesByKey = new Map<string, Set<number>>();
+  for (const c of candidates) {
+    for (const key of repeatKeys(c)) {
+      const seen = pagesByKey.get(key) ?? new Set<number>();
+      seen.add(c.pageNumber);
+      pagesByKey.set(key, seen);
+    }
+  }
   const threshold = Math.ceil(pages.length / 2);
-  return candidates.filter(({ key }) => (seen.get(key)?.pages.size ?? 0) >= threshold).map(({ c }) => c);
+  const repeated = candidates.filter((c) =>
+    repeatKeys(c).some((key) => (pagesByKey.get(key)?.size ?? 0) >= threshold));
+
+  const repeatedLines = new Set(repeated.map((c) => c.line));
+  const pageByNumber = new Map(pages.map((p) => [p.pageNumber, p.layout]));
+  return repeated.filter((c) => {
+    const layout = pageByNumber.get(c.pageNumber)!;
+    // Measured against the nearest line that is not itself repeated, so a header of two lines
+    // is judged as one.
+    const gap = Math.min(
+      ...layout.columns
+        .flatMap((column) => column.lines)
+        .filter((l) => !repeatedLines.has(l))
+        .map((l) => (c.kind === "header" ? l.y - c.line.y : c.line.y - l.y))
+        .filter((distance) => distance >= 0),
+    );
+    return gap > layout.bodyLeading * 1.5;
+  });
+}
+
+/**
+ * The ways a line can count as "the same" on another page: text and height on the page, with the
+ * first or last number, where a page number would be, written as its distance from the page.
+ */
+function repeatKeys(c: FurnitureCandidate): string[] {
+  // Rounded to 4 points and paired with the next step, so a hair of difference between two
+  // pages cannot fall either side of a boundary.
+  const row = Math.floor(c.line.y / 4);
+  const text = c.text.replace(/\s+/g, " ").trim().toLowerCase();
+  const lastInStep = text.replace(/\d{1,5}(?=\D*$)/, (n) => `<${Number(n) - c.pageNumber}>`);
+  const firstInStep = text.replace(/\d{1,5}/, (n) => `<${Number(n) - c.pageNumber}>`);
+  return [...new Set([text, firstInStep, lastInStep])].flatMap((t) => [
+    `${c.kind}:${row}:${t}`,
+    `${c.kind}:${row + 1}:${t}`,
+  ]);
 }

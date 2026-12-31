@@ -27,6 +27,7 @@ import {
   type SourceDocument,
 } from "@markforge/agentify";
 import { ExitCode, formatFromPath, parse, type Format } from "@markforge/core";
+import { nodePdfReader } from "./pdf-reader.js";
 
 /** Formats agentify will ingest. Everything else in a source directory is skipped. */
 const INGESTIBLE = new Set<Format>(["md", "docx", "html", "pptx", "xlsx", "pdf"]);
@@ -56,7 +57,9 @@ export function collectSources(inputs: string[]): string[] {
         const child = join(path, entry);
         if (statSync(child).isDirectory()) continue;
         const format = formatFromPath(entry);
-        if (format && INGESTIBLE.has(format)) out.push(child);
+        // A .txt named by the user is read. In a folder it is more often a licence or a
+        // requirements list than a document.
+        if (format && INGESTIBLE.has(format) && !/\.te?xt$/i.test(entry)) out.push(child);
       }
     } else {
       out.push(path);
@@ -78,7 +81,7 @@ export async function readSources(paths: string[], cwd: string): Promise<SourceD
     if (!format) continue;
     const bytes = new Uint8Array(await readFile(path));
     const relPath = relative(cwd, path).replace(/\\/g, "/");
-    const parsed = await parse(bytes, format, relPath);
+    const parsed = await parse(bytes, format, relPath, { readPdf: nodePdfReader });
     // Only text-shaped formats get a source string; it is used to locate nodes and to read
     // a "Last reviewed" line, and decoding a DOCX as UTF-8 would produce neither.
     const sourceText =
