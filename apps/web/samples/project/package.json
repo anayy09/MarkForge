@@ -1,0 +1,16 @@
+{
+  "name": "harbour-bookings",
+  "private": true,
+  "packageManager": "pnpm@10.4.0",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "test": "vitest run",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "typecheck": "tsc --noEmit",
+    "codegen": "node scripts/codegen.mjs",
+    "db:check": "node scripts/check-migrations.mjs"
+  }
+}

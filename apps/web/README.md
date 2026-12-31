@@ -44,20 +44,24 @@ forever. Loading the gate's own artifact makes the question not arise.
 | --- | :-: | :-: |
 | md, docx, html read and write | yes | no |
 | PDF write, via Typst WASM | yes | no |
-| The Agent Context Compiler (SPEC §10) | yes | no |
+| Agent files: choosing, cleaning, checking and writing (SPEC §10.11) | yes | no |
+| Agent files: finding rules, with a language model | no | `/api/agents` |
 | PDF, PPTX, XLSX read | no | `/api/read` |
-| OCR, the model layer | no | no, refused by name |
+| OCR, and a model for conversion | no | no, refused by name |
 
-Agentify moved into the browser column on 2026-08-02 and this table used to read
-*"OCR, agentify, the model layer | no | no, refused by name"*. The package was `nodeOnly`
-because `targets.ts` opened the target registry with `node:fs` and ajv; every other module in
-it was already pure. Loading now lives behind `@markforge/agentify/registry-node`, and
-`/agents` hands the browser profiles that were resolved and schema-validated in Node at
-build time. See the 2026-08-02 amendment on ADR-0015.
+`/api/agents` passes a project's cleaned text to a language model and returns what it said (ADR-0027). It takes no
+prompt and no model's name from the page, answers only this site, and limits each visitor and each day. It needs two
+environment variables, in Vercel or in `.env` at the root of the repository:
 
-The model layer stays out, so a browser compile is exactly a `--no-llm` run: deduplication
-compares but never merges, because SPEC §10.4 needs a model to adjudicate and
-`docs/AGENTIFY.md` records that cosine alone cannot make that call.
+| Variable | What it is |
+| --- | --- |
+| `MODEL_API_BASE_URL` | An OpenAI-compatible address that serves the models named in `packages/llm/src/agent-rules.ts` |
+| `MODEL_API_KEY` | Its key |
+
+Without them the page still works, and finds only what the settings files say. The limits are counted in each running
+copy of the server, so set a rule in the host's firewall as well when the cost matters.
+
+The instructions for the model are written to `.generated/agent-prompts.json` by `scripts/prepare-assets.mjs`.
 
 `/api/read` only reads: it returns the document, and the browser does everything after that with
 `finishInBrowser` from the parity-gated bundle. Reading runs in a process of its own that is ended when it takes
@@ -95,7 +99,7 @@ anywhere.
 | `samples/` | The three examples on the start screen |
 | `flavors.json` | The Markdown flavours and the renderer defaults, read from the built package |
 | `targets.json` | The 12 target profiles, resolved and schema-validated in Node |
-| `agentify-sample/` | The five-document clean set from `fixtures/agentify/` |
+| `example-project/` | The project behind "Try an example", from `samples/project/`, with one document turned into Word |
 
 `targets.json` is the one that has to be generated rather than fetched raw. Several profiles
 in `targets/` are deltas, and an unresolved delta does not fail loudly: it carries no

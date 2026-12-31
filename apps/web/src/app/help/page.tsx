@@ -56,6 +56,11 @@ export default function HelpPage() {
             and we do not keep it.
           </p>
           <p>
+            AI agent files are different. To find the rules in a project, its text and the names of its files go to our
+            server and on to a language model that another service runs for us. The models are Gemma and gpt-oss, which
+            are open. You see the text first, and nothing is sent until you agree. We do not keep it. You can also go on without the model, and then nothing is sent.
+          </p>
+          <p>
             Your last text, your options and your template are kept in this browser, so that you can go on later.
             &quot;Clear saved data&quot; at the bottom of the page removes them.
           </p>

@@ -42,6 +42,9 @@ async function walk(entry: FileSystemEntry, prefix: string, out: Picked[]): Prom
     return;
   }
 
+  // Tens of thousands of files that nobody means when they drop a project.
+  if (/^(?:node_modules|\.git|\.venv|__pycache__)$/.test(entry.name)) return;
+
   const reader = (entry as FileSystemDirectoryEntry).createReader();
   for (;;) {
     // `readEntries` returns at most a hundred per call and signals the end with an empty

@@ -1,8 +1,8 @@
 /**
- * What /api/read checks before it spends anything on a request.
+ * What the server checks before it spends anything on a request.
  *
- * It is the only part of the site that does work for a stranger, so it answers this site's own
- * page and nothing else, a few times a minute, for files of a size it can handle.
+ * Reading a file and asking a model are all it does for a stranger, so it answers this site's own
+ * page and nothing else, a few times a minute, for requests of a size it can handle.
  */
 
 /** Vercel refuses a request body above 4.5 MB before any of this runs. */

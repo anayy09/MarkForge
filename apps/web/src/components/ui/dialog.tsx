@@ -12,7 +12,11 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
   useEffect(() => {
     const el = ref.current;
     const opener = document.activeElement;
-    if (el && !el.open) el.showModal();
+    if (el && !el.open) {
+      el.showModal();
+      // The browser may pick a list that scrolls, and draw a box around all of it.
+      if (!document.activeElement?.matches("button, input, textarea, a")) el.querySelector("h2")?.focus();
+    }
     return () => {
       el?.close();
       // The element is gone from the page by now, so it cannot give focus back by itself.
@@ -34,7 +38,7 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
       className="rise m-auto w-[calc(100%-2rem)] max-w-[490px] rounded-[32px] bg-sheet p-0 text-ink shadow-floating backdrop:bg-veil backdrop:backdrop-blur-[3px]"
     >
       <div className="p-7 sm:p-9">
-        <h2 className="text-[25px] font-extrabold leading-tight tracking-tight">{title}</h2>
+        <h2 tabIndex={-1} className="text-[25px] outline-none font-extrabold leading-tight tracking-tight">{title}</h2>
         {children}
       </div>
     </dialog>

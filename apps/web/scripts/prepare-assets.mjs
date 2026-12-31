@@ -38,8 +38,8 @@
  * resolves licence rows relative to `fixtures/`, so a registered `apps/**.docx` would be
  * reported as phantom. A gitignored copy satisfies both by not existing in git.
  */
-import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import * as esbuild from "esbuild";
 import { buildBrowserBundle, buildBrowserPdfBundle } from "../../../scripts/lib/browser-bundle.mjs";
@@ -192,7 +192,7 @@ writeFileSync(
 //
 // ## Why the profiles are resolved here rather than fetched as-is
 //
-// `targets/` holds twelve profile files, and several are deltas: `claude-md` declares no
+// `targets/` holds a profile for each tool, and several are deltas: `claude-md` declares no
 // `sections` because it inherits the base's. Serving those raw would give the browser an
 // object whose `extends` was never applied, and an unresolved profile does not fail loudly
 // — it assembles an empty file that the traceability gate then passes at 100%, which is the
@@ -206,29 +206,36 @@ const { resolveAllProfiles } = await load("packages/agentify/dist/registry-node.
 const profiles = resolveAllProfiles(join(REPO, "targets"));
 writeFileSync(join(OUT, "targets.json"), `${JSON.stringify(profiles, null, 2)}\n`);
 
-// The five-document clean set from `fixtures/agentify/clean/`, which is the exact corpus
-// docs/AGENTIFY.md measures the acceptance criterion on: mixed formats (Markdown, HTML and
-// a DOCX), authored before the extractor existed. A visitor who clicks "try the sample"
-// gets the run the project's own gate reports on, not a curated happy path.
-mkdirSync(join(OUT, "agentify-sample"), { recursive: true });
-const AGENTIFY_SAMPLE = [
-  { file: "product-spec.md", label: "Product spec" },
-  { file: "architecture.md", label: "Architecture notes" },
-  { file: "runbook.md", label: "Runbook" },
-  { file: "api-contract.html", label: "API contract" },
-  { file: "conventions.docx", label: "Coding conventions" },
-];
-for (const s of AGENTIFY_SAMPLE) {
-  copyFileSync(join(REPO, "fixtures/agentify/clean", s.file), join(OUT, "agentify-sample", s.file));
+// A small made-up project: a guide, a Word handbook, its settings and its checks, with one secret and
+// two lines that need a decision, so that whoever tries it sees every part of the page.
+const EXAMPLE = join(WEB, "samples/project");
+const exampleFiles = readdirSync(EXAMPLE, { recursive: true, withFileTypes: true })
+  .filter((e) => e.isFile())
+  .map((e) => join(e.parentPath, e.name).slice(EXAMPLE.length + 1).replaceAll("\\", "/"))
+  .sort();
+for (const file of exampleFiles) {
+  // Served without the leading dot, which some hosts refuse to send.
+  const to = join(OUT, "example-project", file.replace(/(^|\/)\./g, "$1_dot_"));
+  mkdirSync(dirname(to), { recursive: true });
+  // The handbook is kept as text, so that a change to it can be read, and given out as a Word file.
+  if (file.startsWith("docs/")) {
+    const { convert } = await load("packages/core/dist/index.js");
+    const { bytes } = await convert(readFileSync(join(EXAMPLE, file)), { from: "md", to: "docx", path: file });
+    writeFileSync(to.replace(/\.md$/, ".docx"), bytes);
+  } else copyFileSync(join(EXAMPLE, file), to);
 }
-writeFileSync(
-  join(OUT, "agentify-sample/manifest.json"),
-  `${JSON.stringify(AGENTIFY_SAMPLE, null, 2)}\n`,
-);
+writeFileSync(join(OUT, "example-project.json"), `${JSON.stringify(exampleFiles.map((f) => f.replace(/^(docs\/.*)\.md$/, "$1.docx")))}\n`);
+
+// ---------------------------------------------------------------------------------------
+// 6. The prompts of the agent files page. For the server only, so not under public/.
+
+const { loadPrompt } = await load("packages/llm/dist/prompts.js");
+const prompt = (task) => (({ system, user }) => ({ system, user }))(loadPrompt(task, "v1"));
+writeFileSync(join(WEB, ".generated/agent-prompts.json"), `${JSON.stringify({ find: prompt("agent-rules"), review: prompt("agent-rules-review"), harm: prompt("agent-rules-harm") })}\n`);
 
 console.log(
   `prepare-assets: engine ${kb(eager.code.length)}, pdf chunk ${kb(deferred.code.length)}, ` +
     `worker ${kb(worker.length)}, typst.wasm ${kb(wasm.length)}, ${fonts.length} fonts, ${SAMPLES.length} samples, ` +
     `${Object.keys(FLAVORS).length} flavours, ${profiles.length} target profiles, ` +
-    `${AGENTIFY_SAMPLE.length} sample documents`,
+    `${exampleFiles.length} files in the example project`,
 );
