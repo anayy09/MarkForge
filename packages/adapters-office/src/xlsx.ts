@@ -22,6 +22,12 @@ export interface XlsxParseOptions {
 
 const DEFAULT_MAX_ROWS = 5000;
 
+/**
+ * The text of all cells together. A string is stored once however many cells use it, so a small
+ * file can stand for gigabytes. A hundred thousand cells of a full line each stay below this.
+ */
+const MAX_TEXT = 10_000_000;
+
 /** The last cell Excel has. A reference beyond it is damage. */
 const LAST_COLUMN = 16383;
 const LAST_ROW = 1048575;
@@ -42,6 +48,8 @@ interface Book {
   styles: CellStyle[];
   date1904: boolean;
   maxRows: number;
+  /** Characters that may still be read. */
+  textLeft: number;
   tally: { rows: number; columns: number; formulas: number; unsaved: number; comments: number; regional: boolean };
 }
 
@@ -77,6 +85,7 @@ export function parseXlsx(
     styles: readStyles(pkg),
     date1904: /^(?:1|true)$/.test((properties && attr(properties, "date1904")) ?? ""),
     maxRows: options.maxRows ?? DEFAULT_MAX_ROWS,
+    textLeft: MAX_TEXT,
     tally: { rows: 0, columns: 0, formulas: 0, unsaved: 0, comments: 0, regional: false },
   };
 
@@ -130,6 +139,9 @@ function report(book: Book, hiddenSheets: string[]): void {
   }
   if (t.regional) {
     diagnostics.info(DiagnosticCode.OFFICE_FORMAT_APPROXIMATED, "Some dates or times use a format that Excel spells differently in each country. They are written here the American way, month/day/year.");
+  }
+  if (book.textLeft < 0) {
+    diagnostics.degraded(DiagnosticCode.OFFICE_TABLE_CLAMPED, "worksheet", `The workbook holds more than ${MAX_TEXT / 1_000_000} million characters of text, and the cells after that were left out. Copy the part you need to a file of its own to convert it.`);
   }
   reportComments(t.comments, diagnostics);
 }
@@ -290,6 +302,8 @@ function readCells(root: XmlElement, rels: Rels, book: Book): Grid {
     for (const c of childrenNamed(rowEl, "c")) {
       column = parseCellRef(attr(c, "r") ?? "")?.col ?? column + 1;
       const cell = readCell(c, book, links.get(`${row},${column}`));
+      book.textLeft -= cell.runs.reduce((sum, r) => sum + r.text.length, 0);
+      if (book.textLeft < 0) continue;
       if (cell.runs.some((r) => r.text !== "")) cells.set(column, cell);
     }
     grid.set(row, cells);

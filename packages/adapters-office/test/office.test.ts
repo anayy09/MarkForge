@@ -327,6 +327,15 @@ describe("XLSX adapter", () => {
     expect(diagnostics.lossy().some((d) => d.message.includes("only the first 10"))).toBe(true);
   });
 
+  it("stops at a limit when one long string stands in thousands of cells", () => {
+    const rows = Array.from({ length: 300 }, (_, i) => row(i + 1, str(`A${i + 1}`, 0).repeat(10))).join("");
+    const bytes = buildXlsx({ sheets: [{ name: "Bomb", rows }], shared: ["A".repeat(500_000)] });
+    expect(bytes.length).toBeLessThan(20_000);
+    const { document, diagnostics } = parseXlsx(bytes);
+    expect(textContent(document.body).length).toBeLessThan(10_100_000);
+    expect(diagnostics.lossy().some((d) => d.message.includes("more than 10 million characters"))).toBe(true);
+  });
+
   // A5: row 1 being a header is a convention, not a fact in the file.
   it("does not assume row 1 is a header", () => {
     const { document } = parseXlsx(

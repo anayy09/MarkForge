@@ -166,6 +166,21 @@ describe("the tools", () => {
     expect(readFileSync(join(root, "CLAUDE.md"), "utf8")).toContain("10 MB");
   });
 
+  it("does not replace a file someone wrote, unless told to", async () => {
+    const run = async (extra: Record<string, unknown> = {}) =>
+      (await call("tools/call", { name: "agentify", arguments: { sources: ["docs/spec.md"], targets: ["claude-md"], ...extra } }))?.result as ToolResult;
+    const generated = readFileSync(join(root, "CLAUDE.md"), "utf8");
+    // Its own output, unchanged, is no obstacle.
+    expect((await run()).isError).toBeUndefined();
+    writeFileSync(join(root, "CLAUDE.md"), "my own notes");
+    const refused = await run();
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0]!.text).toContain("CLAUDE.md already exists");
+    expect(readFileSync(join(root, "CLAUDE.md"), "utf8")).toBe("my own notes");
+    expect((await run({ overwrite: true })).isError).toBeUndefined();
+    expect(readFileSync(join(root, "CLAUDE.md"), "utf8")).toBe(generated);
+  });
+
   it("writes nothing under dryRun", async () => {
     const res = await call("tools/call", {
       name: "agentify",
@@ -342,7 +357,7 @@ describe("no model is reachable from this surface", () => {
     // And the whole tool surface is those three, so a fourth appearing is a decision
     // someone has to make here rather than something that arrives by accident.
     expect(parameterNames.sort()).toEqual(
-      ["budget", "check", "dryRun", "from", "images", "input", "input", "output", "overwrite", "sources", "targets", "to"].sort(),
+      ["budget", "check", "dryRun", "from", "images", "input", "input", "output", "overwrite", "overwrite", "sources", "targets", "to"].sort(),
     );
   });
 });

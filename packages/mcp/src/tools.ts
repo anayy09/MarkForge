@@ -7,9 +7,7 @@
  * here because an agent that can generate context files should also be able to read the
  * documents they came from.
  *
- * `check`, `diff`, `init`, and `serve` are not exposed. `diff` and `init` do not exist
- * (STATUS.md), and a server that offered to start another server would be a shape nobody
- * asked for.
+ * `check`, `diff`, `init`, and `serve` are not exposed: they are for a person at a terminal.
  *
  * ## No LLM, by construction
  *
@@ -18,6 +16,7 @@
  * there is no argument a client could pass to reach a model. An agent calling this server
  * gets the deterministic pipeline, offline, or it gets a diagnostic.
  */
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import {
   OUTPUT_FORMATS,
@@ -146,6 +145,7 @@ export const TOOLS: ToolDefinition[] = [
         },
         budget: { type: "number", description: "Token budget for the primary file, overriding the profile." },
         dryRun: { type: "boolean", description: "Report what would be written without writing it." },
+        overwrite: { type: "boolean", description: "Replace files that already exist with other content. Refused otherwise." },
       },
       required: ["sources"],
       additionalProperties: false,
@@ -308,12 +308,22 @@ async function runAgentify(args: Record<string, unknown>, ctx: ToolContext): Pro
     // No `assist`. Deterministic extraction and rule-based classification only.
   });
 
+  const files = result.results.flatMap((target) => target.files.map((file) => ({ file, path: resolveInRoot(ctx.root, file.path) })));
+  if (!dryRun) {
+    // All of them are looked at before any is written, so a refusal leaves nothing half done.
+    const kept = args["overwrite"] === true ? [] : files.filter(({ file, path }) => existsSync(path) && readFileSync(path, "utf8") !== file.content);
+    if (kept.length > 0) {
+      return toolError(
+        `${kept.map(({ file }) => file.path).join(", ")} already exist${kept.length === 1 ? "s" : ""} with other content, so nothing was written. ` +
+          "Pass overwrite=true to replace, or dryRun=true to see what would be written.",
+      );
+    }
+    for (const { file, path } of files) await writeFileSafely(path, file.content, { overwrite: true });
+  }
+
   const lines: string[] = [];
   for (const target of result.results) {
     for (const file of target.files) {
-      if (!dryRun) {
-        await writeFileSafely(resolveInRoot(ctx.root, file.path), file.content, { overwrite: true });
-      }
       lines.push(`  ${file.path} — ${file.tokens} tokens`);
     }
     lines.push(
