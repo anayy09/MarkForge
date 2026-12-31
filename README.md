@@ -168,6 +168,14 @@ When explicitly enabled, a model may do exactly two things: break a tie between 
 the deterministic scorer has already declared too close to call, choosing from that candidate
 set, and transcribe a scanned page that has no text layer.
 
+The key and the address come from the environment: `MODEL_API_KEY` and `MODEL_API_BASE_URL`, or
+`--llm-base-url`. A `.env` file is not read by itself, because a folder of documents from someone else
+could hold one. To use yours, start Node with it:
+
+```sh
+node --env-file=.env packages/cli/dist/index.js convert scan.pdf -o scan.md --llm
+```
+
 ```sh
 export MODEL_API_KEY=...
 

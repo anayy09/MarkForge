@@ -44,7 +44,6 @@ import {
   CAPABILITIES_PATH,
   ChatClient,
   DEFAULT_API_KEY_ENV,
-  DEFAULT_BASE_URL,
   DEFAULT_MODELS,
   probeCapabilities,
   resolveApiKey,
@@ -55,6 +54,7 @@ import {
   agentifyAssistFrom,
   assistFrom,
   buildSession,
+  modelAddress,
   resolveLlmRequest,
   withLlmOptions,
   type LlmFlags,
@@ -67,6 +67,16 @@ import { loadConfig, type Config } from "./config.js";
 import { describeConversion } from "./summary.js";
 import { runFidelityCheck } from "./fidelity-command.js";
 import type { AgentifyAssist } from "@markforge/agentify";
+
+/**
+ * Ends the command. `process.exit` straight after a network call aborts Node on Windows with exit
+ * code 127, though the work is done and written, so the process is left to end by itself. The timer
+ * is for a library that keeps a thread open; it does not hold the process up.
+ */
+function finish(code: number): void {
+  process.exitCode = code;
+  setTimeout(() => process.exit(code), 3000).unref();
+}
 
 /**
  * ADR-0021's presets, reachable from a shipped surface.
@@ -194,7 +204,7 @@ async function probeEndpoint(
   flags: LlmFlags,
   global: GlobalFlags,
 ): Promise<{ guidedDecoding: boolean; seed: boolean; evidence: string[]; savedTo: string }> {
-  const baseUrl = flags.llmBaseUrl ?? DEFAULT_BASE_URL;
+  const baseUrl = modelAddress(flags);
   const apiKeyEnv = flags.llmApiKeyEnv ?? DEFAULT_API_KEY_ENV;
   const model = flags.llmModelFast ?? DEFAULT_MODELS.fast;
   // Required here with no readOnly escape: a probe is a network call by definition, so
@@ -540,16 +550,17 @@ convertCommand
             `wrong with ${output} — but the model was not consulted, and exiting 0 here would ` +
             `make that indistinguishable from success.`,
         );
-        process.exit(ExitCode.ERROR);
+        finish(ExitCode.ERROR);
+        return;
       }
 
       // Exit 2 only under --strict: losing something is worth knowing about always,
       // but only worth *failing* on when the user asked.
-      process.exit(flags.strict && strictFailing.length > 0 ? ExitCode.STRICT_LOSSY : ExitCode.SUCCESS);
+      finish(flags.strict && strictFailing.length > 0 ? ExitCode.STRICT_LOSSY : ExitCode.SUCCESS);
     // degradation: rethrows
     } catch (error) {
       fail((error as Error).message);
-      process.exit(ExitCode.ERROR);
+      finish(ExitCode.ERROR);
     }
   });
 
@@ -794,11 +805,11 @@ checkCommand
 
       report["ok"] = exit === ExitCode.SUCCESS;
       if (flags.json) process.stdout.write(JSON.stringify(report, null, 2) + "\n");
-      process.exit(exit);
+      finish(exit);
     // degradation: rethrows
     } catch (error) {
       fail((error as Error).message);
-      process.exit(ExitCode.ERROR);
+      finish(ExitCode.ERROR);
     }
   });
 
@@ -910,11 +921,11 @@ agentifyCommand.action(async (sources: string[], opts: Record<string, unknown>) 
         );
       }
     }
-    process.exit(exit);
+    finish(exit);
   // degradation: rethrows
   } catch (error) {
     fail((error as Error).message);
-    process.exit(ExitCode.ERROR);
+    finish(ExitCode.ERROR);
   }
 });
 

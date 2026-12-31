@@ -557,22 +557,19 @@ export async function resolveAmbiguities(
       ambiguous: true,
     });
 
-    if (answer.chosen !== decision.chosenByRule) {
+    const words = decision.text.length > 60 ? `${decision.text.slice(0, 57)}...` : decision.text;
+    if (applyChoice(decision, answer.chosen)) {
       changed++;
-      applyChoice(decision, answer.chosen);
+      const [now, before] = answer.chosen === "paragraph" ? ["ordinary text", "a heading"] : ["a heading", "ordinary text"];
       diagnostics.info(
         DiagnosticCode.LLM_TIEBREAK_APPLIED,
-        `Ambiguous heading resolved to "${answer.chosen}" by ${answer.decidedBy}, ` +
-          `overriding the deterministic choice "${decision.chosenByRule}" (margin ` +
-          `${decision.margin.toFixed(3)}). With --no-llm this node stays ` +
-          `"${decision.chosenByRule}".`,
+        `"${words}" is now ${now}, decided by ${answer.decidedBy} Without --llm it is ${before}.`,
         { nodeId: decision.nodeId },
       );
     } else {
       diagnostics.info(
         DiagnosticCode.LLM_TIEBREAK_APPLIED,
-        `Ambiguous heading confirmed as "${answer.chosen}" by ${answer.decidedBy}, which ` +
-          `agrees with the deterministic choice. The document is unchanged.`,
+        `"${words}" stays as it was, confirmed by ${answer.decidedBy}`,
         { nodeId: decision.nodeId },
       );
     }
@@ -588,9 +585,10 @@ export async function resolveAmbiguities(
 }
 
 /** Rewrites the node to match the chosen interpretation. */
-function applyChoice(decision: AmbiguousDecision, chosen: string): void {
+function applyChoice(decision: AmbiguousDecision, chosen: string): boolean {
   const node = decision.node;
   if (chosen === "paragraph") {
+    if (node.type === "paragraph") return false;
     node.type = "paragraph";
     delete node["depth"];
     delete node["resolvedLevel"];
@@ -598,13 +596,17 @@ function applyChoice(decision: AmbiguousDecision, chosen: string): void {
     // without restoring it would silently drop formatting the author wrote, which is a
     // worse outcome than the wrong heading level.
     node.children = decision.originalChildren;
-    return;
+    return true;
   }
+  // The question is whether it is a heading. Its level follows from the sizes of all of them, so
+  // a level named here, for this one alone, would put it out of step with its neighbours.
+  if (node.type === "heading") return false;
   const level = Number.parseInt(chosen.replace("heading", ""), 10);
-  if (!Number.isFinite(level)) return;
+  if (!Number.isFinite(level)) return false;
   node.type = "heading";
   node["depth"] = Math.min(6, level);
   node["resolvedLevel"] = level;
+  return true;
 }
 
 function reportLevelSkips(doc: MarkForgeDocument, diagnostics: DiagnosticBag): void {

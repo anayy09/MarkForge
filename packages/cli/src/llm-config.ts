@@ -38,7 +38,7 @@ import {
  */
 export function withLlmOptions<T extends CommandLike>(command: T): T {
   return command
-    .option("--llm-base-url <url>", "OpenAI-compatible endpoint", DEFAULT_BASE_URL)
+    .option("--llm-base-url <url>", `OpenAI-compatible endpoint (default: $${BASE_URL_ENV}, else ${DEFAULT_BASE_URL})`)
     .option(
       "--llm-api-key-env <name>",
       "name of the environment variable holding the key; the value never goes in config",
@@ -105,6 +105,18 @@ export function resolveLlmRequest(argv: string[]): { enabled: boolean; explicitO
   return { enabled: on, explicitOff: off };
 }
 
+/** Set beside the key, so that one environment points every project at the same endpoint. */
+const BASE_URL_ENV = "MODEL_API_BASE_URL";
+
+/**
+ * Where the models are. A run from recorded answers contacts nobody, and the address is part of
+ * what the answers are filed under, so there only the flag can change it.
+ */
+export function modelAddress(flags: LlmFlags): string {
+  const fromEnvironment = flags.llmCacheMode === "readOnly" ? undefined : process.env[BASE_URL_ENV]?.trim();
+  return (flags.llmBaseUrl ?? (fromEnvironment || DEFAULT_BASE_URL)).replace(/\/+$/, "");
+}
+
 export interface BuiltSession {
   session: LlmSession;
   /** Reported so a run says which model answered and whether the schema was enforced. */
@@ -114,7 +126,7 @@ export interface BuiltSession {
 const CACHE_MODES = new Set<CacheMode>(["readWrite", "readOnly", "off"]);
 
 export function buildSession(flags: LlmFlags): BuiltSession {
-  const baseUrl = flags.llmBaseUrl ?? DEFAULT_BASE_URL;
+  const baseUrl = modelAddress(flags);
   const apiKeyEnv = flags.llmApiKeyEnv ?? DEFAULT_API_KEY_ENV;
   const cacheMode = parseCacheMode(flags.llmCacheMode);
   const cacheDir = flags.llmCacheDir ?? DEFAULT_CACHE_DIR;
