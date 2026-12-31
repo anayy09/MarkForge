@@ -322,9 +322,6 @@ importers:
       '@markforge/render-md':
         specifier: workspace:*
         version: link:../render-md
-      zod:
-        specifier: ^3.24.1
-        version: 3.25.76
 
   packages/fidelity:
     dependencies:
@@ -2465,9 +2462,6 @@ packages:
   zlibjs@0.3.1:
     resolution: {integrity: sha512-+J9RrgTKOmlxFSDHo0pI1xM6BLVUv+o0ZT9ANtCxGkjIVCCUdx9alUF8Gm+dGLKbkkkidWIHFDZHDMpfITt4+w==}
 
-  zod@3.25.76:
-    resolution: {integrity: sha512-gzUt/qt81nXsFGKIFcC3YnfEAx5NkunCfnDlvuBSSFS02bcXu4Lmea0AFIUwbLWxWPx3d9p8S5QoaujKcNQxcQ==}
-
   zwitch@2.0.4:
     resolution: {integrity: sha512-bXE4cR/kVZhKZX/RjPEflHaKVhUVl85noU3v6b8apfQEc1x4A+zBxjZ4lN8LqGd6WZ3dl98pY4o717VFmoPp+A==}
 
@@ -4308,7 +4302,5 @@ snapshots:
 
   zlibjs@0.3.1:
     optional: true
-
-  zod@3.25.76: {}
 
   zwitch@2.0.4: {}

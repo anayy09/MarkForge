@@ -55,21 +55,23 @@ export async function attachImages(
   async function load(url: string): Promise<string | undefined> {
     let bytes: Uint8Array | undefined;
     let reason = "it was not found";
+    let attempted = false;
     if (/^data:/i.test(url)) {
       bytes = decodeDataUrl(url);
       reason = "its data: address could not be decoded";
     } else if (options.resolve) {
       try {
         bytes = await options.resolve(url);
+      // degradation: emits MF-IMAGE-0001 below, naming the picture and the reason.
       } catch (e) {
-        // degradation: reported — the picture is named in the diagnostic below.
         reason = e instanceof Error ? e.message : String(e);
+        attempted = true;
       }
     }
     const label = url.length > 80 ? `${url.slice(0, 77)}...` : url;
     if (bytes === undefined || bytes.length === 0) {
       const remote = /^(https?:)?\/\//i.test(url);
-      if (remote) {
+      if (remote && !attempted) {
         diagnostics.lost(DiagnosticCode.IMAGE_REMOTE_SKIPPED, "image", `The picture at ${label} is on the web and was not downloaded, so its description is shown instead.`);
       } else {
         diagnostics.lost(DiagnosticCode.IMAGE_NOT_LOADED, "image", `The picture ${label} could not be added: ${reason}. Its description is shown instead.`);
@@ -106,8 +108,8 @@ function decodeDataUrl(url: string): Uint8Array | undefined {
     const payload = decodeURIComponent(m[2]!);
     if (/;\s*base64\s*$/i.test(m[1]!)) return fromBase64(payload.replace(/\s+/g, ""));
     return new TextEncoder().encode(payload);
+  // degradation: caller-diagnoses: `undefined` becomes MF-IMAGE-0001 at the call site.
   } catch {
-    // degradation: reported — `undefined` becomes MF-IMAGE-0001 at the call site.
     return undefined;
   }
 }

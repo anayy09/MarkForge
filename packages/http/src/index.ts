@@ -228,7 +228,17 @@ export function createServer(options: ServerOptions = {}): Server {
       throw new HttpError(403, `This server does not answer to the name "${host}". Start it with --allow-host ${host} if it should.`);
     }
     const origin = req.headers.origin;
-    if (origin && allowedOrigins.includes(origin)) res.setHeader("Access-Control-Allow-Origin", origin);
+    if (origin && allowedOrigins.includes(origin)) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Vary", "Origin");
+      // A page posting a .docx is asked about first; without an answer the browser never sends it.
+      if (req.method === "OPTIONS") {
+        res.setHeader("Access-Control-Allow-Methods", "GET, POST");
+        res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+        res.writeHead(204).end();
+        return;
+      }
+    }
 
     let url: URL;
     try {

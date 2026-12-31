@@ -30,7 +30,6 @@
     "@markforge/render-md": "workspace:*",
     "@markforge/render-docx": "workspace:*",
     "@markforge/fidelity": "workspace:*",
-    "zod": "^3.24.1",
     "@markforge/adapters-html": "workspace:*",
     "@markforge/render-html": "workspace:*",
     "@markforge/adapters-office": "workspace:*",

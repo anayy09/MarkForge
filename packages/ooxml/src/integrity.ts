@@ -25,8 +25,8 @@ export function checkDocxIntegrity(bytes: Uint8Array): string[] {
   let pkg: OpcPackage;
   try {
     pkg = OpcPackage.open(bytes);
+  // degradation: caller-diagnoses: the failure is the finding, and it is returned.
   } catch (e) {
-    // degradation: reported — the failure is the finding, returned to the caller.
     return [e instanceof Error ? e.message : String(e)];
   }
 
@@ -72,8 +72,8 @@ export function checkDocxIntegrity(bytes: Uint8Array): string[] {
     }
     try {
       root = parseXml(text);
+    // degradation: caller-diagnoses: an unparseable part is itself a finding.
     } catch (e) {
-      // degradation: reported — an unparseable part is itself a finding.
       problems.push(`${path} is not well-formed XML: ${e instanceof Error ? e.message : String(e)}`);
       continue;
     }

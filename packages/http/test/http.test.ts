@@ -260,6 +260,25 @@ describe("what it says when it cannot convert", () => {
   });
 });
 
+describe("a page on another origin", () => {
+  it("is answered before it posts, when the operator allowed it, and not otherwise", async () => {
+    const own = createServer({ allowedOrigins: ["https://ok.example"] });
+    await new Promise<void>((r) => own.listen(0, "127.0.0.1", r));
+    const at = `http://127.0.0.1:${(own.address() as { port: number }).port}/convert`;
+    try {
+      const ask = (origin: string) => fetch(at, { method: "OPTIONS", headers: { origin } });
+      const allowed = await ask("https://ok.example");
+      expect(allowed.status).toBe(204);
+      expect(allowed.headers.get("access-control-allow-headers")).toBe("Content-Type");
+      const refused = await ask("https://evil.example");
+      expect(refused.status).toBe(404);
+      expect(refused.headers.get("access-control-allow-origin")).toBeNull();
+    } finally {
+      await new Promise((r) => own.close(r));
+    }
+  });
+});
+
 describe("the LLM is unreachable from this surface", () => {
   it("declares no dependency on @markforge/llm", () => {
     const pkg = JSON.parse(readFileSync(REPO + "packages/http/package.json", "utf8")) as {

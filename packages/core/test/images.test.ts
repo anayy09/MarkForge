@@ -35,6 +35,12 @@ describe("pictures named by an address", () => {
     expect(bag.all().map((d) => d.message).join()).toContain("disk is offline");
   });
 
+  it("gives the reason when a permitted download fails", async () => {
+    const { document } = await parse(enc.encode("![a](https://example.com/x.png)"), "md", "a.md");
+    const bag = await attachImages(document, { resolve: async () => { throw new Error("the server answered 404"); } });
+    expect(bag.all().map((d) => d.message).join()).toContain("the server answered 404");
+  });
+
   it("refuses bytes that are not a picture, whatever the address claims", async () => {
     const { document } = await parse(enc.encode("![a](x.png)"), "md", "a.md");
     const bag = await attachImages(document, { resolve: async () => enc.encode("MZ not a picture") });

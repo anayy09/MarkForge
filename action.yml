@@ -130,6 +130,8 @@ runs:
         # Unquoted on purpose: the shell splits the list and expands `docs/*.md`. It does not
         # run anything found in it, because this text comes from a variable.
         if [[ "$INPUT_PATHS" == *$'\n'* ]]; then IFS=$'\n'; fi
+        # `**` reaches every depth only with globstar; without it `**/*.md` stops one folder down.
+        shopt -s globstar
         paths=($INPUT_PATHS)
         unset IFS
 
