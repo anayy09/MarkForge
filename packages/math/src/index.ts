@@ -46,8 +46,8 @@ export function ommlToTex(omml: XmlElement | string): MathResult {
     // Reading it back is the only proof that a viewer will show it instead of an error.
     const check = texToMathMl(tex, { display: true });
     return check.ok ? { ok: true, value: tex, notes } : check;
+    // degradation: caller-diagnoses. It gets the reason and keeps the source visible.
   } catch (e) {
-    // degradation: reported — the reason goes to the caller, which keeps the source visible.
     return { ok: false, reason: e instanceof RangeError ? "it is nested too deeply" : e instanceof Error ? e.message : String(e) };
   }
 }
@@ -78,8 +78,8 @@ function convert<R extends MathResult>(tex: string, options: MathOptions, write:
     const formula = readFormula(mathml.math);
     if (isEmpty(formula.root)) return { ok: false, reason: "it has nothing to show" };
     return write({ root: formula.root, notes: [...notes, ...formula.notes] });
+    // degradation: caller-diagnoses. It gets the reason and keeps the source visible.
   } catch (e) {
-    // degradation: reported — the reason goes to the caller, which keeps the source visible.
     return { ok: false, reason: e instanceof RangeError ? "it is nested too deeply" : e instanceof Error ? e.message : String(e) };
   }
 }

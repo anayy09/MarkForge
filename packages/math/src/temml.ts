@@ -45,8 +45,8 @@ export function texToMathMl(source: string, options: { display?: boolean; macros
     if (markup.length > MAX_MARKUP) return { ok: false, reason: "its commands expand to far more than one equation" };
     const math = parseXml(markup.replace(/&nbsp;/g, "\u00a0"));
     return { ok: true, math, markup };
+    // degradation: caller-diagnoses. It gets the reason and keeps the source visible.
   } catch (e) {
-    // degradation: reported — the reason goes to the caller, which keeps the source visible.
     return { ok: false, reason: plainReason(e) };
   }
 }

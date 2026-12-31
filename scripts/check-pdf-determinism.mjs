@@ -1,35 +1,18 @@
 #!/usr/bin/env node
 /**
- * The PDF renderer produces byte-identical output across processes, and reports what it loses.
+ * The same document gives the same PDF, byte for byte, in separate processes.
  *
- * **Enforces ADR-0003**, which chose Typst on 2026-07-29 and had nothing behind it until
- * 2026-08-01. `scripts/check-browser-bundle.mjs` reported `render-pdf` as absent on every run
- * for four phases, and ADR-0015's lazy tier was ratified for two of its three members.
+ * **Enforces ADR-0003.** Typst writes the clock into a PDF unless `document(date: none)` is set,
+ * and its `creationTimestamp` option does not change that. Two compiles in one process agree
+ * either way, so this starts a second process instead of compiling twice.
  *
- * ## Why determinism is the property this gate holds
- *
- * SPEC §4.3's other requirements — embedded fonts, working TOC and links, table breaking,
- * figure placement — are Typst's job, and Typst is a typesetting engine with its own test
- * suite. Determinism is *ours*, because it depends on how we call it, and SPEC §1.1 makes it
- * a product guarantee rather than a nicety.
- *
- * Measured while building this, and the reason `#set document(date: none)` sits in the
- * preamble rather than being a stylistic choice:
- *
- *   - two compiles in **one process** are byte-identical;
- *   - two compiles in **separate processes** differed at byte 11533 — `/CreationDate` and
- *     `/ModDate`, filled from the wall clock;
- *   - the compiler's `creationTimestamp` option does **not** override them;
- *   - `date: none` omits both, and separate processes then agree byte for byte.
- *
- * A same-process check would have passed throughout and proved nothing, which is why section 1
- * spawns a second process rather than compiling twice in this one.
+ * It uses the renderer every Node surface uses, with the shipped fonts and no file access.
  */
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 const REPO = fileURLToPath(new URL("..", import.meta.url));
 const JSON_OUT = process.argv.includes("--json");
@@ -40,11 +23,12 @@ const load = (p) => import(pathToFileURL(join(REPO, `packages/${p}/dist/index.js
 /** Compiles one fixture to PDF. Shared by the gate and by the worker it spawns. */
 async function renderFixture(fixture) {
   const { parseMarkdown } = await load("adapters-md");
-  const { renderPdf } = await load("render-pdf");
-  const { NodeCompiler } = await import("@myriaddreamin/typst-ts-node-compiler");
-  const compiler = NodeCompiler.create({});
+  const { attachImages } = await load("core");
+  const { createNodePdfRenderer } = await load("typst-node");
   const doc = parseMarkdown(readFileSync(join(REPO, fixture), "utf8"), { path: fixture }).document;
-  return renderPdf(doc, { compile: (s) => new Uint8Array(compiler.pdf({ mainFileContent: s })) });
+  const beside = (url) => join(REPO, dirname(fixture), url);
+  await attachImages(doc, { resolve: async (url) => (existsSync(beside(url)) ? new Uint8Array(readFileSync(beside(url))) : undefined) });
+  return createNodePdfRenderer()(doc);
 }
 
 // Worker mode exists so section 1 can compare across a process boundary. Without it the
@@ -69,6 +53,8 @@ const FIXTURES = [
   "fixtures/md/tables.md",
   "fixtures/md/nested-restarting-lists.md",
   "fixtures/md/unicode-edge-cases.md",
+  "fixtures/edge-cases/math.md",
+  "fixtures/edge-cases/word-refused.md",
 ];
 
 const work = mkdtempSync(join(tmpdir(), "markforge-pdf-"));
@@ -108,8 +94,6 @@ try {
     } else {
       fail("a PDF date field is present, so output depends on when it was produced");
     }
-    if (r.source.includes("#set document(date: none)")) ok("the preamble sets date: none");
-    else fail("the preamble no longer sets date: none — the field will return");
   }
 
   // ---------------------------------------------------------------- 3. losses are reported
@@ -134,12 +118,10 @@ try {
       fail("negative control: the byte comparison does not discriminate");
     }
 
-    // A construct with no Typst mapping must be reported. `textBox` is struck from SPEC §2.3
-    // (OPEN_QUESTIONS §7ab) and no adapter produces one, which makes it the honest probe for
-    // a type this renderer genuinely cannot express.
+    // A construct with no equivalent in a PDF must be reported. No adapter makes this one.
     const withUnknown = structuredClone(doc);
-    withUnknown.body.children.push({ type: "textBox", anchor: "inline", children: [] });
-    if (toTypst(withUnknown).lost.some((l) => l.type === "textBox")) {
+    withUnknown.body.children.push({ type: "hologram", children: [] });
+    if (toTypst(withUnknown).lost.some((l) => l.type === "hologram")) {
       ok("a construct with no Typst mapping is reported");
     } else {
       fail("negative control: an unmappable construct was not reported");

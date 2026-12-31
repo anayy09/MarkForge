@@ -21,14 +21,14 @@
  * baseline. These rows are excluded for that reason, not because the conversion is bad.
  *
  * Adding an entry here is not free: `check-pdf-fonts.mjs` §2 fails any entry whose fixture
- * actually renders closed. `rtl-hebrew.md` was rejected that way on the first run — Libertinus
- * covers Hebrew.
+ * actually renders closed. `rtl-hebrew.md` was rejected that way on the first run, because
+ * Libertinus covers Hebrew, and `rtl-arabic.md` left when the text style began to fall back to
+ * DejaVu Sans Mono, which covers Arabic.
  */
 export const PDF_UNCOVERED = {
-  "unicode-edge-cases.md": "CJK, emoji, Arabic and Hebrew are outside Libertinus/DejaVu",
+  "unicode-edge-cases.md": "CJK and emoji are outside Libertinus/DejaVu",
   "cjk-chinese.md": "Simplified Chinese is outside Libertinus/DejaVu",
   "cjk-japanese.md": "Japanese is outside Libertinus/DejaVu",
-  "rtl-arabic.md": "Arabic is outside Libertinus/DejaVu",
 };
 
 /** `true` when the named Markdown fixture needs a font we do not ship. */
