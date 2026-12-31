@@ -6,7 +6,7 @@
 | South                                        |   800 |    \$10.00 |   5 January 2026 | 50.0% |  8,000.00 | FALSE |
 | East & West                                  |    -5 | \$1,234.50 |      1 July 2025 |  7.3% |   #DIV/0! | TRUE  |
 |                                              |       |            |                  |       |           |       |
-| Note: line one line two \| pipe              |       |            |                  |       |           |       |
+| Note: line one<br>line two \| pipe              |       |            |                  |       |           |       |
 | [Price list](https://example.com/a?b=1\&c=2) |       |            |                  |       |           |       |
 | Half **bold**                                |       |            |                  |       |           |       |
 

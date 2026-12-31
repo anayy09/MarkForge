@@ -11,6 +11,8 @@ import { attachImages, type ImageOptions } from "./images.js";
 import {
   DiagnosticBag,
   DiagnosticCode,
+  textContent,
+  type AnyNode,
   type Diagnostic,
   type MarkForgeDocument,
 } from "@markforge/ir";
@@ -444,6 +446,11 @@ export async function convert(
         );
       }
     }
+  }
+
+  // No writer repeats what a page carried at its edges, because the pages are not the same pages.
+  if (parsed.document.furniture.some((f) => textContent(f.content as unknown as AnyNode).trim() !== "")) {
+    all.info(DiagnosticCode.DOCX_FURNITURE_OMITTED, "The text at the top or bottom of each page (header and footer) was left out.");
   }
 
   // Word and PDF embed pictures, so their bytes have to be in the document before rendering.

@@ -439,12 +439,11 @@ describe.skipIf(!built)("SPEC §8 exit codes", () => {
   });
 
   it("2 — strict and lossy", () => {
-    // A fixture with a *known* loss, rather than a guess at one: this manuscript has an
-    // inline OMML equation, the IR has no inline OMML node (docs/LIMITS.md), and the adapter
-    // says so with a lossy diagnostic. The older version of this test used raw HTML and
-    // accepted `[0, 2]` — an assertion that passes whichever way the code behaves.
+    // A fixture with a *known* loss, rather than a guess at one: reviewer comments are left out
+    // of Markdown unless asked for, and the writer says so. The manuscript used here before
+    // lost an equation inside a sentence, which it no longer does.
     const r = run(
-      ["convert", REPO_FIXTURE("docx/manuscript-footnotes-equations.docx"), "-o", "m.md", "--strict"],
+      ["convert", REPO_FIXTURE("docx/comments-anchored.docx"), "-o", "m.md", "--strict"],
       dir,
     );
     expect(r.status).toBe(2);

@@ -171,11 +171,11 @@ describe("IR to HTML", () => {
     expect(html).not.toMatch(/style="font-size/);
   });
 
-  it("escapes text but passes raw html through", () => {
+  it("escapes text, and reads a tag written in Markdown as what it means", () => {
     const doc = parseMarkdown("Text with <b>raw</b> and & ampersand.\n").document;
     const { html } = renderHtml(doc, { fullDocument: false });
     expect(html).toContain("&amp;");
-    expect(html).toContain("<b>");
+    expect(html).toContain("<strong>raw</strong>");
   });
 
   it("emits stable, unique heading ids", () => {

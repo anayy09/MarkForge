@@ -85,3 +85,15 @@ describe("inspectImage", () => {
     }
   });
 });
+
+describe("what a page carries at its edges", () => {
+  it("is left out with one notice, and only when there was something", async () => {
+    const notice = async (header: string) => {
+      const word = await convert(enc.encode("# A\n\ntext"), { from: "md", to: "docx", path: "a.md", docx: header === "" ? {} : { header } });
+      const back = await convert(word.bytes, { from: "docx", to: "md", path: "a.docx" });
+      return back.diagnostics.filter((d) => d.code === "MF-DOCX-0086").length;
+    };
+    expect(await notice("Quarterly report")).toBe(1);
+    expect(await notice("")).toBe(0);
+  });
+});

@@ -90,6 +90,8 @@ function proseOf(md) {
     .replace(/<!--[\s\S]*?-->/g, " ")
     .replace(/\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\\\(.*?\\\)|\$`[^`]*`\$|\$[^\s$][^$\n]*\$(?!\d)/g, " ")
     .replace(/```math[\s\S]*?```/g, " ")
+    // Whatever the patterns above missed: a TeX command is never a word of the text.
+    .replace(/\\[a-zA-Z]+/g, " ")
     .replace(/^\s*(```|~~~).*$/gm, " ")
     .replace(/^---\n[\s\S]*?\n---\n/, " ")
     .replace(/data:[^)\s]+/g, " ")

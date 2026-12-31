@@ -527,11 +527,8 @@ function convertHtml(parts: AnyNode[], ctx: Context): AnyNode[] {
         if (token.kind === "open" && tokens[i + 1]?.kind === "close") i++;
         continue;
       }
-      if (isPageBreakTag(token)) {
-        html += fill([{ type: "pageBreak" }]);
-        visible = true;
-        if (token.name === "br" || token.name === "hr") continue;
-      }
+      // The HTML reader turns it into the break. Here it only has to count as something to read.
+      visible ||= isPageBreakTag(token);
       if (token.kind === "open" && token.name === "img") {
         if (!token.attrs["src"]) continue;
         images.push(token);
