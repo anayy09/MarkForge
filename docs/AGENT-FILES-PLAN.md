@@ -238,11 +238,23 @@ points, which also lost 12 with the maintainers' file. The second gained 3, whic
 tasks had pointed the other way. This needs a test that runs the projects' own tests.
 
 So the honest claim is: the file makes a tool keep to more of a project's rules. It is no way to better code. That
-agrees with the studies above. Worth trying next: a short list of what to do before finishing, because rules
-spread over sections, such as the changelog, are read and then forgotten.
+agrees with the studies above.
 
 Weak points: a touched file can have the wrong content. The first model also finds our rules. Nobody had reviewed our files, and rules for
 single folders of biome were left out of them.
+
+**A "Before you finish" list was tried, and is not built in.** Rules spread over sections, such as the changelog, seemed to be read and
+then forgotten. So one more question to the model asked what a change needs besides the code, and the answers went into a last
+section of at most six lines. The same 24 tasks and two models gave 96 more runs. It met 59 of 180 rule checks, against 64 with today's
+files: 3 points less, which can be chance (-10 to 5). Changelog entries came to 2 of 72, against 1. The limits for building it in,
+set before the runs, were not met.
+
+One clue is left. All 8 changelog entries with the maintainers' files were made in one project, anyio, whose file shows what an entry
+looks like and how it is named. Four other files of theirs ask for one, and none was made there. Showing how may do more than asking again.
+That is one project, and no proof.
+
+Making the lists showed faults in today's version, and those are fixed: commands in a code block could be dropped, the
+comments of a pull request template counted as hidden, and existing scripts and `just` aliases were called missing.
 
 ## Order
 
