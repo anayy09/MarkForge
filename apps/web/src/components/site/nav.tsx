@@ -9,14 +9,14 @@ import { REPO_URL } from "@/lib/links";
 export function SiteNav() {
   return (
     <header className="sticky top-0 z-30 rule-b bg-paper/85 backdrop-blur-md">
-      <nav className="mx-auto flex h-14 max-w-[1400px] items-center gap-6 px-5 lg:px-8">
+      <nav className="mx-auto flex h-14 max-w-[1400px] items-center gap-2 px-5 sm:gap-6 lg:px-8">
         <Link href="/" className="flex items-baseline">
           <span className="display text-[19px] leading-none text-ink">MarkForge</span>
         </Link>
 
         <div className="ml-auto flex items-center gap-1">
-          <NavLink href="/compile">Compile</NavLink>
           <NavLink href="/forge">Convert</NavLink>
+          <NavLink href="/compile">Compile</NavLink>
           <NavLink href={REPO_URL} external>
             Source
           </NavLink>

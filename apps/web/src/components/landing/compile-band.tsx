@@ -4,13 +4,11 @@ import type { AgentifyExample } from "@/lib/data";
 import { Reveal, Section } from "@/components/landing/reveal";
 
 /**
- * The core feature, shown by its output.
+ * The second tool, shown by its output.
  *
  * Every number and every line of Markdown below came out of `prepare-assets.mjs` running the
- * real compiler over `fixtures/agentify/clean/`, the same five documents the acceptance
- * criterion in docs/AGENTIFY.md is measured on. The build fails if that run stops reaching
- * 100% traceability, so this section cannot drift into advertising a number the compiler no
- * longer produces.
+ * real compiler over `fixtures/agentify/clean/`. The build fails if that run stops reaching
+ * 100% traceability, so this section cannot advertise a number the compiler no longer produces.
  */
 export function CompileBand({ example }: { example: AgentifyExample }) {
   const skills = example.files.filter((f) => f.path.endsWith("SKILL.md"));
@@ -19,14 +17,14 @@ export function CompileBand({ example }: { example: AgentifyExample }) {
     <Section className="rule-t bg-surface py-16 lg:py-24">
       <div className="grid gap-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-16">
         <Reveal>
-          <h2 className="display max-w-[16ch] text-3xl text-ink md:text-[2.75rem]">
-            Five documents in. One AGENTS.md out.
+          <h2 className="display max-w-[18ch] text-3xl text-ink md:text-[2.75rem]">
+            Also here: context files for AI coding agents.
           </h2>
 
           <p className="mt-5 max-w-[46ch] text-[15px] leading-relaxed text-ink-muted">
-            Point it at the specs, runbooks and decision records you already keep. It reads
-            Markdown, HTML and Word, works out what each document is, pulls out the
-            obligations and commands, and writes the files your agent reads.
+            Give it the specs, runbooks and decision records you already keep. It reads Markdown,
+            HTML and Word, pulls out the rules and commands, and writes the AGENTS.md, CLAUDE.md
+            and skill files that a coding agent reads.
           </p>
 
           <dl className="mt-8 grid grid-cols-3 gap-6 border-t border-rule pt-6">
@@ -51,13 +49,13 @@ export function CompileBand({ example }: { example: AgentifyExample }) {
           </dl>
 
           <p className="mt-5 max-w-[46ch] text-[13px] leading-relaxed text-ink-muted">
-            Traceability is a gate, not a statistic. A sentence the compiler cannot attribute
-            to a source document is dropped before the file is written.
+            Every sentence links back to the document it came from. One that cannot be traced is
+            left out.
           </p>
 
           <Link
             href="/compile"
-            className="mt-7 inline-flex h-11 items-center gap-2 whitespace-nowrap rounded-panel bg-accent px-5 text-sm font-medium text-accent-ink transition-[filter,transform] duration-150 hover:brightness-110 active:translate-y-px"
+            className="mt-7 inline-flex h-11 items-center gap-2 whitespace-nowrap rounded-panel border border-rule-strong px-5 text-sm font-medium text-ink transition-colors hover:bg-sunken active:translate-y-px"
           >
             Compile a folder
             <ArrowRight size={14} />
@@ -80,7 +78,7 @@ export function CompileBand({ example }: { example: AgentifyExample }) {
 
           <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5">
             <span className="text-[12px] text-ink-muted">
-              Same run also wrote {skills.length} skill files:
+              The same run also wrote {skills.length} skill files:
             </span>
             {skills.map((file) => (
               <span key={file.path} className="font-mono text-[11px] text-ink-faint">

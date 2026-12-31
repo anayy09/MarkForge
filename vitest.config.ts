@@ -2,7 +2,7 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
-    include: ["packages/*/test/**/*.test.ts"],
+    include: ["packages/*/test/**/*.test.ts", "apps/web/test/**/*.test.ts"],
     // Determinism: a test that depends on wall-clock time or on which other tests
     // ran first is a test that will lie eventually. Fixed timezone and no shared
     // state between files.
@@ -19,6 +19,7 @@ export default defineConfig({
     // matters because the build depends on generated types that a test may be the
     // first thing to exercise.
     alias: [
+      { find: /^@\//, replacement: new URL("./apps/web/src/", import.meta.url).pathname },
       { find: /^@markforge\/([a-z-]+)$/, replacement: new URL("./packages/$1/src/index.ts", import.meta.url).pathname },
     ],
   },

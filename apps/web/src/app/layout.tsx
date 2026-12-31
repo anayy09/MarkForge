@@ -11,7 +11,7 @@ import "./globals.css";
  * The display face, taken from the repo's own font set.
  *
  * `fonts/` at the repo root is the licensed set `@markforge/render-pdf` typesets PDFs with,
- * and `prepare-assets.mjs` copies the same four files into `public/markforge/fonts/` for the
+ * and `prepare-assets.mjs` copies the same files into `public/markforge/a/` for the
  * in-browser Typst compiler. Pointing at the source directory rather than at that copy is
  * deliberate: the copy is gitignored build output, and a font the layout depends on should
  * not vanish when someone clears it.
@@ -34,17 +34,17 @@ const libertinus = localFont({
 export const metadata: Metadata = {
   metadataBase: new URL("https://markforge.app"),
   title: {
-    default: "MarkForge",
+    default: "MarkForge: Markdown to Word, and Word to Markdown",
     template: "%s / MarkForge",
   },
   description:
-    "Compile AGENTS.md, CLAUDE.md and skill files from the documents you already have, with every sentence traced to its source. Converts Markdown, DOCX, HTML and PDF and reports what will not survive. Runs in your browser.",
+    "Turn Markdown and AI answers into properly formatted Word files, and Word files into clean Markdown. Free, no account, and both stay on your device.",
   applicationName: "MarkForge",
   authors: [{ name: "MarkForge" }],
   openGraph: {
-    title: "MarkForge",
+    title: "MarkForge: Markdown to Word, and Word to Markdown",
     description:
-      "Compile agent context from a folder of mixed documents, with every sentence traced to its source.",
+      "Properly formatted Word files from Markdown, and clean Markdown from Word. Made in your browser, without an upload.",
     type: "website",
   },
 };

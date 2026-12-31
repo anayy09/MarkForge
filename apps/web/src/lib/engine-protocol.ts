@@ -1,0 +1,104 @@
+import type {
+  BrowserCompileResult,
+  BrowserConvertOptions,
+  BrowserInputFormat,
+  BrowserOutputFormat,
+  OutputAsset,
+} from "@markforge/browser";
+import type { Diagnostic, MarkForgeDocument } from "@markforge/ir";
+import type { Picture } from "@/lib/pictures";
+
+/** What the page and the engine worker say to each other. */
+
+/** Addresses of the generated files, written by scripts/prepare-assets.mjs with hashed names. */
+export interface AssetUrls {
+  engine: string;
+  worker: string;
+  pdf: string;
+  typst: string;
+  wasm: string;
+  fonts: { family: string; url: string }[];
+  /** Bytes a first PDF downloads, for the message that asks before fetching them. */
+  pdfBytes: number;
+}
+
+export interface ConvertRequest {
+  kind: "convert";
+  bytes: Uint8Array;
+  /** Set for a document the server read. Only the writing half runs then. */
+  document?: MarkForgeDocument;
+  documentDiagnostics?: Diagnostic[];
+  from: BrowserInputFormat;
+  to: BrowserOutputFormat;
+  /** A label, used to find pictures beside the document. */
+  path: string;
+  options?: Pick<
+    BrowserConvertOptions,
+    "markdown" | "html" | "docx" | "infer" | "markdownInput" | "referenceDoc"
+  >;
+  /** Blobs, because sending one costs nothing: the bytes are read only when used. */
+  pictures?: Picture[];
+  /** The user agreed to download pictures from the web. */
+  remotePictures?: boolean;
+  /** The document tree is large, so it is sent back only for the view that shows it. */
+  includeDocument?: boolean;
+}
+
+export interface Finding {
+  code: string;
+  severity: Diagnostic["severity"];
+  lossy: boolean;
+  degraded: boolean;
+  message: string;
+  /** Where it happened, in words: "line 12", or the first words of the paragraph. */
+  places: string[];
+  count: number;
+}
+
+export interface ConvertResponse {
+  bytes: Uint8Array;
+  assets: OutputAsset[];
+  findings: Finding[];
+  /** How many of each thing the document has, in the order they are worth mentioning. */
+  counts: { label: string; count: number }[];
+  document?: MarkForgeDocument;
+}
+
+export interface CompileRequest {
+  kind: "compile";
+  sources: { path: string; bytes: Uint8Array }[];
+  profiles: unknown[];
+  targets: string[];
+}
+
+export interface ZipRequest {
+  kind: "zip";
+  files: Record<string, Uint8Array>;
+}
+
+export interface UnzipRequest {
+  kind: "unzip";
+  bytes: Uint8Array;
+}
+
+export type EngineRequest = ConvertRequest | CompileRequest | ZipRequest | UnzipRequest;
+
+export interface EngineResponses {
+  convert: ConvertResponse;
+  compile: BrowserCompileResult;
+  zip: Uint8Array;
+  unzip: { files: Record<string, Uint8Array>; skipped: number };
+}
+
+export interface Progress {
+  received: number;
+  total: number;
+}
+
+export type ToWorker = { init: AssetUrls } | { id: number; request: EngineRequest };
+export type FromWorker =
+  | { ready: true }
+  | { failed: string }
+  | { id: number; progress: Progress }
+  | { id: number; value: unknown }
+  | { id: number; error: string };

@@ -1,0 +1,22 @@
+import type { compileAgentContext, convertInBrowser, render } from "@markforge/browser";
+import type { loadPdfRenderer } from "@markforge/browser/pdf";
+import type { FromWorker } from "@/lib/engine-protocol";
+
+/**
+ * The worker's globals. TypeScript's `dom` and `webworker` libraries cannot be loaded together,
+ * so the few members used here are described by hand.
+ */
+export interface EngineScope {
+  importScripts(...urls: string[]): void;
+  postMessage(message: FromWorker, transfer?: Transferable[]): void;
+  onmessage: ((event: MessageEvent) => void) | null;
+  MarkForge?: {
+    convertInBrowser: typeof convertInBrowser;
+    compileAgentContext: typeof compileAgentContext;
+    render: typeof render;
+  };
+  MarkForgePdf?: { loadPdfRenderer: typeof loadPdfRenderer };
+  MarkForgeTypst?: object;
+}
+
+export const scope = globalThis as unknown as EngineScope;

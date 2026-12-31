@@ -5,7 +5,7 @@ import { getAgentifySample, getTargets } from "@/lib/data";
 export const metadata: Metadata = {
   title: "Compile",
   description:
-    "Compile AGENTS.md, CLAUDE.md and skill files from a folder of mixed documents, with every generated sentence traced back to the document it came from. Runs entirely in your browser.",
+    "Compile AGENTS.md, CLAUDE.md and skill files from a folder of mixed documents, with every generated sentence traced back to the document it came from. Everything happens in your browser.",
 };
 
 /**

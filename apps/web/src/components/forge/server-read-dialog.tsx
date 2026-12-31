@@ -1,139 +1,110 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { ArrowUpRight } from "@phosphor-icons/react";
 import type { Diagnostic, MarkForgeDocument } from "@markforge/ir";
 import { Button } from "@/components/ui/primitives";
-import { FORMATS, formatFromName } from "@/lib/formats";
+import { Dialog } from "@/components/ui/dialog";
+import { FORMATS, type Format } from "@/lib/formats";
 import type { Source } from "@/lib/use-conversion";
 
 const MAX_BYTES = 4 * 1024 * 1024;
 
 /**
- * The upload confirmation, which is the whole point of having one.
+ * Asks before a file leaves the device.
  *
- * Every other converter on the web uploads first and explains in a privacy policy. Here the
- * default is that nothing leaves the tab, so the exception has to be a decision the user
- * makes rather than a footnote they could have read. The dialog names the format, the reason
- * the browser cannot read it, exactly what is sent, and what is kept, before anything moves.
- *
- * Nothing is sent until the button is pressed. The file sits in memory in this component.
+ * Everything else on this site happens in the browser, so the one exception is a decision the
+ * user makes and not a line in a privacy policy. Nothing is sent until the button is pressed.
  */
 export function ServerReadDialog({
-  file,
+  name,
+  from,
+  bytes,
   onCancel,
   onDone,
 }: {
-  file: File;
+  name: string;
+  from: Format;
+  bytes: Uint8Array;
   onCancel: () => void;
   onDone: (source: Source) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const cancelRef = useRef<HTMLButtonElement>(null);
-
-  const from = formatFromName(file.name);
-  const info = from ? FORMATS[from] : undefined;
-  const tooBig = file.size > MAX_BYTES;
-
-  useEffect(() => {
-    cancelRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onCancel();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onCancel]);
+  const tooBig = bytes.length > MAX_BYTES;
+  const label = FORMATS[from].label;
 
   const send = async () => {
-    if (!from) return;
     setBusy(true);
     setError(null);
     try {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      const res = await fetch(
-        `/api/read?from=${from}&filename=${encodeURIComponent(file.name)}`,
-        { method: "POST", body: bytes },
-      );
-      const payload = (await res.json()) as {
+      const res = await fetch(`/api/read?from=${from}`, {
+        method: "POST",
+        body: bytes as Uint8Array<ArrayBuffer>,
+      });
+      const payload = (await res.json().catch(() => ({}))) as {
         error?: string;
         document?: MarkForgeDocument;
         diagnostics?: Diagnostic[];
       };
       if (!res.ok || !payload.document) {
-        throw new Error(payload.error ?? `The server responded ${res.status}.`);
+        throw new Error(payload.error ?? "The server could not read this file. Try again in a minute.");
       }
-
-      // The document is already parsed and inferred. The workbench renders it from here on,
-      // through the same bundle every other conversion uses.
       onDone({
-        name: file.name,
-        from,
-        bytes,
-        text: null,
-        serverRead: true,
+        name, path: name, from, bytes, text: null, pictures: [],
         document: payload.document,
-        diagnostics: payload.diagnostics ?? [],
+        documentDiagnostics: payload.diagnostics ?? [],
       });
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(
+        e instanceof TypeError
+          ? "The server could not be reached. Check your connection and try again."
+          : e instanceof Error ? e.message : String(e),
+      );
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="server-read-title"
-      className="fixed inset-0 z-40 grid place-items-center bg-ink/25 p-4 backdrop-blur-sm"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onCancel();
-      }}
-    >
-      <div className="w-full max-w-lg rounded-panel border border-rule bg-surface p-6 shadow-[0_24px_60px_-12px_rgb(var(--shadow-tint)/0.22)]">
-        <h2 id="server-read-title" className="text-[15px] font-medium text-ink">
-          {info?.label ?? "This format"} has to be read on the server.
-        </h2>
+    <Dialog title={`${label} files are read on our server`} onClose={onCancel}>
+      <p className="mt-2 text-[13px] leading-relaxed text-ink-muted">
+        Markdown and Word files never leave your device. {label} files are different: a browser
+        cannot read them, so this one has to be sent to our server.
+      </p>
+      {from === "pdf" ? (
+        <p className="mt-2 text-[13px] leading-relaxed text-ink-muted">
+          Only the text comes out of a PDF. Tables become plain lines, and pictures are left out.
+        </p>
+      ) : null}
 
-        <p className="mt-2 text-[13px] leading-relaxed text-ink-muted">{info?.readNote}</p>
+      <dl className="mt-5 space-y-2.5">
+        <Line k="Sent" v={`The file, ${Math.max(1, Math.round(bytes.length / 1024)).toLocaleString("en-US")} KB. Not its name.`} />
+        <Line k="Kept" v="Nothing. It is read, the text is returned to you, and it is gone." />
+      </dl>
 
-        <dl className="mt-5 space-y-2.5">
-          <Line k="Sent" v={`${file.name}, ${file.size.toLocaleString("en-US")} bytes`} />
-          <Line k="Kept" v="Nothing. No cache, no temporary file, no log holding the body." />
-          <Line
-            k="Returned"
-            v="The parsed document tree. Every conversion after this runs in this tab again."
-          />
-          <Line k="Models" v="None. No surface but the command line can reach one." />
-        </dl>
+      {tooBig ? (
+        <p className="mt-5 rounded-panel bg-accent-wash px-3 py-2.5 text-[12px] leading-relaxed text-ink">
+          This file is over 4 MB, which is more than the server accepts. The MarkForge command line
+          has no such limit.
+        </p>
+      ) : null}
+      {error ? (
+        <p role="alert" className="mt-5 rounded-panel bg-danger-wash px-3 py-2.5 text-[12px] leading-relaxed text-ink">
+          {error}
+        </p>
+      ) : null}
 
-        {tooBig ? (
-          <p className="mt-5 rounded-panel bg-accent-wash px-3 py-2.5 text-[12px] leading-relaxed text-ink">
-            This file is over the 4 MB the hosting platform accepts in one request. The command
-            line has no such cap, and neither does a self-hosted{" "}
-            <span className="font-mono">markforge serve</span>.
-          </p>
-        ) : null}
-
-        {error ? (
-          <p className="mt-5 rounded-panel bg-danger-wash px-3 py-2.5 text-[12px] leading-relaxed text-ink">
-            {error}
-          </p>
-        ) : null}
-
-        <div className="mt-6 flex items-center gap-2">
-          <Button variant="primary" disabled={busy || tooBig || !from} onClick={() => void send()}>
-            {busy ? "Reading" : "Send it"}
-            {!busy ? <ArrowUpRight size={13} /> : null}
-          </Button>
-          <Button ref={cancelRef} variant="ghost" onClick={onCancel}>
-            Cancel
-          </Button>
-        </div>
+      <div className="mt-6 flex items-center gap-2">
+        <Button variant="primary" disabled={busy || tooBig} onClick={() => void send()}>
+          {busy ? "Reading" : "Send it"}
+          {!busy ? <ArrowUpRight size={13} /> : null}
+        </Button>
+        <Button variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
       </div>
-    </div>
+    </Dialog>
   );
 }
 

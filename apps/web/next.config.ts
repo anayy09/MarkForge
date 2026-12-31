@@ -1,5 +1,5 @@
 import type { NextConfig } from "next";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 
@@ -36,6 +36,51 @@ const pdfjsGlobs = existsSync(join(APP, PDFJS, "package.json"))
     [];
 
 /**
+ * The hashed names prepare-assets.mjs gave the engine and the PDF files, compiled into the page.
+ * Absent before the first build, which is also when nothing can be converted.
+ */
+const MANIFEST = join(APP, "public/markforge/assets.json");
+const assets = existsSync(MANIFEST) ? readFileSync(MANIFEST, "utf8") : "{}";
+const { version } = JSON.parse(readFileSync(join(APP, "package.json"), "utf8")) as { version: string };
+
+const dev = process.env.NODE_ENV === "development";
+
+/**
+ * What the page may load.
+ *
+ * - `script-src 'unsafe-inline'`: Next writes its page data as inline scripts. A nonce would
+ *   allow only those, and would also turn every static page into one rendered per request. What
+ *   carries untrusted text here is the preview, and that lives in a sandboxed frame with a
+ *   stricter policy of its own where no script runs at all (src/lib/preview.ts).
+ * - `img-src https:`: that frame inherits this policy, and shows pictures from the web once the
+ *   user has agreed to it. Until then its own policy refuses them.
+ * - `connect-src 'self'`: the page itself has nowhere to send anything. The worker, which
+ *   fetches those pictures for a Word file, has its own rule below.
+ */
+const PAGE_POLICY = [
+  "default-src 'self'",
+  `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""}`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https:",
+  "font-src 'self' data:",
+  `connect-src 'self'${dev ? " ws:" : ""}`,
+  "worker-src 'self'",
+  "frame-src 'self' blob:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join("; ");
+
+/**
+ * A worker takes its policy from its own response, so this loosens nothing on the page.
+ *
+ * `unsafe-eval` is for the Typst compiler, which makes five fixed placeholder functions out of
+ * text when it starts. The worker has no page to reach, and no document text gets there.
+ */
+const WORKER_POLICY = "default-src 'none'; script-src 'self' 'unsafe-eval'; connect-src 'self' https:";
+
+/**
  * Next configuration, and the two things here that are load-bearing rather than taste.
  *
  * ## The engine is not bundled by Next, and that is the point
@@ -51,7 +96,7 @@ const pdfjsGlobs = existsSync(join(APP, PDFJS, "package.json"))
  * Reproducing that condition here would mean matching Turbopack's resolver and webpack's
  * resolver to esbuild's, and keeping all three matched as Next changes. Instead
  * `scripts/prepare-assets.mjs` calls the same two exported functions the gates call and writes
- * the resulting IIFEs into `public/markforge/`, which the page loads with a script tag. Next
+ * the resulting IIFEs into `public/markforge/a/`, which a worker loads with importScripts. Next
  * never resolves the engine's dependency graph, so there is nothing here to get wrong.
  *
  * `@markforge/fidelity` IS imported normally, and that is safe rather than inconsistent: its
@@ -80,14 +125,34 @@ const nextConfig: NextConfig = {
 
   outputFileTracingIncludes: { "/api/read": pdfjsGlobs },
 
+  env: {
+    NEXT_PUBLIC_MARKFORGE_ASSETS: assets,
+    NEXT_PUBLIC_MARKFORGE_VERSION: version,
+  },
+
+  poweredByHeader: false,
+
   async headers() {
     return [
       {
-        // The Typst compiler and the font set are content-addressed by the build that
-        // produced them and are refetched on deploy, so a year is honest here. Without this
-        // the 28 MB WASM is revalidated on every visit that touches the PDF path.
-        source: "/markforge/:path*",
-        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+        source: "/:path*",
+        headers: [
+          { key: "Content-Security-Policy", value: PAGE_POLICY },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()" },
+        ],
+      },
+      {
+        // Only names that carry a hash of their content may be kept for a year. The engine used
+        // to be served this way under a fixed name, so a fix would not have reached anyone who
+        // had visited before.
+        source: "/markforge/a/:path*",
+        headers: [
+          { key: "Content-Security-Policy", value: WORKER_POLICY },
+          { key: "Cache-Control", value: "public, max-age=31536000, immutable" },
+        ],
       },
     ];
   },

@@ -3,75 +3,11 @@
 import { useCallback, useRef, useState, type DragEvent } from "react";
 import { FolderOpen, Function, Spinner } from "@phosphor-icons/react";
 import { cn } from "@/lib/cn";
+import { fromInput, pick, type Picked } from "@/lib/files";
 import type { CompileSource } from "@/lib/use-compile";
 
 /** What the browser build can ingest. Anything else is reported by name, not dropped. */
 const READABLE = /\.(md|markdown|html|htm|docx)$/i;
-
-/** A file with the path it should be labelled by, which is not always `file.name`. */
-interface Picked {
-  file: File;
-  path: string;
-}
-
-/**
- * Everything under a drop, folders included.
- *
- * `dataTransfer.files` flattens a dropped folder to the folder itself: a single zero-byte
- * entry named after the directory, which fails the extension test and gets reported as a file
- * this build cannot read. Since a folder is the unit this feature works on, that left the
- * control unable to do the one thing its own instruction asks for. The entry API is the way
- * to read a directory out of a drop; it is non-standard and every browser implements it.
- */
-async function pick(transfer: DataTransfer): Promise<Picked[]> {
-  // Taken synchronously. The item list is emptied when the drop handler returns, so an entry
-  // not claimed before the first await is gone by the time it would be asked for.
-  const entries = Array.from(transfer.items)
-    .filter((item) => item.kind === "file")
-    .map((item) => item.webkitGetAsEntry())
-    .filter((entry): entry is FileSystemEntry => entry !== null);
-
-  if (entries.length === 0) {
-    return Array.from(transfer.files).map((file) => ({ file, path: file.name }));
-  }
-
-  const picked: Picked[] = [];
-  await Promise.all(entries.map((entry) => walk(entry, "", picked)));
-  return picked;
-}
-
-async function walk(entry: FileSystemEntry, prefix: string, out: Picked[]): Promise<void> {
-  const path = prefix ? `${prefix}/${entry.name}` : entry.name;
-
-  if (entry.isFile) {
-    const file = await new Promise<File | null>((resolve) => {
-      (entry as FileSystemFileEntry).file(resolve, () => resolve(null));
-    });
-    // A file the OS declines to hand over is skipped rather than failing the drop: one
-    // unreadable file in a folder of forty is not a reason to refuse the other thirty-nine.
-    if (file) out.push({ file, path });
-    return;
-  }
-
-  const reader = (entry as FileSystemDirectoryEntry).createReader();
-  for (;;) {
-    // `readEntries` returns at most a hundred per call and signals the end with an empty
-    // batch, so a single call would silently truncate any folder larger than that.
-    const batch = await new Promise<FileSystemEntry[]>((resolve) => {
-      reader.readEntries(resolve, () => resolve([]));
-    });
-    if (batch.length === 0) return;
-    await Promise.all(batch.map((child) => walk(child, path, out)));
-  }
-}
-
-/** The picker's own answer to the same question. `webkitRelativePath` is set for a folder. */
-function fromInput(files: FileList | null): Picked[] {
-  return Array.from(files ?? []).map((file) => ({
-    file,
-    path: file.webkitRelativePath || file.name,
-  }));
-}
 
 /**
  * The way in.
@@ -155,7 +91,7 @@ export function Dropzone({
           )}
           {!compact && (
             <p className="mt-1.5 text-[13px] text-ink-muted">
-              Markdown, HTML and Word. Nothing leaves this tab.
+              Markdown, HTML and Word. Nothing leaves your device.
             </p>
           )}
 
@@ -217,13 +153,12 @@ export function Dropzone({
 
       {rejected.length > 0 ? (
         <p role="status" className="mt-3 text-[12px] leading-relaxed text-ink-muted">
-          Skipped {rejected.length} file{rejected.length === 1 ? "" : "s"} this build cannot read:{" "}
+          Skipped {rejected.length} file{rejected.length === 1 ? "" : "s"} this page cannot read:{" "}
           <span className="font-mono text-[11px] text-ink-faint">
             {rejected.slice(0, 4).join(", ")}
             {rejected.length > 4 ? `, and ${rejected.length - 4} more` : ""}
           </span>
-          . PDF, PPTX and XLSX are readable by the command line tool but are not in the browser
-          bundle.
+          . The MarkForge command line can also read PDF, PowerPoint and Excel files.
         </p>
       ) : null}
     </div>

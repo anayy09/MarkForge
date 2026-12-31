@@ -5,16 +5,13 @@ import { CaretRight, DownloadSimple } from "@phosphor-icons/react";
 import type { MarkForgeDocument, Producer, Provenance, StyleEvidence } from "@markforge/ir";
 import { Chip } from "@/components/ui/primitives";
 import { downloadBlob } from "@/lib/download";
-import type { Conversion } from "@/lib/use-conversion";
 import { cn } from "@/lib/cn";
 
 /**
- * The intermediate representation, which is the actual product.
+ * What the reader found in the file, piece by piece.
  *
- * Both formats in a conversion are views of this tree, and everything the project claims
- * about provenance is a property of it: every node records what produced it, and style
- * evidence sits in a side table keyed by node id rather than on the node, so a plugin that
- * rebuilt the tree could not silently drop it. None of that is visible from the output alone.
+ * For the person whose heading came out as plain text and who wants to know what MarkForge took
+ * it for. Every piece records what produced it and what style it had.
  */
 
 interface TreeNode {
@@ -50,18 +47,15 @@ function producerName(p: Producer): string {
   }
 }
 
-export function InspectPanel({ result }: { result: Conversion | null }) {
-  if (!result) {
+export function InspectPanel({ document }: { document: MarkForgeDocument | undefined }) {
+  if (!document) {
     return (
-      <div className="flex min-h-0 flex-1 items-center justify-center px-6">
-        <p className="max-w-[36ch] text-center text-[13px] leading-relaxed text-ink-muted">
-          Load a document. Both formats in a conversion are views of one tree, and this is the
-          tree.
-        </p>
+      <div role="status" className="flex min-h-0 flex-1 items-center justify-center px-6">
+        <p className="text-center text-[13px] leading-relaxed text-ink-muted">Reading the document.</p>
       </div>
     );
   }
-  return <Tree doc={result.document} />;
+  return <Tree doc={document} />;
 }
 
 function Tree({ doc }: { doc: MarkForgeDocument }) {
@@ -87,18 +81,15 @@ function Tree({ doc }: { doc: MarkForgeDocument }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="rule-b flex h-9 shrink-0 items-center gap-2 overflow-x-auto px-3">
-        <Chip mono tone="quiet">
-          ir v{doc.irVersion}
-        </Chip>
         <span className="shrink-0 font-mono text-[11px] tabular-nums text-ink-muted">
-          {census.reduce((n, [, c]) => n + c, 0)} nodes
+          {census.reduce((n, [, c]) => n + c, 0)} pieces
         </span>
         <span className="shrink-0 font-mono text-[11px] tabular-nums text-ink-faint">
-          {census.length} types
+          {census.length} kinds
         </span>
         {doc.furniture.length > 0 ? (
           <Chip mono tone="neutral">
-            {doc.furniture.length} furniture
+            {doc.furniture.length} in headers and footers
           </Chip>
         ) : null}
         <button
@@ -107,7 +98,7 @@ function Tree({ doc }: { doc: MarkForgeDocument }) {
           className="ml-auto flex h-7 shrink-0 items-center gap-1.5 rounded-chip px-2 text-[11px] text-ink-muted transition-colors hover:bg-sunken hover:text-ink"
         >
           <DownloadSimple size={12} />
-          .mfir.json
+          Download as JSON
         </button>
       </header>
 
@@ -221,7 +212,7 @@ function Census({ census }: { census: [string, number][] }) {
   return (
     <div>
       <h3 className="mb-3 font-mono text-[11px] uppercase tracking-[0.14em] text-ink-faint">
-        Node types
+        What it holds
       </h3>
       <ul className="space-y-1.5">
         {census.map(([type, count]) => (
@@ -254,14 +245,13 @@ function NodeDetail({
 }) {
   return (
     <div className="space-y-4">
-      <Field label="Node id">
-        {/* Content-addressed: a bottom-up hash of type, salient attributes and child ids. */}
+      <Field label="Id">
         <span className="break-all font-mono text-[11px] text-ink">{id}</span>
       </Field>
 
       {provenance ? (
         <>
-          <Field label="Produced by">
+          <Field label="Found by">
             <div className="flex flex-wrap items-center gap-1.5">
               <Chip
                 mono
@@ -274,7 +264,7 @@ function NodeDetail({
               </span>
             </div>
           </Field>
-          <Field label="Locator">
+          <Field label="Where">
             <span className="break-all font-mono text-[11px] text-ink-muted">
               {provenance.locator.kind}
               {": "}
@@ -287,8 +277,7 @@ function NodeDetail({
                 {provenance.confidence}
               </span>
               <p className="mt-1 text-[10px] leading-snug text-ink-faint">
-                Monotonic, not a probability. Higher means more evidence, and the number has no
-                calibration behind it.
+                Higher means more signs pointed to it. It is not a percentage.
               </p>
             </Field>
           ) : null}
@@ -296,7 +285,7 @@ function NodeDetail({
       ) : null}
 
       {evidence ? (
-        <Field label="Style evidence">
+        <Field label="How it looked">
           <dl className="space-y-1">
             {evidence.sourceStyleName ? (
               <Row k="style" v={evidence.sourceStyleName} />
@@ -313,16 +302,14 @@ function NodeDetail({
             ) : null}
           </dl>
           <p className="mt-2 text-[10px] leading-snug text-ink-faint">
-            Recorded, not acted on. The reader records what the document said; inference is the
-            separate step that decides what it meant.
+            How the text looked in your file. It helps to decide what is a heading.
           </p>
         </Field>
       ) : null}
 
       {!provenance && !evidence ? (
         <p className="text-[11px] leading-relaxed text-ink-muted">
-          No provenance or style evidence for this node. Nodes created by a renderer carry
-          neither, because neither came from a source document.
+          Nothing more is known about this piece.
         </p>
       ) : null}
     </div>

@@ -1,108 +1,169 @@
 "use client";
 
 import type {
-  BROWSER_INPUT_FORMATS,
-  BROWSER_OUTPUT_FORMATS,
-  BrowserCompileResult,
-  BrowserConvertOptions,
-  BrowserConvertResult,
-  BrowserInputFormat,
-  BrowserOutputFormat,
-  compileAgentContext,
-  convertInBrowser,
-  formatMarkdownInBrowser,
-  parse,
-  render,
-} from "@markforge/browser";
-import type { loadPdfRenderer } from "@markforge/browser/pdf";
+  AssetUrls,
+  EngineRequest,
+  EngineResponses,
+  FromWorker,
+  Progress,
+  ToWorker,
+} from "@/lib/engine-protocol";
 
 /**
- * The engine, loaded as a script rather than imported.
+ * The engine, as the page sees it: requests go in, answers come out, the page never waits.
  *
- * `apps/web/scripts/prepare-assets.mjs` writes `public/markforge/markforge.js` using the same
- * `buildBrowserBundle()` that `scripts/check-surface-parity.mjs` runs, so what this module
- * loads is the artifact parity was measured on. Importing `@markforge/browser` through Next
- * instead would hand the resolution to Turbopack and webpack, and one of the packages
- * underneath resolves to a DOM-based HTML entity decoder under the `browser` condition, which
- * would make output depend on the browser. See the comment in `next.config.ts`.
- *
- * Every type here is `import type` and therefore erased by `verbatimModuleSyntax`. Nothing in
- * this file causes Next to resolve `@markforge/browser` at build time.
+ * `next.config.ts` reads the addresses out of the manifest `scripts/prepare-assets.mjs` writes.
+ * Each name carries a hash of the file's content, so a new release is a new address and a
+ * returning visitor cannot be served last month's engine from the browser cache.
  */
+export const assets = JSON.parse(process.env.NEXT_PUBLIC_MARKFORGE_ASSETS ?? "{}") as AssetUrls;
 
-type Engine = {
-  convertInBrowser: typeof convertInBrowser;
-  /** SPEC §10, the Agent Context Compiler. In the bundle since 2026-08-02. */
-  compileAgentContext: typeof compileAgentContext;
-  formatMarkdownInBrowser: typeof formatMarkdownInBrowser;
-  parse: typeof parse;
-  render: typeof render;
-  BROWSER_INPUT_FORMATS: typeof BROWSER_INPUT_FORMATS;
-  BROWSER_OUTPUT_FORMATS: typeof BROWSER_OUTPUT_FORMATS;
-};
+/** Longer than any honest conversion seen so far, and short enough to still be waiting for. */
+const TIME_LIMIT_MS = 60_000;
 
-type PdfEngine = { loadPdfRenderer: typeof loadPdfRenderer };
-
-declare global {
-  interface Window {
-    MarkForge?: Engine;
-    MarkForgePdf?: PdfEngine;
+export class TimeLimitError extends Error {
+  constructor() {
+    super(
+      "This was taking more than a minute, so it was stopped. Very long documents, or ones with " +
+        "very large tables, can do that. Try converting it in smaller parts.",
+    );
   }
 }
 
-export type {
-  BrowserCompileResult,
-  BrowserConvertOptions,
-  BrowserConvertResult,
-  BrowserInputFormat,
-  BrowserOutputFormat,
-};
+/** The converter itself could not start, as opposed to a document it could not convert. */
+export class EngineLoadError extends Error {}
 
-/** Roughly what `markforge.js` weighs, for the one place that tells the user before loading. */
-export const ENGINE_BYTES = 1_059_659;
-
-const scripts = new Map<string, Promise<void>>();
-
-export function loadScript(src: string): Promise<void> {
-  const existing = scripts.get(src);
-  if (existing) return existing;
-
-  const promise = new Promise<void>((resolve, reject) => {
-    const el = document.createElement("script");
-    el.src = src;
-    el.async = true;
-    el.onload = () => resolve();
-    el.onerror = () => {
-      // A failed load must not be cached as a permanent failure: the user may simply have
-      // been offline for a moment, and a retry should be allowed to work.
-      scripts.delete(src);
-      reject(new Error(`Could not load ${src}. Check your connection and try again.`));
-    };
-    document.head.append(el);
-  });
-
-  scripts.set(src, promise);
-  return promise;
+interface RunOptions {
+  signal?: AbortSignal;
+  onProgress?: (p: Progress) => void;
 }
 
-let enginePromise: Promise<Engine> | undefined;
+interface Job {
+  id: number;
+  request: EngineRequest;
+  resolve: (value: unknown) => void;
+  reject: (reason: unknown) => void;
+  onProgress: ((p: Progress) => void) | undefined;
+}
 
-/** Resolves once the engine is on the page. Safe to call from anywhere, any number of times. */
-export function engine(): Promise<Engine> {
-  enginePromise ??= loadScript("/markforge/markforge.js").then(() => {
-    const loaded = window.MarkForge;
-    if (!loaded) {
-      throw new Error(
-        "markforge.js loaded but defined no MarkForge global. The bundle in public/ is not " +
-          "the one prepare-assets.mjs writes.",
-      );
+class EngineWorker {
+  private worker: Worker | undefined;
+  private ready = false;
+  private queue: Job[] = [];
+  private current: Job | undefined;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private nextId = 1;
+
+  /** Starts loading the engine, so that the first conversion does not wait for it. */
+  warm(): void {
+    this.start();
+  }
+
+  run<R extends EngineRequest>(
+    request: R,
+    { signal, onProgress }: RunOptions = {},
+  ): Promise<EngineResponses[R["kind"]]> {
+    return new Promise((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(signal.reason);
+        return;
+      }
+      const job: Job = {
+        id: this.nextId++,
+        request,
+        resolve: resolve as (value: unknown) => void,
+        reject,
+        onProgress,
+      };
+      signal?.addEventListener("abort", () => this.cancel(job, signal.reason), { once: true });
+      this.queue.push(job);
+      this.next();
+    });
+  }
+
+  private cancel(job: Job, reason: unknown): void {
+    if (this.current === job) {
+      // Synchronous code cannot be interrupted, so the worker goes with the conversion.
+      this.stop();
+      job.reject(reason);
+      this.next();
+      return;
     }
-    return loaded;
-  });
-  return enginePromise;
+    const at = this.queue.indexOf(job);
+    if (at < 0) return; // Already answered.
+    this.queue.splice(at, 1);
+    job.reject(reason);
+  }
+
+  private start(): void {
+    if (this.worker) return;
+    const worker = new Worker(assets.worker);
+    this.worker = worker;
+    this.ready = false;
+    worker.onmessage = (event) => this.receive(event.data as FromWorker);
+    worker.onerror = () =>
+      this.fail(new EngineLoadError("The converter could not be loaded. Check your connection and try again."));
+    worker.postMessage({ init: assets } satisfies ToWorker);
+  }
+
+  private stop(): void {
+    clearTimeout(this.timer);
+    this.worker?.terminate();
+    this.worker = undefined;
+    this.ready = false;
+    this.current = undefined;
+  }
+
+  /** The worker is gone. Everything waiting on it hears so, and the next request starts another. */
+  private fail(error: Error): void {
+    const waiting = [...(this.current ? [this.current] : []), ...this.queue];
+    this.queue = [];
+    this.stop();
+    for (const job of waiting) job.reject(error);
+  }
+
+  private next(): void {
+    if (this.current || this.queue.length === 0) return;
+    this.start();
+    if (!this.ready) return;
+    const job = this.queue.shift();
+    if (!job) return;
+    this.current = job;
+    this.limit(job);
+    this.worker?.postMessage({ id: job.id, request: job.request } satisfies ToWorker);
+  }
+
+  private limit(job: Job): void {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.cancel(job, new TimeLimitError()), TIME_LIMIT_MS);
+  }
+
+  private receive(message: FromWorker): void {
+    if ("ready" in message) {
+      this.ready = true;
+      this.next();
+      return;
+    }
+    if ("failed" in message) {
+      this.fail(new EngineLoadError(message.failed));
+      return;
+    }
+    const job = this.current;
+    if (!job || job.id !== message.id) return;
+    if ("progress" in message) {
+      // A download that is moving is not a conversion that is stuck.
+      this.limit(job);
+      job.onProgress?.(message.progress);
+      return;
+    }
+    clearTimeout(this.timer);
+    this.current = undefined;
+    if ("error" in message) job.reject(new Error(message.error));
+    else job.resolve(message.value);
+    this.next();
+  }
 }
 
-/** True once the engine is resident, without triggering a load. Drives the idle state. */
-export function engineReady(): boolean {
-  return typeof window !== "undefined" && window.MarkForge !== undefined;
-}
+export const engine = new EngineWorker();
+
+export const isAbort = (e: unknown): boolean => e instanceof DOMException && e.name === "AbortError";

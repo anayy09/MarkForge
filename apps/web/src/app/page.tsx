@@ -6,18 +6,11 @@ import { Measured } from "@/components/landing/measured";
 import { getAgentifyExample, getBaselines, getExamples } from "@/lib/data";
 
 /**
- * Five sections, five layout families, one eyebrow.
+ * Conversion first, because it is what people arrive for. Compiling agent context is a second
+ * tool for a smaller audience and comes after the case for the first one is made.
  *
- * It was nine sections, and the extra four were the problem rather than the value: a format
- * matrix, a pipeline diagram, a surface-parity table and a marquee of 53 IR node types, none
- * of which a visitor had a reason to read and all of which sat between them and the thing
- * the product does. What is left is the two actions, one proof for each, and the numbers
- * behind both.
- *
- * Every figure and every quoted line below comes from `getExamples`, `getBaselines` or
- * `getAgentifyExample`, all generated at build time by the real engine and the real
- * compiler. There is no hand-written measurement anywhere on this page, which is the least a
- * page making this particular argument can do.
+ * Every figure and every quoted line below was generated at build time by the real engine, from
+ * `getExamples`, `getBaselines` and `getAgentifyExample`.
  */
 export default function Home() {
   const examples = getExamples();
@@ -27,10 +20,10 @@ export default function Home() {
   return (
     <>
       <Hero />
-      <CompileBand example={getAgentifyExample()} />
       {asHtml && flattened ? (
         <DiagnosticsExample asHtml={asHtml} flattened={flattened} />
       ) : null}
+      <CompileBand example={getAgentifyExample()} />
       <Measured baselines={getBaselines()} />
       <Closing />
     </>

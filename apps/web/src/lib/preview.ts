@@ -1,129 +1,171 @@
 "use client";
 
 import { engine } from "@/lib/engine";
+import { findPicture, isRemote, type Picture } from "@/lib/pictures";
 
 /**
- * Markdown to display-ready HTML, for every preview pane on the site.
+ * Every preview on the site, as a document for a frame that can do nothing but be looked at.
  *
- * ## Why this exists
+ * A document from a stranger is a normal input here, and it can carry any HTML. Removing the
+ * dangerous parts means keeping a list of them that is always one entry behind, so the frame
+ * removes the ability instead: `sandbox` with no permissions runs no script, opens no window and
+ * has no access to this page, and the policy below refuses every request that is not a picture
+ * already inside the document.
  *
- * The complaint it answers is that seeing your own output meant downloading it or copying a
- * wall of Markdown into another program. A preview is not a nicety for a conversion tool; it
- * is how a user finds out whether the conversion did what they wanted.
- *
- * ## The HTML comes from the engine, not from a Markdown library
- *
- * `apps/web` has no Markdown renderer of its own and must not grow one. `marked` or
- * `markdown-it` here would mean the preview shows one program's reading of the document
- * while the download contains another's, and the difference would appear exactly where this
- * project's claims live: tables with merged cells, footnotes, tracked changes. So the
- * preview is a real `md -> html` conversion through the same bundle that writes the file.
- * What you see is what the engine produced.
+ * The HTML itself comes from the engine and never from a second Markdown library, which would
+ * show one program's reading of a document while the download holds another's.
  */
 
-/**
- * Elements dropped entirely, and the attribute patterns stripped from what survives.
- *
- * Everything on this page runs in the visitor's own tab against their own documents, so the
- * exposure here is self-inflicted rather than cross-user, and there is no session for a
- * script to steal. That is an argument for keeping the mitigation small, not for skipping
- * it: a DOCX from a stranger is a plausible input to a document converter, and "the blast
- * radius is small" is a worse answer than not executing it.
- *
- * The pass is structural rather than textual. It parses to a DOM and walks it, so it cannot
- * be defeated by the encoding tricks that beat a regex over a string.
- */
-const FORBIDDEN = new Set([
-  "SCRIPT",
-  "IFRAME",
-  "OBJECT",
-  "EMBED",
-  "LINK",
-  "META",
-  "BASE",
-  "FORM",
-  // A `<style>` in the body is not a script but it is not local either: one `*` rule reaches
-  // out of the preview pane and repositions the page around it.
-  "STYLE",
-]);
-const URL_ATTRS = new Set(["href", "src", "action", "formaction", "xlink:href"]);
+const policy = (remote: boolean) =>
+  `default-src 'none'; img-src data:${remote ? " https:" : ""}; style-src 'unsafe-inline'; font-src data:`;
 
-/**
- * Attributes the browser fetches as a subresource rather than navigates to.
- *
- * This is the distinction `data:` turns on. On `href` it is navigable and belongs in the
- * blocklist; on `img src` it cannot script and is exactly what a document converter emits for
- * an embedded image, so blocking it there breaks the picture in every preview and explains
- * nothing about why — the one failure mode this project is least willing to ship.
- */
-const SUBRESOURCE_ATTRS = new Set(["src"]);
-
-/**
- * The scheme, read the way the browser will read it.
- *
- * Tabs, newlines and leading control characters are stripped from a URL before it is
- * resolved, so `java&#9;script:` is `javascript:` by the time anything runs. The HTML parser
- * upstream has already decoded the entity, so a pattern anchored on the literal text matches
- * neither the attribute as stored nor the URL as executed.
- *
- * Everything outside printable ASCII is dropped, which is broader than the browser's own rule
- * and errs in the safe direction: a scheme is ASCII, so nothing removed here could have been
- * part of one.
- */
-function schemeOf(value: string): string | null {
-  const stripped = value.replace(/[^!-~]/g, "");
-  return /^([a-z][a-z0-9+.-]*):/i.exec(stripped)?.[1]?.toLowerCase() ?? null;
+export interface FrameDocument {
+  srcdoc: string;
+  /** Pictures on the web that the policy keeps from loading until the user agrees. */
+  blockedPictures: number;
 }
 
-function sanitize(html: string): string {
+export async function frameDocument(
+  html: string,
+  options: {
+    /** Extra CSS. Placed first, so the document's own rules win. */
+    css?: string;
+    bodyClass?: string;
+    pictures?: readonly Picture[];
+    /** Where the document sits among its pictures. */
+    path?: string;
+    remotePictures?: boolean;
+  } = {},
+): Promise<FrameDocument> {
+  // A parsed document that belongs to no window: nothing in it runs or loads.
   const doc = new DOMParser().parseFromString(html, "text/html");
+  let blockedPictures = 0;
 
-  for (const el of Array.from(doc.body.querySelectorAll("*"))) {
-    // Uppercased rather than compared as reported: HTML elements report an uppercase
-    // `tagName` but foreign content does not, so a `<script>` inside `<svg>` arrives here
-    // as "script" and missed a set written in the HTML spelling.
-    if (FORBIDDEN.has(el.tagName.toUpperCase())) {
-      el.remove();
-      continue;
-    }
-    for (const attr of Array.from(el.attributes)) {
-      const name = attr.name.toLowerCase();
-      // `on*` covers every event handler without enumerating them, which matters because
-      // the list grows with the platform and an enumeration would silently fall behind.
-      if (name.startsWith("on")) {
-        el.removeAttribute(attr.name);
-        continue;
+  await Promise.all(
+    Array.from(doc.querySelectorAll("img[src]"), async (img) => {
+      const src = img.getAttribute("src") ?? "";
+      if (isRemote(src)) {
+        if (!options.remotePictures) blockedPictures += 1;
+        return;
       }
-      if (!URL_ATTRS.has(name)) continue;
-      const scheme = schemeOf(attr.value);
-      if (
-        scheme === "javascript" ||
-        scheme === "vbscript" ||
-        (scheme === "data" && !SUBRESOURCE_ATTRS.has(name))
-      ) {
-        el.removeAttribute(attr.name);
-      }
-    }
+      const picture = findPicture(options.pictures ?? [], options.path ?? "", src);
+      if (picture) img.setAttribute("src", await dataUrl(picture.file));
+    }),
+  );
+  // Links inside the document still jump. Any other would replace the preview with a web page,
+  // or with an error in place of one, so it is pointed at a window the sandbox will not open.
+  for (const a of Array.from(doc.querySelectorAll("a[href], area[href]"))) {
+    if (!a.getAttribute("href")?.startsWith("#")) a.setAttribute("target", "_blank");
   }
 
-  return doc.body.innerHTML;
+  if (options.bodyClass) doc.body.classList.add(options.bodyClass);
+  if (options.css) {
+    const style = doc.createElement("style");
+    style.textContent = options.css;
+    doc.head.prepend(style);
+  }
+  const meta = doc.createElement("meta");
+  meta.httpEquiv = "Content-Security-Policy";
+  meta.content = policy(options.remotePictures === true);
+  // First in the head: a policy applies only to what comes after it.
+  doc.head.prepend(meta);
+
+  return { srcdoc: `<!doctype html>${doc.documentElement.outerHTML}`, blockedPictures };
 }
 
-const TEXT_ENCODER = new TextEncoder();
-const TEXT_DECODER = new TextDecoder();
-
-/** Renders Markdown through the engine and returns HTML safe to inject. */
-export async function markdownToHtml(markdown: string, path = "preview.md"): Promise<string> {
-  const mf = await engine();
-  const result = await mf.convertInBrowser(TEXT_ENCODER.encode(markdown), {
-    from: "md",
-    to: "html",
-    path,
+function dataUrl(file: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = () => reject(reader.error ?? new Error("The picture could not be read."));
+    reader.readAsDataURL(file);
   });
-  return sanitize(TEXT_DECODER.decode(result.bytes));
 }
 
-/** Sanitises HTML the engine already produced, for the `to: "html"` conversion path. */
-export function sanitizeHtml(html: string): string {
-  return sanitize(html);
+/** Markdown to an HTML fragment, through the engine. For showing, never for downloading. */
+export async function markdownToHtml(
+  markdown: string,
+  options: { path?: string; signal?: AbortSignal } = {},
+): Promise<string> {
+  const result = await engine.run(
+    {
+      kind: "convert",
+      bytes: new TextEncoder().encode(markdown),
+      from: "md",
+      to: "html",
+      path: options.path ?? "preview.md",
+      options: { html: { fullDocument: false } },
+    },
+    options.signal ? { signal: options.signal } : {},
+  );
+  return new TextDecoder().decode(result.bytes);
+}
+
+/**
+ * The finished Word file, drawn from its own bytes.
+ *
+ * `docx-preview` builds elements with this page's `document`, so what it builds is never
+ * attached here: it is turned back into text and shown in the frame like everything else.
+ * It cannot run in the worker, which has no document at all.
+ */
+async function wordToHtml(bytes: Uint8Array): Promise<string> {
+  const { renderAsync } = await import("docx-preview");
+  const body = document.createElement("div");
+  const styles = document.createElement("div");
+  await renderAsync(new Blob([bytes as Uint8Array<ArrayBuffer>]), body, styles, {
+    // Addresses made by this page mean nothing inside the frame.
+    useBase64URL: true,
+    // A document embedded in a document, which our writer never produces.
+    renderAltChunks: false,
+    ignoreLastRenderedPageBreak: false,
+  });
+  return `${styles.innerHTML}${body.innerHTML}`;
+}
+
+const PAGE_GAP = 20;
+
+/** The finished Word file, ready for a frame, and the width the frame needs to show a page. */
+export async function wordFrame(bytes: Uint8Array): Promise<{ srcdoc: string; width: number }> {
+  const html = await wordToHtml(bytes);
+  const desk = getComputedStyle(document.documentElement).getPropertyValue("--sunken").trim();
+  const { srcdoc } = await frameDocument(html, {
+    css: `body{margin:0;background:${desk}}.docx-wrapper.docx-wrapper{background:none;padding:${PAGE_GAP}px}`,
+  });
+  const points = /<section[^>]*\bwidth:\s*([\d.]+)pt/.exec(html)?.[1];
+  return { srcdoc, width: (points ? (Number(points) * 96) / 72 : 816) + 2 * PAGE_GAP };
+}
+
+/**
+ * The look of rendered Markdown, for the frame.
+ *
+ * The site's stylesheet does not reach into a frame, and the frame's policy lets no font in, so
+ * the display face falls back to the serif it already names as its fallback. The colours are
+ * read from the page so that a theme change is followed.
+ */
+export function proseCss(): string {
+  const page = getComputedStyle(document.documentElement);
+  const colours = ["ink", "ink-muted", "rule", "rule-strong", "sunken", "surface", "accent"]
+    .map((name) => `--${name}:${page.getPropertyValue(`--${name}`).trim()}`)
+    .join(";");
+  return `:root{${colours};color-scheme:${page.colorScheme}}
+body{margin:0;padding:16px 20px;background:var(--surface);color:var(--ink);font:14px/1.65 ui-sans-serif,system-ui,sans-serif;overflow-wrap:break-word}
+*{box-sizing:border-box}
+body>*{margin:0}
+body>*+*{margin-top:.9em}
+h1,h2,h3,h4,h5,h6{font-family:ui-serif,Georgia,serif;font-weight:400;line-height:1.15;letter-spacing:-.01em}
+body>*+h1,body>*+h2,body>*+h3,body>*+h4{margin-top:1.6em}
+h1{font-size:1.9em}h2{font-size:1.45em}h3{font-size:1.2em}h4,h5,h6{font-size:1.05em}
+p,li{max-width:68ch}
+ul,ol{padding-left:1.4em}li>p{margin:.3em 0}li+li{margin-top:.3em}
+a{color:var(--accent);text-underline-offset:2px}
+strong{font-weight:600}
+code{background:var(--sunken);border-radius:2px;font-family:ui-monospace,Consolas,monospace;font-size:.86em;padding:.1em .32em}
+pre{background:var(--sunken);border:1px solid var(--rule);border-radius:4px;font-size:12px;line-height:1.6;overflow-x:auto;padding:.85em 1em}
+pre code{background:none;font-size:inherit;padding:0}
+blockquote{border-left:2px solid var(--rule-strong);color:var(--ink-muted);margin-left:0;padding-left:1em}
+table{border-collapse:collapse;display:block;font-size:13px;max-width:100%;overflow-x:auto}
+th,td{border:1px solid var(--rule);padding:.4em .7em;text-align:left}
+th{background:var(--sunken);font-weight:600}
+hr{border:0;border-top:1px solid var(--rule)}
+img{max-width:100%}`;
 }
