@@ -54,6 +54,21 @@ const ASSETS = [
 
 const CHECK = process.argv.includes("--check");
 
+/** These sites are sometimes slow to answer, which says nothing about this repository. */
+async function download(url) {
+  for (const seconds of [5, 15, 30, undefined]) {
+    try {
+      const response = await fetch(url, { redirect: "follow" });
+      if (response.status < 500 || seconds === undefined) return response;
+      console.log(`  HTTP ${response.status}, trying again in ${seconds} s`);
+    } catch (error) {
+      if (seconds === undefined) throw error;
+      console.log(`  ${error.cause?.code ?? error.message}, trying again in ${seconds} s`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+  }
+}
+
 let missing = 0;
 for (const asset of ASSETS) {
   const path = join(asset.dir, asset.name);
@@ -68,7 +83,7 @@ for (const asset of ASSETS) {
   }
 
   console.log(`fetching ${asset.name} from ${asset.url}`);
-  const response = await fetch(asset.url, { redirect: "follow" });
+  const response = await download(asset.url);
   if (!response.ok) {
     console.log(`FAIL  ${asset.name}: HTTP ${response.status}`);
     process.exit(1);
