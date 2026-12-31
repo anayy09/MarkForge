@@ -126,6 +126,7 @@ export function readSettings(files: readonly ProjectFile[], tree: readonly strin
         if (task && isTop(f.path)) found.push({ task, command: `make ${m[1]}`, path: f.path, line: lineOf(f.text, m.index), quote: m[0] });
       }
     } else if (/^\.?[Jj]ustfile$/.test(name)) {
+      for (const m of f.text.matchAll(/^alias\s+([\w-]+)\s*:=/gm)) recipes.add(m[1]!);
       for (const m of f.text.matchAll(/^@?([A-Za-z][\w-]*)([^\n:=]*):(?!=)/gm)) {
         recipes.add(m[1]!);
         const task = taskOf(m[1]!, bodyAfter(f.text, m.index));

@@ -80,15 +80,15 @@ export function AgentFiles({ targets, example }: { targets: readonly TargetSumma
         <p className="mx-auto mt-4 max-w-[700px] text-[17px] text-muted sm:text-[20px]">
           Choose your project. MarkForge finds the commands and rules in it, shows you where each one comes from, and writes a short AGENTS.md.
         </p>
-        <div className="mx-auto mt-9 max-w-[760px] rounded-[32px] bg-sheet px-5 pb-6 pt-9 shadow-floating">
+        <div className="mx-auto mt-9 max-w-[760px] rounded-[32px] bg-sheet px-5 pb-6 pt-9 shadow-floating max-sm:rounded-[26px] max-sm:px-4 max-sm:pb-3 max-sm:pt-5">
           <div className="flex flex-wrap justify-center gap-2.5">
-            <Button id="choose-project" look="main" className="min-h-[54px] px-6 text-[17px]" disabled={p.isReading} onClick={files.openFolder}>
-              {p.isReading ? <CircleNotch size={21} weight="bold" className="animate-spin" /> : <FolderOpen size={22} weight="bold" />}
-              {p.isReading ? "Reading your project" : "Choose a project folder"}
+            <Button id="choose-project" look="main" className="min-h-[54px] px-6 text-[17px] max-sm:min-h-10 max-sm:px-4 max-sm:text-[15px]" disabled={p.isReading} onClick={files.openFolder}>
+              {p.isReading ? <CircleNotch size={21} weight="bold" className="animate-spin" /> : <FolderOpen weight="bold" className="size-[22px] max-sm:size-[18px]" />}
+              {p.isReading ? "Reading your project" : <span>Choose a <span className="max-sm:sr-only">project </span>folder</span>}
             </Button>
-            <Button look="soft" className="min-h-[54px] px-6 text-[17px]" disabled={p.isReading} onClick={files.openFiles}>Choose files</Button>
+            <Button look="soft" className="min-h-[54px] px-6 text-[17px] max-sm:min-h-10 max-sm:px-4 max-sm:text-[15px]" disabled={p.isReading} onClick={files.openFiles}>Choose files</Button>
           </div>
-          <p className="mt-3 text-muted">
+          <p className="mt-3 text-muted max-sm:mt-1 max-sm:text-[14.5px]">
             <span className="max-md:hidden">or drop them anywhere. </span>
             <button type="button" disabled={p.isReading} className="min-h-11 font-semibold text-action underline-offset-4 hover:underline" onClick={() => void openExample()}>Try an example</button>
           </p>

@@ -411,20 +411,21 @@ export function createWorkerPool(
 
       let reason: Error | undefined;
       let complaint = "";
+      let isOutOfMemory = false;
       const stop = (why: Error): void => {
         reason ??= why;
         // One that never started has no end to wait for.
-        if (child.pid === undefined) onExit();
+        if (child.pid === undefined) onClose();
         else child.kill("SIGKILL");
       };
       const release = (): void => {
         clearTimeout(timer);
         signal?.removeEventListener("abort", onAbort);
-        child.off("message", onMessage).off("error", stop).off("exit", onExit);
+        child.off("message", onMessage).off("error", stop).off("close", onClose);
         child.stderr?.off("data", onComplaint);
       };
       const onMessage = (reply: Serializable): void => {
-        // Too late: it is already being stopped, and `exit` answers.
+        // Too late: it is already being stopped, and `close` answers.
         if (reason !== undefined) return;
         release();
         // An idle process must not keep this one alive.
@@ -434,17 +435,20 @@ export function createWorkerPool(
         if (ok) done((rest as { value: T }).value);
         else fail(new Error((rest as { message: string }).message));
       };
-      const onExit = (): void => {
+      // Not at `exit`: what the process said last can still be on its way then, and it says why it ended.
+      const onClose = (): void => {
         release();
         fail(
           reason ??
-            (/heap out of memory|allocation failed/i.test(complaint)
+            (isOutOfMemory
               ? new LimitError("memory", "This document needs more memory than is allowed, so it was stopped. Try a smaller document.")
               : new Error("The conversion stopped unexpectedly. Something in this document could not be handled.")),
         );
       };
       const onComplaint = (chunk: Buffer): void => {
         complaint = (complaint + chunk.toString("utf8")).slice(-4000);
+        // Looked for at once, because a long list of addresses follows it.
+        isOutOfMemory ||= /heap out of memory|allocation failed/i.test(complaint);
       };
       const onAbort = (): void => stop(new Error("the request was cancelled"));
       const timer = setTimeout(
@@ -452,7 +456,7 @@ export function createWorkerPool(
         limits.timeoutMs,
       );
 
-      child.on("message", onMessage).on("error", stop).on("exit", onExit);
+      child.on("message", onMessage).on("error", stop).on("close", onClose);
       child.stderr?.on("data", onComplaint);
       signal?.addEventListener("abort", onAbort);
       child.send(data as Serializable, (error) => {

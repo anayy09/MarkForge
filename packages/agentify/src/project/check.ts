@@ -23,6 +23,11 @@ export interface Dropped {
 /** What is made by a tool is often not in the project, and a line about it is right all the same. */
 const MADE = /\b(?:generat|creat|ignor|not commit|never commit|output|build|written|produc|local)/i;
 
+/** Its comments are written for whoever opens a pull request, and stand in front of them while they write it. */
+const SEEN_WHEN_USED = /(?:^|\/)pull_request_template(?:\.md$|\/)/i;
+/** The marks around a code block are no words: "run this:" and the command below it are one passage. */
+const FENCE = /^\s*(?:`{3,}|~{3,})[^`]*$/;
+
 interface Indexed {
   file: ProjectFile;
   /** All lines, made plain, one space apart. */
@@ -44,10 +49,14 @@ export class Checker {
   private readonly files: Indexed[];
   private readonly tree: Set<string>;
   private readonly folders = new Set<string>();
+  /** A large project has many `package.json`, and a script can be in one that was not read. */
+  private readonly knowsAllScripts: boolean;
 
   constructor(private readonly project: Project) {
     this.files = project.files.map(index);
     this.tree = new Set(project.tree);
+    const read = new Set(project.files.map((f) => f.path));
+    this.knowsAllScripts = project.tree.every((p) => !/(?:^|\/)package\.json$/.test(p) || read.has(p) || /(?:^|\/)(?:examples?|fixtures?|tests?|templates?)\//.test(p));
     for (const path of project.tree) {
       const parts = path.split("/");
       for (let i = 1; i < parts.length; i++) this.folders.add(parts.slice(0, i).join("/"));
@@ -129,7 +138,7 @@ export class Checker {
 
   /** The place of a quote, in the file it names or in the one it really comes from. */
   find(quote: string, path: string): (RuleSource & { isHidden: boolean }) | undefined {
-    const pieces = quote.split(/\s*(?:\.\.\.|\u2026|\n)\s*/).map(plain).filter((p) => p.length > 2 || /^v?\d+$/.test(p));
+    const pieces = quote.replace(/(?:`{3,}|~{3,})[\w-]*/g, " ").split(/\s*(?:\.\.\.|\u2026|\n)\s*/).map(plain).filter((p) => p.length > 2 || /^v?\d+$/.test(p));
     if (pieces.length === 0 || pieces.join(" ").length < 4) return undefined;
     const named = this.files.filter((f) => f.file.path === path || f.file.path.endsWith(`/${path}`) || path.endsWith(`/${f.file.path}`));
     for (const f of [...named, ...this.files.filter((o) => !named.includes(o))]) {
@@ -139,7 +148,7 @@ export class Checker {
       const from = f.offsets[line - 1]!;
       const to = f.offsets[line] ?? f.file.text.length;
       // Hidden only if it stands nowhere in the open.
-      const isHidden = f.hidden.some(([a, b]) => from < b && to > a) && !this.isInTheOpen(f, pieces);
+      const isHidden = !SEEN_WHEN_USED.test(f.file.path) && f.hidden.some(([a, b]) => from < b && to > a) && !this.isInTheOpen(f, pieces);
       return { path: f.file.path, line, quote, isHidden };
     }
     return undefined;
@@ -179,7 +188,7 @@ export class Checker {
     const script = new RegExp(`^(?:${managers(packageManager)})\\s+run\\s+(?!-)([\\w:.-]+)`).exec(span) ?? (packageManager ? new RegExp(`^${packageManager}\\s+([a-z][\\w-]*:[\\w:-]+)`).exec(span) : null);
     // `test:*` stands for a group of them.
     const isGroup = script !== null && span.includes("*") && [...scripts].some((s) => s.startsWith(script[1]!));
-    if (script && scripts.size > 0 && !scripts.has(script[1]!) && !isGroup) return `package.json has no script called ${script[1]}`;
+    if (script && scripts.size > 0 && this.knowsAllScripts && !scripts.has(script[1]!) && !isGroup) return `package.json has no script called ${script[1]}`;
     const task = /^(make|just)\s+([a-z][\w.-]*)(?:\s|$)/.exec(span);
     if (task) {
       const known = task[1] === "make" ? targets : recipes;
@@ -257,7 +266,7 @@ function index(file: ProjectFile): Indexed {
     starts.push(joined.length);
     offsets.push(offset);
     offset += line.length + 1;
-    const p = plain(line);
+    const p = FENCE.test(line) ? "" : plain(line);
     if (p !== "") joined += `${p} `;
   }
   return { file, joined, starts, offsets, hidden: hiddenPlaces(file.text) };
