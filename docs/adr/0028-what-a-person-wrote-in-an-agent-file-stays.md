@@ -32,6 +32,8 @@ text, both keep it.
 **Rules from one package's own files go into that folder's file,** in a project of two or more packages, when there are
 at least three. Tools read it only when they work in that folder.
 
+![Two lines of an existing file that no longer fit, above the new ones](../images/agent-files-kept.png)
+
 ## Rejected alternatives
 
 **Marks around our part of the file.** People edit inside them, and then our part is written over.
