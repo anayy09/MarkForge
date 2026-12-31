@@ -90,7 +90,7 @@ describe("a page saved from Word", () => {
     "  | Badge | 1 | $5.00",
     "  | Laptop | 1 | $900.00",
     "  | (2 wide) Total for one person | $905.00",
-    ...(picture.includes("filtered") ? ["p Area is ![](word-export-filtered_files/image001.png 42x30)"] : ["p Area is $a^{2}+\\frac{b}{c}$"]),
+    ...(picture.includes("filtered") ? ["p Area is ![](word-export-filtered_files/image001.png 42x30)"] : ["p Area is $a^2+\\frac{b}{c}$"]),
     "blockquote",
     "  p Keep this in mind.",
     `p ![](${picture} 300x150)`,

@@ -22,7 +22,7 @@ import {
   type Resource,
 } from "@markforge/ir";
 import { isUnsafeUrl, sanitizeHtml } from "@markforge/adapters-html";
-import { ommlToTex, texToMathml } from "@markforge/math";
+import { collectMacros, isOnlyDefinitions, ommlToTex, replaceReferences, resolveEquations, texToMathml } from "@markforge/math";
 
 export { DEFAULT_STYLESHEET } from "./stylesheet.js";
 
@@ -120,6 +120,7 @@ interface Ctx {
   /** Address of every heading, worked out first because a table of contents comes before them. */
   slugs: Map<AnyNode, string>;
   notes: Map<string, Note>;
+  equations: Equations;
   removedHtml: Set<string>;
   comments: number;
   blockedLinks: number;
@@ -129,7 +130,26 @@ function context(nodes: AnyNode[], diagnostics: DiagnosticBag, headingIds: boole
   const root: AnyNode = { type: "root", children: nodes };
   const slug = createSlugger();
   const slugs = new Map(headingIds ? selectType(root, "heading").map((h) => [h, slug(textContent(h))] as const) : []);
-  return { diagnostics, headingIds, resources, slugs, notes: numberNotes(root), removedHtml: new Set(), comments: 0, blockedLinks: 0 };
+  return { diagnostics, headingIds, resources, slugs, notes: numberNotes(root), equations: readEquations(root), removedHtml: new Set(), comments: 0, blockedLinks: 0 };
+}
+
+/** What equations share: commands defined in one hold in all, and a label in one is a number in others. */
+interface Equations {
+  macros: Record<string, string>;
+  labels: Record<string, string>;
+  /** TeX with its labels turned into numbers. */
+  resolved: Map<AnyNode, string>;
+}
+
+function readEquations(root: AnyNode): Equations {
+  const nodes: AnyNode[] = [];
+  visit(root, (n) => {
+    if ((n.type === "math" || n.type === "inlineMath") && typeof n["value"] === "string") nodes.push(n);
+  });
+  if (nodes.length === 0) return { macros: {}, labels: {}, resolved: new Map() };
+  const sources = nodes.map((n) => ({ value: n["value"] as string, display: n.type === "math" || n["display"] === true }));
+  const { values, labels } = resolveEquations(sources);
+  return { macros: collectMacros(sources.map((s) => s.value)), labels, resolved: new Map(nodes.map((n, i) => [n, values[i]!])) };
 }
 
 /** Numbers notes in the order a reader meets them. A note nobody cites still has text, so it goes last. */
@@ -270,8 +290,12 @@ function renderNode(node: AnyNode, ctx: Ctx): string {
       return only ? `<dd>${renderInline(only.children, ctx)}</dd>` : element("dd", "", kids());
     }
 
-    case "math":
-      return `<div class="math math-display">${renderMath(String(node["value"] ?? ""), true, ctx)}</div>`;
+    case "math": {
+      const tex = String(node["value"] ?? "");
+      // TeX prints nothing for a block that only defines commands.
+      if (isOnlyDefinitions(tex)) return "";
+      return `<div class="math math-display">${renderMath(tex, true, ctx, ctx.equations.resolved.get(node))}</div>`;
+    }
 
     case "equationBlock": {
       // Only an equation that could not be read as TeX arrives like this, but another try is cheap.
@@ -483,7 +507,7 @@ function renderInlineNode(n: AnyNode, ctx: Ctx): string {
   const kids = (): string => renderInline(n.children, ctx);
   const dated = typeof n["date"] === "string" ? ` datetime="${escapeAttr(n["date"])}"` : "";
   switch (n.type) {
-    case "text": return escapeText(String(n["value"] ?? ""));
+    case "text": return escapeText(replaceReferences(String(n["value"] ?? ""), ctx.equations.labels));
     case "strong": return `<strong>${kids()}</strong>`;
     case "emphasis": return `<em>${kids()}</em>`;
     case "delete": return `<del>${kids()}</del>`;
@@ -495,7 +519,7 @@ function renderInlineNode(n: AnyNode, ctx: Ctx): string {
     case "superscript": return `<sup>${kids()}</sup>`;
     case "smallCaps": return `<span style="font-variant: small-caps">${kids()}</span>`;
     case "inlineCode": return `<code>${escapeText(String(n["value"] ?? ""))}</code>`;
-    case "inlineMath": return renderMath(String(n["value"] ?? ""), n["display"] === true, ctx);
+    case "inlineMath": return renderMath(String(n["value"] ?? ""), n["display"] === true, ctx, ctx.equations.resolved.get(n));
     case "break": return "<br>\n";
     case "link": {
       const url = String(n["url"] ?? "");
@@ -559,8 +583,8 @@ function renderImage(n: AnyNode, ctx: Ctx): string {
  * MathML, which browsers typeset with no script. The TeX travels inside it as an annotation,
  * the standard place, so that copying or converting the page back gives the author's own source.
  */
-function renderMath(tex: string, display: boolean, ctx: Ctx): string {
-  const result = texToMathml(tex, { display });
+function renderMath(tex: string, display: boolean, ctx: Ctx, resolved = tex): string {
+  const result = texToMathml(resolved, { display, macros: ctx.equations.macros });
   if (!result.ok) {
     equationAsText(ctx, tex, result.reason);
     const mark = display ? "$$" : "$";

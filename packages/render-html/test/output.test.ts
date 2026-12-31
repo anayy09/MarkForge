@@ -134,6 +134,18 @@ describe("equations", () => {
     expect(selectType(again, "math")[0]!["value"]).toBe("\\frac{1}{2}");
   });
 
+  it("share the commands and labels of the whole document", () => {
+    const html = body(
+      { type: "math", value: "\\newcommand{\\R}{\\mathbb{R}}" },
+      { type: "math", value: "x \\in \\R \\label{eq:a}" },
+      p(text("By \\eqref{eq:a}, "), { type: "inlineMath", value: "\\R" }),
+    );
+    expect(html).toContain("By (1), <math");
+    expect(html).not.toContain("newcommand");
+    // The author's source, label included, is what converts back.
+    expect(selectType(back(html), "math")[0]!["value"]).toBe("x \\in \\R \\label{eq:a}");
+  });
+
   it("stay readable when they cannot be typeset, and say why", () => {
     const { html, codes, messages } = render(doc(p({ type: "inlineMath", value: "\\frac{a" })));
     expect(html).toContain("$\\frac{a$");
