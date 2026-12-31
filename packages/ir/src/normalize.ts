@@ -83,6 +83,8 @@ const SOFT_HYPHEN = "\u00ad";
  * Preserved: U+00A0 no-break, U+202F narrow no-break, U+2007 figure space.
  */
 const COLLAPSIBLE_WS = /[ \t\r\n\f\v\u2028\u2029]+/g;
+/** Chinese and Japanese have no spaces between words, so a line that wraps there leaves nothing behind. */
+const CJK_LINE_END = /([\u2E80-\u30FF\u3400-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF])[ \t]*\r?\n[ \t]*(?=[\u2E80-\u30FF\u3400-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF])/g;
 
 /** Normalisation is a deterministic rule, so its diagnostics say so (SPEC §2.5). */
 const NORMALIZER = { kind: "rule" as const, name: "ir.normalize", version: "0.1.0" };
@@ -271,7 +273,7 @@ function collapseWhitespace(root: AnyNode): number {
     const parent = ctx.parent;
     if (parent && VERBATIM.has(parent.type)) return;
     const before = n["value"];
-    const after = before.replace(COLLAPSIBLE_WS, " ");
+    const after = before.replace(CJK_LINE_END, "$1").replace(COLLAPSIBLE_WS, " ");
     if (after !== before) {
       n["value"] = after;
       changed += 1;
