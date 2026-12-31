@@ -32,7 +32,7 @@ function layOut(rows: readonly AnyNode[], node: AnyNode, ctx: RenderContext): Gr
   // Someone who writes `colspan="999"` means "all of them", so such a span has no say in how
   // many columns there are.
   const count = rows.map((row) => (row.children ?? []).reduce((n, cell) => n + (cellSpan(cell).colSpan > MOST_COLUMNS ? 1 : Math.max(1, cellSpan(cell).colSpan)), 0));
-  const limit = Math.min(MOST_COLUMNS, Math.max(1, ...count));
+  const limit = Math.min(MOST_COLUMNS, count.reduce((a, b) => Math.max(a, b), 1));
   const placed: Placed[] = [];
   const covered = new Map<string, Placed>();
   let clamped = false;
@@ -40,13 +40,13 @@ function layOut(rows: readonly AnyNode[], node: AnyNode, ctx: RenderContext): Gr
 
   rows.forEach((row, r) => {
     let column = 0;
+    let last: Placed | undefined;
     for (const cell of row.children ?? []) {
       while (covered.has(`${r}:${column}`)) column += 1;
       const span = cellSpan(cell);
       if (column >= MOST_COLUMNS) {
         // No room left in the row: the text joins the last cell and is not lost.
-        const last = placed.filter((p) => p.row === r).at(-1);
-        if (last) last.cells.push(cell);
+        last?.cells.push(cell);
         clamped = true;
         continue;
       }
@@ -57,6 +57,7 @@ function layOut(rows: readonly AnyNode[], node: AnyNode, ctx: RenderContext): Gr
       if (colSpan !== span.colSpan || (rowSpan !== span.rowSpan && span.rowSpan !== 0)) clamped = true;
       const p: Placed = { cells: [cell], row: r, column, rowSpan, colSpan, isHeader: span.isHeader };
       placed.push(p);
+      last = p;
       for (let dr = 0; dr < rowSpan; dr += 1) for (let dc = 0; dc < colSpan; dc += 1) covered.set(`${r + dr}:${column + dc}`, p);
       column += colSpan;
       columns = Math.max(columns, column);
@@ -66,18 +67,28 @@ function layOut(rows: readonly AnyNode[], node: AnyNode, ctx: RenderContext): Gr
   return { placed, columns: Math.min(MOST_COLUMNS, columns) };
 }
 
+/** Nothing in it and nothing reaching down from it. */
+const isBlankRow = (row: AnyNode): boolean =>
+  (row.children ?? []).every((cell) => cellSpan(cell).rowSpan <= 1 && textContent(cell).trim() === "" && !/"type":"(image|inlineMath|math|equationBlock|html|unknown)"/.test(JSON.stringify(cell.children ?? [])));
+
 export function renderTable(node: AnyNode, flow: Flow, ctx: RenderContext): Block[] {
-  const rows = (node.children ?? []).filter((row) => row.type === "tableRow");
+  const all = (node.children ?? []).filter((row) => row.type === "tableRow");
+  // Markdown cannot write a table without a heading row, so people leave it empty. Word can.
+  const asked = headerRowCount(node);
+  const blank = asked > 0 && asked < all.length && all.slice(0, asked).every(isBlankRow);
+  const rows = blank ? all.slice(asked) : all;
   if (rows.length === 0) return [];
   const { placed, columns } = layOut(rows, node, ctx);
   const at = new Map(placed.map((p) => [`${p.row}:${p.column}`, p]));
   const below = new Map<string, Placed>();
   for (const p of placed) for (let dr = 1; dr < p.rowSpan; dr += 1) below.set(`${p.row + dr}:${p.column}`, p);
 
-  let headerRows = headerRowCount(node);
+  let headerRows = blank ? 0 : asked;
   if (headerRows === 0) {
-    const cellsOf = (r: number): Placed[] => placed.filter((p) => p.row === r);
-    while (headerRows < rows.length && cellsOf(headerRows).length > 0 && cellsOf(headerRows).every((p) => p.isHeader)) headerRows += 1;
+    // The rows at the top that hold heading cells and nothing else.
+    const mixed = placed.find((p) => !p.isHeader)?.row ?? rows.length;
+    const last = placed.at(-1)?.row ?? -1;
+    headerRows = Math.min(mixed, last + 1);
   }
   const headerColumns = typeof node["headerColCount"] === "number" ? node["headerColCount"] : 0;
   const align = Array.isArray(node["align"]) ? (node["align"] as unknown[]) : [];
@@ -165,8 +176,9 @@ const LONGEST_WORD = 14;
  * Widths that fill the room there is and break no word.
  *
  * Every column gets at least its longest word, and what is left over goes to the columns with
- * more to say. A table whose longest words do not fit is tried in smaller text. Only one that
- * does not fit even then is held to the page by force, because running off it is worse.
+ * more to say. A table whose longest words do not fit is tried in smaller text. One that does
+ * not fit even then, or that holds a word no column could, is held to its widths: left to itself
+ * Word widens a column to its longest word, and pushes the rest of the table off the page.
  */
 function columnWidths(placed: readonly Placed[], columns: number, room: number, headerRows: number, ctx: RenderContext): { widths: number[]; size: Size; fixed: boolean } {
   const least = new Array<number>(columns).fill(0);
@@ -187,15 +199,17 @@ function columnWidths(placed: readonly Placed[], columns: number, room: number, 
     share(most, line);
   }
 
+  const breaks = least.some((ems) => ems > LONGEST_WORD);
   for (const size of SIZES) {
     const { points, font } = ctx.styles.text(ctx.styles.id(size.role));
     // The widths of characters below are Calibri's, and nearly every other font is wider.
-    const em = points * 20 * (font === "Calibri" ? 1 : 1.1);
+    // Held to its widths a table cannot make up for a guess that was too narrow.
+    const em = points * 20 * (font === "Calibri" ? 1 : 1.1) * (breaks ? 1.05 : 1);
     const inTwips = (ems: number): number => ems * em + 2 * (size.padding ?? STYLE_PADDING);
     const min = least.map((v) => Math.max(300, inTwips(Math.min(v, LONGEST_WORD))));
     if (sum(min) > room && size !== SIZES.at(-1)) continue;
     const max = most.map((v, i) => Math.max(min[i]!, inTwips(v)));
-    if (sum(min) <= room) return { widths: whole(spread(min, max, room), room), size, fixed: false };
+    if (sum(min) <= room) return { widths: whole(spread(min, max, room), room), size, fixed: breaks };
     // Still too wide. Only the longest words are broken: the widest columns come down to a
     // common width and the rest keep what they need.
     let rest = room;

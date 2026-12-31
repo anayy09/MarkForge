@@ -1,8 +1,8 @@
 /** What the document says, and what is said when some of it cannot be written. */
 import { describe, it, expect } from "vitest";
-import { attr, descendantsNamed, textOf, val } from "@markforge/ooxml";
+import { OpcPackage, attr, childNamed, descendantsNamed, textOf, val } from "@markforge/ooxml";
 import { knownNodeTypes, type AnyNode } from "@markforge/ir";
-import { docOf, p, render, text, wordTemplate } from "./helpers.js";
+import { docOf, p, render, styleElement, text, wordTemplate } from "./helpers.js";
 
 describe("equations", () => {
   it("are Word equations: in a sentence, on their own, in a heading, a cell and a note", () => {
@@ -25,6 +25,25 @@ describe("equations", () => {
     const r = render(docOf(p({ type: "inlineMath", value: "x", omml: '<m:oMath><q:odd xmlns:q="urn:q"/></m:oMath>' })));
     expect(r.xml).not.toContain("q:odd");
     expect(descendantsNamed(r.body, "oMath")).toHaveLength(1);
+  });
+
+  it.each([
+    ["a field", '<m:r><w:fldChar w:fldCharType="begin"/></m:r><m:r><w:instrText>DDEAUTO c:\\x</w:instrText></m:r>'],
+    ["a drawing", "<m:r><w:drawing/></m:r>"],
+    ["a field among the looks of a run", "<m:r><w:rPr><w:instrText>DDEAUTO x</w:instrText></w:rPr></m:r>"],
+    ["a reference to a part", '<m:r r:id="rId1"/>'],
+    ["another meaning for a prefix", '<m:r xmlns:m="urn:x"/>'],
+  ])("are built again from the TeX when the kept markup hides %s", (_name, hidden) => {
+    const r = render(docOf(p({ type: "inlineMath", value: "x", omml: `<m:oMath>${hidden}<m:r><m:t>q</m:t></m:r></m:oMath>` })));
+    expect(r.xml).not.toMatch(/DDEAUTO|fldChar|<w:drawing|rId1|urn:x|>q</);
+    expect(descendantsNamed(r.body, "oMath")).toHaveLength(1);
+  });
+
+  it("have their number below them when there is no room beside", () => {
+    const long = Array.from({ length: 40 }, (_, i) => `x_{${i}}`).join(" + ");
+    const r = render(`$$\n${long} \\tag{7}\n$$\n\n$$\na = b \\tag{8}\n$$\n`);
+    expect(r.paragraphs.map((x) => x.text)).toEqual([expect.not.stringContaining("#") as string, "(7)", expect.stringContaining("#(8)") as string]);
+    expect(val(descendantsNamed(r.paragraphs[1]!.el, "jc")[0])).toBe("right");
   });
 
   it("stay visible, with the reason, when they cannot be converted", () => {
@@ -112,13 +131,38 @@ describe("table of contents", () => {
     expect(r.xml).toContain('TOC \\o "1-2" \\h');
     expect(r.xml).toContain('<w:docPartGallery w:val="Table of Contents"/>');
     expect(r.paragraphs.slice(0, 3).map((x) => [x.style, x.text])).toEqual([["TOCHeading", "Contents"], ["TOC1", "H1"], ["TOC2", "H2"]]);
+    expect(r.diagnostics.filter((d) => d.message.includes("Update Field"))).toMatchObject([{ severity: "info" }]);
     const kinds = descendantsNamed(r.body, "fldChar").map((f) => attr(f, "fldCharType"));
     expect(kinds).toEqual(["begin", "separate", "end"]);
+  });
+
+  it("has a title that looks like the template's headings", () => {
+    const r = render(docOf({ type: "tableOfContents" }, { type: "heading", depth: 1, resolvedLevel: 1, children: [text("A")] }), { referenceDoc: wordTemplate() });
+    const style = styleElement(r, "TOCHeading");
+    expect(val(childNamed(style, "basedOn"))).toBe("Heading1");
+    expect(descendantsNamed(style, "color")).toEqual([]);
   });
 
   it("can be asked for, and comes after the title", () => {
     const r = render("# Title\n\n## Part\n", { tableOfContents: true });
     expect(r.paragraphs.map((x) => x.style)).toEqual(["Heading1", "TOCHeading", "TOC1", "TOC2", "Heading2"]);
+  });
+});
+
+describe("heading numbers from the document a heading came from", () => {
+  const numbered = (): ReturnType<typeof docOf> => docOf({ type: "tableOfContents" }, { type: "heading", depth: 1, resolvedLevel: 1, numberLabel: "2.1", children: [text("Scope")] });
+
+  it("are written before it, and in the contents", () => {
+    expect(render(numbered()).paragraphs.map((x) => x.text)).toEqual(["Contents", "2.1 Scope", "2.1 Scope"]);
+  });
+
+  it("are left to a template that counts its own", () => {
+    const pkg = OpcPackage.open(wordTemplate());
+    pkg.set("word/styles.xml", pkg.text("word/styles.xml")!.replace(/(w:styleId="Heading1">[\s\S]*?<w:pPr>)/, '$1<w:numPr><w:numId w:val="1"/></w:numPr>'));
+    const r = render(numbered(), { referenceDoc: pkg.toBytes() });
+    expect(r.paragraphs.at(-1)!.text).toBe("Scope");
+    // The title over the list is not one of the headings it lists.
+    expect(val(descendantsNamed(styleElement(r, "TOCHeading"), "numId")[0])).toBe("0");
   });
 });
 

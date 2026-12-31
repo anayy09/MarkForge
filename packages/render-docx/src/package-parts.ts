@@ -13,7 +13,6 @@ import {
   attr,
   childElements,
   childNamed,
-  descendantsNamed,
   encodeEntities,
   isElement,
   parseRelationships,
@@ -24,6 +23,7 @@ import {
   type Relationship,
   type XmlElement,
 } from "@markforge/ooxml";
+import { cleanPart, cleanSection, cleanSettings, safeRelationship, type LeftOut } from "./template-safety.js";
 
 export const DECLARATION = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`;
 const OFFICE_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -116,8 +116,7 @@ const wordContentType = (kind: string): string =>
 
 /** What of a template is its look. The rest belongs to the document it was. */
 const KEPT_FROM_TEMPLATE = new Set([
-  "styles", "stylesWithEffects", "numbering", "settings", "webSettings", "fontTable", "theme",
-  "header", "footer", "footnotes", "endnotes", "customXml", "printerSettings",
+  "styles", "numbering", "settings", "fontTable", "theme", "header", "footer", "footnotes", "endnotes", "customXml",
 ]);
 
 export class DocxPackage {
@@ -129,8 +128,6 @@ export class DocxPackage {
   readonly templateSection: XmlElement | undefined;
   /** Page colour. */
   readonly background: string;
-  /** Prefix declarations of the template's own document part, for the markup kept from it. */
-  readonly templateNamespaces: Readonly<Record<string, string>>;
 
   private constructor(private readonly pkg: OpcPackage, diagnostics: DiagnosticBag | undefined) {
     const types = pkg.xml(Part.CONTENT_TYPES);
@@ -148,9 +145,6 @@ export class DocxPackage {
     const root = pkg.xml(this.documentPath);
     const body = root ? childNamed(root, "body") : undefined;
     this.templateSection = body ? childElements(body).filter((el) => el.local === "sectPr").at(-1) : undefined;
-    this.templateNamespaces = Object.fromEntries(
-      Object.entries(root?.attrs ?? {}).filter(([k]) => k.startsWith("xmlns:") || k === "mc:Ignorable"),
-    );
     const colour = root && childNamed(root, "background") ? attr(childNamed(root, "background")!, "color") : undefined;
     this.background = colour !== undefined && /^[0-9A-Fa-f]{6}$/.test(colour) ? `<w:background w:color="${colour}"/>` : "";
     if (diagnostics) this.keepOnlyTheLook(diagnostics);
@@ -187,43 +181,64 @@ export class DocxPackage {
   }
 
   private keepOnlyTheLook(diagnostics: DiagnosticBag): void {
-    const inSection = new Set<string>();
-    if (this.templateSection) {
-      for (const el of [this.templateSection, ...descendantsNamed(this.templateSection, "headerReference"), ...descendantsNamed(this.templateSection, "footerReference"), ...descendantsNamed(this.templateSection, "printerSettings")]) {
-        const id = el.attrs["r:id"];
-        if (id) inSection.add(id);
-      }
-    }
     const rels = this.relationshipsOf(this.documentPath);
-    const usesData = (): boolean => rels.all().some((r) => {
-      const xml = /^(header|footer)$/.test(kindOf(r)) ? this.pkg.text(resolveTarget(this.documentPath, r.target)) : undefined;
-      return xml?.includes("<w:dataBinding") === true;
-    });
-    const bound = usesData();
+    const inSection = new Set(
+      (this.templateSection ? childElements(this.templateSection) : [])
+        .filter((el) => /^(header|footer)Reference$/.test(el.local)).map((el) => el.attrs["r:id"] ?? ""),
+    );
+    // A letterhead can show facts kept in a part of their own, and only then is that part needed.
+    const bound = rels.all().some((r) => /^(header|footer)$/.test(kindOf(r)) && this.pkg.text(resolveTarget(this.documentPath, r.target))?.includes("dataBinding") === true);
     const gone = rels.remove((r) => {
       const kind = kindOf(r);
-      if (kind === "header" || kind === "footer" || kind === "printerSettings") return !inSection.has(r.id);
-      if (kind === "customXml" && !bound) return true;
-      return !KEPT_FROM_TEMPLATE.has(kind) || !this.pkg.has(resolveTarget(this.documentPath, r.target));
+      if (r.targetMode === "External" || !KEPT_FROM_TEMPLATE.has(kind)) return true;
+      if (kind === "header" || kind === "footer") return !inSection.has(r.id);
+      return (kind === "customXml" && !bound) || !this.pkg.has(resolveTarget(this.documentPath, r.target));
     });
 
     const dropped: string[] = [];
-    if (gone.some((r) => /vba/i.test(kindOf(r))) || this.pkg.has("word/vbaProject.bin")) dropped.push("its macros");
-    if (parseRootKinds(this.pkg).some((k) => /ui.*extensib/i.test(k))) dropped.push("its custom toolbar");
+    if (gone.some((r) => /vba/i.test(kindOf(r))) || this.pkg.has("word/vbaProject.bin")) dropped.push("macros");
+    if (parseRootKinds(this.pkg).some((k) => /ui.*extensib/i.test(k))) dropped.push("a custom toolbar");
     const settingsPath = this.partOfKind("settings");
     if (settingsPath) {
-      const links = this.relationshipsOf(settingsPath).remove((r) => /^(attachedTemplate|mailMerge|recipientData|transform)/i.test(kindOf(r)));
-      if (links.some((r) => /^attachedTemplate/i.test(kindOf(r)))) dropped.push("its link to another template file");
-      if (links.some((r) => !/^attachedTemplate/i.test(kindOf(r)))) dropped.push("its mail merge source");
+      const links = this.relationshipsOf(settingsPath).remove(() => true);
+      if (links.some((r) => kindOf(r) === "attachedTemplate")) dropped.push("a link to another template file");
+      if (links.some((r) => /^(mailMerge|recipientData)/.test(kindOf(r)))) dropped.push("a mail merge source");
       const settings = this.pkg.xml(settingsPath);
-      if (settings && (childNamed(settings, "documentProtection") || childNamed(settings, "writeProtection"))) dropped.push("its editing lock");
+      if (settings && (childNamed(settings, "documentProtection") || childNamed(settings, "writeProtection"))) dropped.push("an editing lock");
     }
+
+    const left: LeftOut = new Set();
+    for (const r of rels.all()) this.makeSafe(kindOf(r), resolveTarget(this.documentPath, r.target), left);
+    for (const kind of Object.keys(CONTENT_TYPE)) {
+      const path = kind === "document" ? undefined : this.partOfKind(kind);
+      if (path !== undefined && !rels.byKind(kind)) this.makeSafe(kind, path, left);
+    }
+    if (this.templateSection) cleanSection(this.templateSection, new Set(rels.all().map((r) => r.id)));
+    dropped.push(...left);
+
     if (dropped.length > 0) {
+      const list = dropped.length === 1 ? dropped[0]! : `${dropped.slice(0, -1).join(", ")} and ${dropped.at(-1)!}`;
       diagnostics.info(
         DiagnosticCode.RENDER_TEMPLATE_PART_DROPPED,
-        `The style document's look was used, but ${dropped.join(" and ")} ${dropped.length === 1 && !dropped[0]!.endsWith("macros") ? "was" : "were"} left out of the new file.`,
+        `The style document's look was used, without what it had that could act on its own or reach outside the file: ${list}.`,
       );
     }
+  }
+
+  /**
+   * Leaves a kept part nothing but what draws the page, and writes it out again: what Word reads
+   * is then exactly what was looked at here.
+   */
+  private makeSafe(kind: string, path: string, left: LeftOut): void {
+    const rels = this.relationshipsOf(path);
+    const safe = rels.all().flatMap((r) => safeRelationship(kind, kindOf(r), r, left) ?? []);
+    this.rels.set(path, new Relationships(safe));
+    // Settings are gone through one by one when they are written.
+    if (kind === "settings" || kind === "customXml") return;
+    const root = this.pkg.xml(path);
+    if (!root) return;
+    cleanPart(root, new Set(safe.map((r) => r.id)), left);
+    this.pkg.set(path, `${DECLARATION}${serializeElement(root)}`);
   }
 
   has(path: string): boolean {
@@ -363,9 +378,7 @@ export function writeSettings(pkg: DocxPackage): void {
     pkg.setPart("settings", Part.SETTINGS, SETTINGS);
     return;
   }
-  // `view` is how its author last looked at it; protection would lock the reader out.
-  const drop = new Set(["attachedTemplate", "mailMerge", "writeProtection", "documentProtection", "view", "docVars"]);
-  root.children = root.children.filter((c) => !isElement(c) || !drop.has(c.local));
+  cleanSettings(root);
   for (const [list, item, kind] of [["footnotePr", "footnote", "footnotes"], ["endnotePr", "endnote", "endnotes"]] as const) {
     const notesPath = pkg.partOfKind(kind);
     const notes = notesPath === undefined ? undefined : pkg.xml(notesPath);

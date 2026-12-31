@@ -84,6 +84,12 @@ const MONO = fonts("Consolas");
 const BOLD = "<w:b/><w:bCs/>";
 const MUTED = "595959";
 
+/**
+ * Where a quotation's text starts. The line beside it stands this far away, which puts it at the
+ * edge of the page's text: the one place Word also draws it for an equation, whatever its indent.
+ */
+export const QUOTE_INDENT = 260;
+
 /** GitHub's five alert colours, which are the ones a reader of `> [!WARNING]` has seen. */
 const CALLOUTS: readonly (readonly [string, string, string])[] = [
   ["note", "Callout Note", "0969DA"],
@@ -115,7 +121,7 @@ export function lookStyles(look: DocumentLook): Map<string, StyleDefinition> {
   const character = (role: string, name: string, rPr: string, priority = 99): void => {
     out.set(role, { id: idOf(name), name, kind: "character", rPr, priority });
   };
-  const bar = (hex: string): string => `<w:pBdr><w:left w:val="single" w:sz="24" w:space="10" w:color="${hex}"/></w:pBdr>`;
+  const bar = (hex: string): string => `<w:pBdr><w:left w:val="single" w:sz="24" w:space="${QUOTE_INDENT / 20}" w:color="${hex}"/></w:pBdr>`;
 
   paragraph("normal", "Normal", { priority: 0, gallery: true, pPr: spacing(0, 0) });
   character("defaultParagraphFont", "Default Paragraph Font", "", 1);
@@ -155,11 +161,11 @@ export function lookStyles(look: DocumentLook): Map<string, StyleDefinition> {
     priority: 29, gallery: true,
     ...(s.quoteBar === undefined
       ? { pPr: `${spacing(40, s.bodyAfter + 40, s.line)}<w:ind w:left="560" w:right="560"/>`, rPr: `<w:i/><w:iCs/>${color("333333")}` }
-      : { pPr: `${bar(s.quoteBar)}${spacing(100, 40, s.line)}<w:ind w:left="280"/>`, rPr: color("444444") }),
+      : { pPr: `${bar(s.quoteBar)}${spacing(100, 40, s.line)}<w:ind w:left="${QUOTE_INDENT}"/>`, rPr: color("444444") }),
   });
   for (const [kind, name, hex] of CALLOUTS) {
     paragraph(`admonition:${kind}`, name, {
-      priority: 30, pPr: `${bar(s.colouredCallouts ? hex : "7F7F7F")}${spacing(100, 40, s.line)}<w:ind w:left="280"/>`,
+      priority: 30, pPr: `${bar(s.colouredCallouts ? hex : "7F7F7F")}${spacing(100, 40, s.line)}<w:ind w:left="${QUOTE_INDENT}"/>`,
     });
   }
   character("admonitionLabel", "Callout Label", BOLD);

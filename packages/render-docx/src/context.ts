@@ -9,7 +9,7 @@ import {
   type MarkForgeDocument,
 } from "@markforge/ir";
 import type { DocumentEquations } from "@markforge/math";
-import { attr, boolVal, childNamed, childrenNamed, firstByPath, val, type XmlElement } from "@markforge/ooxml";
+import { attr, boolVal, childNamed, childrenNamed, encodeEntities, firstByPath, val, type XmlElement } from "@markforge/ooxml";
 import { lookStyles, styleXml, type StyleDefinition } from "./looks.js";
 import { NumberingTable } from "./numbering.js";
 import { fragment, type DocxPackage, type Relationships } from "./package-parts.js";
@@ -182,8 +182,12 @@ export class StyleBook {
     this.chosen.set(role, id);
     const level = /^heading:(\d)$/.exec(role);
     const shallower = level ? this.nearestHeading(Number(level[1])) : undefined;
+    // The title of a contents list looks like the template's own headings, and is not one of them.
+    const isContents = role === "tocHeading" && this.nearestHeading(2) !== undefined;
     const own: StyleDefinition =
-      shallower === undefined
+      isContents
+        ? { ...def, basedOn: "heading:1", pPr: `<w:keepNext/><w:numPr><w:numId w:val="0"/></w:numPr><w:outlineLvl w:val="9"/>`, rPr: "" }
+      : shallower === undefined
         ? def
         // A Heading 4 for a template that stops at 3 looks like its Heading 3, not like ours.
         : { ...def, basedOn: shallower, pPr: `<w:outlineLvl w:val="${Number(level![1]) - 1}"/>`, rPr: "" };
@@ -267,7 +271,18 @@ export class StyleBook {
     });
     const style = val(left);
     if (!left || style === undefined || style === "none" || style === "nil") return undefined;
-    return { style, size: attr(left, "sz") ?? "4", space: Number(attr(left, "space") ?? "0") || 0, color: attr(left, "color") ?? "auto" };
+    // Copied into markup of our own, so escaped: a template may write anything here.
+    const plain = (name: string, fallback: string): string => encodeEntities(attr(left, name) ?? fallback);
+    return { style: encodeEntities(style), size: plain("sz", "4"), space: Number(attr(left, "space") ?? "0") || 0, color: plain("color", "auto") };
+  }
+
+  /** Whether the style puts a number before its paragraphs. */
+  isNumbered(id: string | undefined): boolean {
+    const numId = this.inherited(id, (style) => {
+      const numbering = paragraphProperty(style, "numPr");
+      return numbering ? val(childNamed(numbering, "numId")) : undefined;
+    });
+    return numId !== undefined && numId !== "0";
   }
 
   /** Whether the user named a style for this role. */
@@ -283,7 +298,8 @@ export class StyleBook {
   color(id: string | undefined): string | undefined {
     return this.inherited(id, (style) => {
       const rPr = childNamed(style, "rPr");
-      return rPr ? val(childNamed(rPr, "color")) : undefined;
+      const color = rPr ? val(childNamed(rPr, "color")) : undefined;
+      return color === undefined ? undefined : encodeEntities(color);
     });
   }
 

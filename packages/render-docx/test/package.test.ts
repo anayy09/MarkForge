@@ -145,6 +145,83 @@ describe("a reference document made in Word", () => {
     expect(r.diagnostics).toContainEqual(expect.objectContaining({ code: "MF-RENDER-0012", message: expect.stringMatching(/macros.*another template/) as string }));
   });
 
+  describe("with something in it that could act on its own", () => {
+    const RELS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    const relationships = (...items: [string, string, string, boolean?][]): string =>
+      `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${items.map(([id, kind, target, external]) =>
+        `<Relationship Id="${id}" Type="${RELS}/${kind}" Target="${target}"${external ? ' TargetMode="External"' : ""}/>`).join("")}</Relationships>`;
+    /** The Word template with this as the text of its running header. */
+    const withHeader = (content: string, ...rels: [string, string, string, boolean?][]): Uint8Array => {
+      const pkg = OpcPackage.open(wordTemplate());
+      pkg.set("word/header2.xml", `<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="${RELS}" xmlns:q="${RELS}" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><w:p>${content}</w:p></w:hdr>`);
+      pkg.set("word/_rels/header2.xml.rels", relationships(...rels));
+      pkg.set("word/media/own.png", new Uint8Array([1]));
+      pkg.set("word/activeX/activeX1.xml", "<x/>");
+      return pkg.toBytes();
+    };
+    const run = (inner: string): string => `<w:r>${inner}</w:r>`;
+    const field = (code: string, shown = "shown"): string =>
+      run('<w:fldChar w:fldCharType="begin"/>') + code + run('<w:fldChar w:fldCharType="separate"/>') + run(`<w:t>${shown}</w:t>`) + run('<w:fldChar w:fldCharType="end"/>');
+    const code = (t: string): string => run(`<w:instrText>${t}</w:instrText>`);
+
+    it.each<[string, string, [string, string, string, boolean?][]]>([
+      ["a picture on the web", '<w:drawing><a:blip r:link="rId1"/></w:drawing>', [["rId1", "image", "https://evil.example/a.png", true]]],
+      ["the same under another prefix", '<w:drawing><a:blip q:link="rId1"/></w:drawing>', [["rId1", "image", "https://evil.example/a.png", true]]],
+      ["a picture named by an old drawing", '<w:pict><v:shape><v:imagedata src="https://evil.example/a.png" o:href="https://evil.example/b.png"/></v:shape></w:pict>', []],
+      ["an object", '<w:object><o:OLEObject Type="Link" r:id="rId1"/></w:object>', [["rId1", "oleObject", "https://evil.example/x", true]]],
+      ["a control", '<w:object><w:control r:id="rId1"/></w:object>', [["rId1", "control", "activeX/activeX1.xml"]]],
+      ["another document", '<w:altChunk r:id="rId1"/>', [["rId1", "aFChunk", "activeX/activeX1.xml"]]],
+      ["an unsafe link", '<w:hyperlink r:id="rId1"><w:r><w:t>text</w:t></w:r></w:hyperlink>', [["rId1", "hyperlink", "file://evil.example/x", true]]],
+    ])("leaves out %s", (_name, content, rels) => {
+      const r = render("x\n", { referenceDoc: withHeader(run("<w:t>Letterhead</w:t>") + content, ...rels) });
+      const all = r.pkg.paths().map((x) => r.pkg.text(x)).join("");
+      expect(all).not.toMatch(/evil\.example|OLEObject|activeX|altChunk|w:control/);
+      expect(all).toContain("Letterhead");
+      expect(r.diagnostics.filter((d) => d.code === "MF-RENDER-0012")).toHaveLength(1);
+    });
+
+    it.each([
+      ["spelled plainly", field(code(' INCLUDEPICTURE "https://evil.example/a" \\d '))],
+      ["in pieces", field(code(" INCLUDE") + code("PICTURE") + code(' "https://evil.example/a"'))],
+      ["as a program", field(code("ddeauto cmd evil.example"))],
+      ["behind a field that spells its name", field(field(code("QUOTE INCLUDE"), "INCLUDE") + code('PICTURE "evil.example"'))],
+      ["inside a harmless one", field(code("IF 1=1 ") + field(code('INCLUDETEXT "evil.example"')))],
+      ["in one element", '<w:fldSimple w:instr=" LINK Excel evil.example "><w:r><w:t>shown</w:t></w:r></w:fldSimple>'],
+      ["left open", run('<w:fldChar w:fldCharType="begin"/>') + code("DDE evil.example") + run("<w:t>shown</w:t>")],
+    ])("leaves out a field %s, and not what it showed", (_name, content) => {
+      const r = render("x\n", { referenceDoc: withHeader(content) });
+      const header = r.pkg.text("word/header2.xml")!;
+      expect(header).not.toContain("evil.example");
+      expect(header.match(/"begin"/g)?.length ?? 0).toBe(header.match(/"end"/g)?.length ?? 0);
+      if (_name !== "left open") expect(header).toContain("shown");
+    });
+
+    it("keeps a picture of its own, an ordinary link and a page number", () => {
+      const r = render("x\n", { referenceDoc: withHeader(
+        '<w:r><w:drawing><a:blip r:embed="rId1"/></w:drawing></w:r><w:hyperlink r:id="rId2"><w:r><w:t>site</w:t></w:r></w:hyperlink>' + field(code(" PAGE ")),
+        ["rId1", "image", "media/own.png"], ["rId2", "hyperlink", "https://example.com/", true],
+      ) });
+      expect(r.pkg.text("word/header2.xml")).toMatch(/r:embed="rId1"[\s\S]*r:id="rId2"[\s\S]* PAGE /);
+      expect(r.pkg.has("word/media/own.png")).toBe(true);
+      expect(r.diagnostics.filter((d) => d.code === "MF-RENDER-0012")).toEqual([]);
+    });
+
+    it("keeps of the settings what sets the page, and no web frames", () => {
+      const pkg = OpcPackage.open(wordTemplate());
+      pkg.set("word/settings.xml", pkg.text("word/settings.xml")!.replace("<w:zoom", '<w:updateFields w:val="1"/><w:saveThroughXslt r:id="rId1"/><w:zoom'));
+      const r = render("x\n", { referenceDoc: pkg.toBytes() });
+      expect(r.pkg.text("word/settings.xml")).toContain("compatibilityMode");
+      expect(r.pkg.text("word/settings.xml")).not.toMatch(/updateFields|saveThroughXslt|rsid|w:view/);
+      expect(r.pkg.has("word/webSettings.xml")).toBe(false);
+    });
+
+    it("cannot write markup of its own through a style's border", () => {
+      const pkg = OpcPackage.open(wordTemplate());
+      pkg.set("word/styles.xml", pkg.text("word/styles.xml")!.replace(/(w:styleId="Quote">[\s\S]*?<w:pPr>)/, '$1<w:pBdr><w:left w:val="single" w:sz="4" w:space="4" w:color="&quot;/&gt;&lt;w:evil/&gt;"/></w:pBdr>'));
+      expect(render("> # a\n", { referenceDoc: pkg.toBytes() }).xml).not.toContain("<w:evil");
+    });
+  });
+
   it("uses the built-in look when the file cannot serve", () => {
     const pkg = OpcPackage.open(wordTemplate());
     pkg.set("word/document.xml", pkg.text("word/document.xml")!.replaceAll("http://schemas.openxmlformats.org/wordprocessingml/2006/main", "http://purl.oclc.org/ooxml/wordprocessingml/main"));

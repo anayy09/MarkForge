@@ -1,9 +1,10 @@
 /** Text and everything that sits in a line of it. */
 import { DiagnosticCode, textContent, type AnyNode } from "@markforge/ir";
-import { encodeEntities, parseXml, decodeEntities, type XmlElement } from "@markforge/ooxml";
+import { childElements, encodeEntities, parseXml, decodeEntities, serializeElement, type XmlElement } from "@markforge/ooxml";
 import { isOnlyDefinitions, ommlToTex, replaceReferences, texToOmml } from "@markforge/math";
 import { report, type Note, type RenderContext } from "./context.js";
 import { drawingFor } from "./images.js";
+import { linkTarget } from "./links.js";
 import { NAMESPACES } from "./package-parts.js";
 
 export interface InlineFormat {
@@ -179,28 +180,6 @@ function revisionAttrs(node: AnyNode): string {
 
 // --- Links -----------------------------------------------------------------
 
-const ALLOWED_SCHEMES = new Set(["http", "https", "mailto", "tel", "ftp"]);
-
-/** The address to write, or why there is none. Exported for its tests. */
-export function linkTarget(url: string): { target: string } | { blocked: string } {
-  // Browsers ignore these inside an address, so `java\nscript:` has to be seen for what it is.
-  // eslint-disable-next-line no-control-regex
-  const clean = url.trim().replace(/[\u0000-\u001f\u007f]/g, "");
-  if (clean === "") return { blocked: "it has no address" };
-  const scheme = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(clean)?.[1]?.toLowerCase();
-  if (scheme !== undefined && !ALLOWED_SCHEMES.has(scheme)) return { blocked: `addresses starting with "${scheme}:" are not safe to open from a document` };
-  // Word reads `//host` as a network share and would sign in to it.
-  if (/^\/\//.test(clean)) return { target: escapeUrl(`https:${clean}`) };
-  if (/^[\\/]{2}/.test(clean)) return { blocked: "it points at a network share" };
-  return { target: escapeUrl(clean) };
-}
-
-/** Characters no address may hold. Word calls the whole file corrupt over some of them. */
-const escapeUrl = (url: string): string =>
-  url
-    .replace(/%(?![0-9A-Fa-f]{2})/g, "%25")
-    .replace(/[\s"<>\\^`{|}]/g, (c) => encodeURIComponent(c));
-
 function link(node: AnyNode, children: readonly AnyNode[], ctx: RenderContext, format: InlineFormat): string {
   const url = stringOf(node, "url");
   const label = textContent(node) || url;
@@ -328,15 +307,24 @@ function wordEquation(omml: string, ownParagraph: boolean): string | undefined {
   } catch {
     return undefined;
   }
-  if (root.name !== "m:oMath" && root.name !== "m:oMathPara") return undefined;
-  for (const [, prefix] of omml.matchAll(/[<\s/]([A-Za-z][\w.-]*):[A-Za-z]/g)) {
-    if (prefix !== "xml" && prefix !== "xmlns" && !(`xmlns:${prefix}` in NAMESPACES)) return undefined;
-  }
-  // References to other parts of the file it came from would dangle here.
-  if (/\sr:\w+=/.test(omml)) return undefined;
-  if (ownParagraph) return root.name === "m:oMath" ? `<m:oMathPara>${omml}</m:oMathPara>` : omml;
-  if (root.name === "m:oMath") return omml;
-  return omml.replace(/^[\s\S]*?(?=<m:oMath[\s>/])/, "").replace(/<\/m:oMathPara>\s*$/, "");
+  if ((root.name !== "m:oMath" && root.name !== "m:oMathPara") || !isOnlyMaths(root)) return undefined;
+  if (ownParagraph) return root.name === "m:oMath" ? `<m:oMathPara>${serializeElement(root)}</m:oMathPara>` : serializeElement(root);
+  if (root.name === "m:oMath") return serializeElement(root);
+  return childElements(root).filter((el) => el.name === "m:oMath").map(serializeElement).join("");
+}
+
+/**
+ * Whether markup says an equation and nothing else.
+ *
+ * Word allows a run in an equation to hold whatever a run elsewhere may: a field that starts a
+ * program, a drawing, a reference to a part that is not here. An equation needs its own elements,
+ * plain text, and how the text looks.
+ */
+function isOnlyMaths(el: XmlElement, inLook = false): boolean {
+  const names = Object.entries(el.attrs).every(([name, value]) =>
+    /^(m|w):[A-Za-z]+$/.test(name) || name === "xml:space" || ((name === "xmlns:m" || name === "xmlns:w") && NAMESPACES[name] === value));
+  const known = inLook ? /^w:[A-Za-z]+$/.test(el.name) && el.children.length === 0 : /^m:[A-Za-z]+$/.test(el.name) || el.name === "w:rPr" || el.name === "w:t";
+  return names && known && childElements(el).every((child) => isOnlyMaths(child, inLook || el.name === "w:rPr"));
 }
 
 // --- Footnotes -------------------------------------------------------------

@@ -49,7 +49,7 @@ describe("lists", () => {
     expect(by("one").number).toBeDefined();
     expect(by("two").number).toBe(by("one").number);
     for (const t of ["more", "code", "quote"]) expect(by(t).number, t).toBeUndefined();
-    expect([by("more").left, by("code").left, by("quote").left]).toEqual([720, 720 + 140, 720 + 280]);
+    expect([by("more").left, by("code").left, by("quote").left]).toEqual([720, 720 + 140, 720 + 260]);
   });
 
   it("indents a table in an item", () => {
@@ -117,11 +117,19 @@ describe("quotations and callouts", () => {
     const r = render("> outer\n>\n> > inner\n>\n> - item\n>\n> ```\n> code\n> ```\n");
     const by = (t: string) => r.paragraphs.find((x) => x.text === t)!;
     expect([by("outer").style, by("inner").style]).toEqual(["BlockText", "BlockText"]);
-    expect([by("outer").left, by("inner").left]).toEqual([undefined, 560]);
-    expect(by("item")).toMatchObject({ style: "ListParagraph", left: 280 + 360 });
-    expect(by("code")).toMatchObject({ style: "SourceCode", left: 280 + 140 });
+    expect([by("outer").left, by("inner").left]).toEqual([undefined, 520]);
+    expect(by("item")).toMatchObject({ style: "ListParagraph", left: 260 + 360 });
+    expect(by("code")).toMatchObject({ style: "SourceCode", left: 260 + 140 });
     // The line beside the quotation goes on beside the list.
     expect(descendantsNamed(by("item").el, "pBdr")).toHaveLength(1);
+  });
+
+  it("draws the line beside an equation in the same place", () => {
+    const line = (r: ReturnType<typeof render>) => r.paragraphs.filter((x) => descendantsNamed(x.el, "oMath").length > 0).map((x) => descendantsNamed(x.el, "pBdr").flatMap(childElements).map((e) => [val(e), attr(e, "space")]));
+    // Word measures it from the page's edge here, where the quotation's own line stands too.
+    expect(line(render("> a\n>\n> $$\n> x\n> $$\n"))).toEqual([[["single", "0"]]]);
+    // It cannot be drawn further in, so an inner quotation has none rather than one out of place.
+    expect(line(render("> > a\n> >\n> > $$\n> > x\n> > $$\n"))).toEqual([[["nil", undefined]]]);
   });
 
   it("writes an alert with its label and keeps its lists in it", () => {
@@ -145,6 +153,11 @@ describe("code", () => {
     expect(attr(descendantsNamed(r.body, "bookmarkStart")[0]!, "name")).toBe("_MF_code_1_c_x2b_x2b");
     const style = serializeElement(styleElement(r, "SourceCode"));
     for (const part of ["<w:noProof/>", "<w:shd ", "<w:pBdr>"]) expect(style).toContain(part);
+  });
+
+  it("moves to the next page whole when it is short", () => {
+    const kept = (lines: number): number => descendantsNamed(render(docOf({ type: "code", value: "x\n".repeat(lines - 1) + "x" })).body, "keepNext").length;
+    expect([kept(1), kept(6), kept(80)]).toEqual([0, 5, 0]);
   });
 
   it("keeps two blocks in a row apart", () => {
@@ -191,6 +204,35 @@ describe("tables", () => {
     const r = render(docOf(table([Array.from({ length: 70 }, (_, i) => cell(`c${i}`))])));
     expect(widths(r)).toHaveLength(63);
     expect(textOf(r.body)).toContain("c69");
+  });
+
+  it("holds a table with an address no column could fit to its widths", () => {
+    const url = `https://example.com/${"segment/".repeat(20)}`;
+    const r = render(docOf(table([[cell("a"), cell(url), cell("last")]])));
+    expect(val(descendantsNamed(r.body, "tblLayout")[0]) ?? attr(descendantsNamed(r.body, "tblLayout")[0]!, "type")).toBe("fixed");
+    expect(widths(r).reduce((a, b) => a + b, 0)).toBe(9360);
+    expect(descendantsNamed(render(docOf(table([[cell("a"), cell("b")]]))).body, "tblLayout")).toEqual([]);
+  });
+
+  it("takes time in proportion to the size of a table wider than Word's limit", () => {
+    const row = (): object[] => Array.from({ length: 100 }, () => cell("1"));
+    const started = performance.now();
+    render(docOf(table(Array.from({ length: 600 }, row))));
+    // 0.7 s when written, and over a minute while every cell past the limit searched all the others.
+    expect(performance.now() - started).toBeLessThan(15000);
+  });
+
+  it("leaves out a heading row with nothing in it", () => {
+    const r = render("| | |\n|---|---|\n| Signature | Date |\n| Name | Title |\n");
+    expect(descendantsNamed(r.body, "tr")).toHaveLength(2);
+    expect(attr(descendantsNamed(r.body, "tblLook")[0]!, "firstRow")).toBe("0");
+    // One that is all there is stays, and so does one with a picture and no words.
+    expect(descendantsNamed(render("| | |\n|---|---|\n").body, "tr")).toHaveLength(1);
+    expect(descendantsNamed(render("| ![](x.png) |\n|---|\n| a |\n").body, "tr")).toHaveLength(2);
+  });
+
+  it("does not let the line beside a quotation touch it", () => {
+    expect(render("| a |\n|---|\n| 1 |\n\n> quote\n").paragraphs.map((x) => x.style)).toEqual(["TableText", "TableText", "TableSeparator", "BlockText"]);
   });
 
   it("leaves space before the paragraph after it", () => {

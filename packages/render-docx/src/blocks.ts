@@ -3,7 +3,8 @@ import { DiagnosticCode, textContent, type AnyNode } from "@markforge/ir";
 import { encodeEntities } from "@markforge/ooxml";
 import { headingLevel, report, type RenderContext } from "./context.js";
 import { equation, htmlText, isRtl, renderInline, stringOf, textRuns, unknownText, type InlineFormat } from "./inline.js";
-import { codeTabs } from "./looks.js";
+import { QUOTE_INDENT, codeTabs } from "./looks.js";
+import { numberBelow } from "./equation-width.js";
 import { DEEPEST_LEVEL, LIST_INDENT, LIST_STEP, type ListKind } from "./numbering.js";
 import { renderTable } from "./tables.js";
 
@@ -42,6 +43,8 @@ interface ParagraphBlock {
   keepNext?: boolean;
   pageBreakBefore?: boolean;
   tabs?: string;
+  /** Holds a displayed equation, which Word places without regard to indents. */
+  equation?: boolean;
 }
 
 export type Block = ParagraphBlock | { kind: "table" | "raw"; xml: string };
@@ -53,7 +56,6 @@ const AFTER_TABLE = 200;
  * too, so the style leaves that space out and the next paragraph brings it.
  */
 const AFTER_QUOTE = 160;
-const QUOTE_STEP = 280;
 
 export function paragraph(role: string, runs: string, flow: Flow, ctx: RenderContext, extra: Partial<ParagraphBlock> = {}): ParagraphBlock {
   // In a quotation the text's own style is the one that sets the indent, already in `left`.
@@ -97,12 +99,13 @@ function sideLine(p: ParagraphBlock, ctx: RenderContext): string {
   const quote = p.flow.quote;
   if (!quote || p.role === "code") return "";
   const edge = p.left - p.hanging;
-  if (p.role === quote.role && edge === quote.left && !p.rtl) return "";
+  if (p.role === quote.role && edge === quote.left && !p.rtl && !p.equation) return "";
   const bar = ctx.styles.bar(ctx.styles.id(quote.role));
   if (!bar) return "";
-  const space = Math.max(0, bar.space + Math.round((edge - quote.left) / 20));
+  // For an equation Word measures from the edge of the page's text instead.
+  const space = bar.space + Math.round(((p.equation ? 0 : edge) - quote.left) / 20);
   // As far as Word can draw it from the text. A line in the wrong place is worse than none.
-  if (space > 31) return "";
+  if (space < 0 || space > 31) return p.role === quote.role ? '<w:pBdr><w:left w:val="nil"/></w:pBdr>' : "";
   const line = (side: string): string => `<w:${side} w:val="${bar.style}" w:sz="${bar.size}" w:space="${space}" w:color="${bar.color}"/>`;
   // Word keeps "left" on the left here, while the text starts from the right.
   return `<w:pBdr>${p.rtl ? `<w:left w:val="nil"/>${line("right")}` : line("left")}</w:pBdr>`;
@@ -120,6 +123,8 @@ export function append(out: Block[], added: readonly Block[], ctx: RenderContext
   for (const block of added) {
     const last = out.at(-1);
     if (last?.kind === "table" && block.kind === "table") out.push(separator(ctx, 140));
+    // The line beside a quotation would start in the space above it, touching the table.
+    else if (last?.kind === "table" && block.kind === "paragraph" && block.flow.quote && !block.flow.confined && ctx.styles.bar(ctx.styles.id(block.flow.quote.role))) out.push(separator(ctx, 100));
     else if (last && last.kind !== "paragraph" && block.kind === "paragraph" && block.role !== "tableSeparator" && !block.role.startsWith("heading:") && !block.flow.confined) {
       block.before = Math.max(block.before ?? 0, AFTER_TABLE);
     }
@@ -257,7 +262,16 @@ function captionOf(node: AnyNode): string {
 
 function mathParagraph(node: AnyNode, flow: Flow, ctx: RenderContext, role = textRole(flow)): Block[] {
   const runs = equation(node, ctx, formatOf(flow), true);
-  return runs === "" ? [] : [paragraph(role, runs, flow, ctx)];
+  if (runs === "") return [];
+  if (!runs.startsWith("<m:")) return [paragraph(role, runs, flow, ctx)];
+  const { points } = ctx.styles.text(ctx.styles.id(role));
+  const split = numberBelow(runs, (flow.right - flow.left) / (points * 20));
+  if (!split) return [paragraph(role, runs, flow, ctx, { equation: true })];
+  report(ctx, node, DiagnosticCode.RENDER_EQUATION_CONVERTED, `The equation numbered ${split.number} is too wide to have its number beside it, so the number is on the line below.`, "info");
+  return [
+    paragraph(role, split.equation, flow, ctx, { equation: true, keepNext: true }),
+    paragraph(role, textRuns(split.number, ctx, formatOf(flow)), flow, ctx, { align: "right" }),
+  ];
 }
 
 function renderBlock(node: AnyNode, flow: Flow, ctx: RenderContext, before: readonly Block[]): Block[] {
@@ -341,10 +355,18 @@ function renderHeading(node: AnyNode, children: readonly AnyNode[], flow: Flow, 
   const level = headingLevel(node);
   if (asked > 9) report(ctx, node, DiagnosticCode.RENDER_DEPTH_CLAMPED, `A level ${asked} heading is written as level 9, the deepest Word has.`);
   const rtl = isRtl(textContent(node));
-  const runs = renderInline(children, ctx, formatOf(flow, rtl));
-  if (runs === "") return [];
+  const format = formatOf(flow, rtl);
+  const text = renderInline(children, ctx, format);
+  if (text === "") return [];
+  const runs = headingNumber(node, level, ctx) === "" ? text : textRuns(headingNumber(node, level, ctx), ctx, format) + text;
   const bookmark = ctx.headings.get(node)?.bookmark;
   return [paragraph(`heading:${level}`, bookmark === undefined ? runs : ctx.bookmarks.around(bookmark, runs), flow, ctx, { rtl })];
+}
+
+/** The number a heading had in the document it came from, unless this one's style counts them. */
+function headingNumber(node: AnyNode, level: number, ctx: RenderContext): string {
+  const label = stringOf(node, "numberLabel").trim();
+  return label === "" || ctx.styles.isNumbered(ctx.styles.id(`heading:${level}`)) ? "" : `${label} `;
 }
 
 // --- Lists -----------------------------------------------------------------
@@ -429,7 +451,7 @@ function checkbox(checked: boolean): string {
 // --- Quotations and callouts -----------------------------------------------
 
 function quoted(role: string, opening: readonly { runs: string; rtl: boolean }[], children: readonly AnyNode[], flow: Flow, ctx: RenderContext): Block[] {
-  const left = Math.min(flow.left + (ctx.styles.indent(ctx.styles.id(role)) || QUOTE_STEP), Math.max(QUOTE_STEP, flow.right - 1440));
+  const left = Math.min(flow.left + (ctx.styles.indent(ctx.styles.id(role)) || QUOTE_INDENT), Math.max(QUOTE_INDENT, flow.right - 1440));
   const { list: _list, ...rest } = flow;
   const inner: Flow = { ...rest, left, quote: { role, left } };
   const content = renderBlocks(children, inner, ctx);
@@ -465,6 +487,9 @@ function renderCallout(node: AnyNode, children: readonly AnyNode[], flow: Flow, 
 
 // --- Code ------------------------------------------------------------------
 
+/** In lines: about half a page. */
+const SHORT_CODE = 25;
+
 /**
  * Code is one paragraph per line, which Word joins into one box. The language has nowhere to be
  * seen, so it is the name of a hidden bookmark on the first line.
@@ -478,6 +503,9 @@ function renderCode(node: AnyNode, flow: Flow, ctx: RenderContext): Block[] {
     if (flow.left > 0 && value.includes("\t")) block.tabs = codeTabs(block.left);
     return block;
   });
+
+  // Short code is read as one piece, so it moves to the next page as one.
+  if (lines.length <= SHORT_CODE) for (const line of lines.slice(0, -1)) line.keepNext = true;
 
   const n = ctx.nextCode++;
   const language = stringOf(node, "lang");
@@ -531,7 +559,8 @@ export function tableOfContents(ctx: RenderContext, options: { min?: unknown; ma
   const bound = (v: unknown, fallback: number): number => (typeof v === "number" && v >= 1 && v <= 9 ? Math.trunc(v) : fallback);
   const min = bound(options.min, 1);
   const max = Math.max(min, bound(options.max, 3));
-  const entries = [...ctx.headings.values()].filter((h) => h.level >= min && h.level <= max && h.text !== "");
+  const entries = [...ctx.headings].filter(([, h]) => h.level >= min && h.level <= max && h.text !== "")
+    .map(([node, h]) => ({ ...h, text: headingNumber(node, h.level, ctx) + h.text }));
   if (entries.length === 0) {
     report(ctx, options.node, DiagnosticCode.RENDER_CONSTRUCT_DROPPED, "The table of contents was left out, because the document has no headings to list.", "info");
     return [];
@@ -544,6 +573,7 @@ export function tableOfContents(ctx: RenderContext, options: { min?: unknown; ma
     const open = i === 0 ? `${field("begin")}<w:r><w:instrText xml:space="preserve"> TOC \\o "${min}-${max}" \\h \\z \\u </w:instrText></w:r>${field("separate")}` : "";
     return serialize(paragraph(`toc:${h.level}`, open + text + (i === entries.length - 1 ? field("end") : ""), flow, ctx, { rtl: isRtl(h.text) }), ctx);
   });
+  report(ctx, options.node, DiagnosticCode.RENDER_CONSTRUCT_DROPPED, "The table of contents lists the headings without page numbers, which only Word can work out. Right-click it in Word and choose Update Field to fill them in.", "info");
   const title = options.titled ? serialize(paragraph("tocHeading", textRuns("Contents", ctx, formatOf(flow)), flow, ctx), ctx) : "";
   return [{
     kind: "raw",

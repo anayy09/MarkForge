@@ -23,7 +23,7 @@ import { Bookmarks, StyleBook, availableStyles, indexHeadings, type RenderContex
 import { lookFontTable, lookStylesheet, type DocumentLook } from "./looks.js";
 import { indexNotes, writeNotes } from "./notes.js";
 import { NumberingTable } from "./numbering.js";
-import { DECLARATION, DocxPackage, ROOT_NAMESPACES, writeSettings } from "./package-parts.js";
+import { DECLARATION, DocxPackage, ROOT_ATTRIBUTES, writeSettings } from "./package-parts.js";
 import { coreProperties, customProperties, frontMatterOf, titleBlock } from "./properties.js";
 import { addFurniture, sectionFor, textArea, type PageSetup } from "./section.js";
 import type { AvailableStyle } from "./styles.js";
@@ -108,13 +108,7 @@ export function renderDocx(doc: MarkForgeDocument, options: DocxRenderOptions = 
   styles.reportAdded();
   reportCounts(ctx);
 
-  // What was kept of the template may use prefixes only its own document declared.
-  const { "mc:Ignorable": alsoIgnorable, ...declared } = pkg.templateNamespaces;
-  const namespaces = { ...declared, ...ROOT_NAMESPACES };
-  const ignorable = [...new Set(["w14", ...(alsoIgnorable ?? "").split(/\s+/)])].filter((p) => `xmlns:${p}` in namespaces);
-  namespaces["mc:Ignorable"] = ignorable.join(" ");
-  const attributes = Object.entries(namespaces).map(([k, v]) => ` ${k}="${v}"`).join("");
-  pkg.setDocument(`${DECLARATION}<w:document${attributes}>${pkg.background}<w:body>${blocks}${serializeElement(section)}</w:body></w:document>`);
+  pkg.setDocument(`${DECLARATION}<w:document${ROOT_ATTRIBUTES}>${pkg.background}<w:body>${blocks}${serializeElement(section)}</w:body></w:document>`);
 
   const custom = customProperties(frontMatterOf(doc));
   return {
