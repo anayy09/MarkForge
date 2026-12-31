@@ -61,17 +61,17 @@
     "@myriaddreamin/typst-ts-web-compiler": "0.7.0",
     "@myriaddreamin/typst.ts": "0.7.0",
     "@types/node": "^22.10.2",
-    "ajv": "^8.20.0",
+    "ajv": "^8.21.0",
     "ajv-formats": "^3.0.1",
-    "esbuild": "^0.28.1",
+    "esbuild": "^0.28.2",
     "fast-check": "^3.23.2",
     "json-schema-to-typescript": "^17.0.2",
-    "mammoth": "^1.12.0",
-    "markdownlint": "^0.41.1",
+    "mammoth": "^1.13.1",
+    "markdownlint": "^0.42.2",
     "pdfjs-dist": "^4.10.38",
     "typescript": "^5.7.2",
     "vitest": "^2.1.8",
-    "word-to-markdown": "0.3.0"
+    "word-to-markdown": "0.11.0"
   },
   "devDependenciesComment": "The install-script allowlist lives in pnpm-workspace.yaml (allowBuilds), not here."
 }
