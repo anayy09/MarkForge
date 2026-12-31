@@ -18,7 +18,9 @@
     "schema"
   ],
   "dependencies": {
-    "@markforge/ir": "workspace:*"
+    "@markforge/ir": "workspace:*",
+    "@markforge/math": "workspace:*",
+    "parse5": "8.1.1"
   },
   "markforge": {
     "browserTier": "eager"

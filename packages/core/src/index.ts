@@ -6,6 +6,8 @@
  * leaks into shared code. Retrofitting this later reliably fails, because `node:fs`
  * and `process.env` accrete throughout a codebase in the meantime.
  */
+import type { OutputAsset } from "@markforge/render-md";
+import { attachImages, type ImageOptions } from "./images.js";
 import {
   DiagnosticBag,
   DiagnosticCode,
@@ -169,6 +171,11 @@ export interface ConvertOptions {
   markdown?: MarkdownRenderOptions;
   docx?: Omit<DocxRenderOptions, "referenceDoc"> & { referenceDoc?: Uint8Array };
   html?: HtmlRenderOptions;
+  /**
+   * How pictures named by URL are read. `data:` addresses always work; anything else needs the
+   * host to say what it may read. See `images.ts`.
+   */
+  images?: ImageOptions;
   /** The PDF writer. Absent means this build cannot write PDFs, and `render` says so by name. */
   pdf?: { render: PdfRenderer };
   /** Collect the inference decision log for `--explain`. */
@@ -183,6 +190,11 @@ export interface ConvertResult {
   diagnostics: Diagnostic[];
   decisions: Decision[];
   explanation?: string;
+  /**
+   * Files the output points at, with paths relative to it. Markdown cannot hold a picture, so
+   * a Word document with pictures becomes a `.md` and these. Empty for every other target.
+   */
+  assets: OutputAsset[];
 }
 
 /**
@@ -284,11 +296,15 @@ export async function render(
   document: MarkForgeDocument,
   format: Format,
   options: ConvertOptions = {},
-): Promise<{ bytes: Uint8Array; diagnostics: DiagnosticBag }> {
+): Promise<{ bytes: Uint8Array; diagnostics: DiagnosticBag; assets?: OutputAsset[] }> {
   switch (format) {
     case "md": {
       const result = renderMarkdown(document, options.markdown ?? {});
-      return { bytes: new TextEncoder().encode(result.markdown), diagnostics: result.diagnostics };
+      return {
+        bytes: new TextEncoder().encode(result.markdown),
+        diagnostics: result.diagnostics,
+        assets: result.assets,
+      };
     }
     case "docx": {
       /*
@@ -384,6 +400,12 @@ export async function convert(
     }
   }
 
+  // Word and PDF embed pictures, so their bytes have to be in the document before rendering.
+  // Markdown and HTML output keep the address the author wrote.
+  if (options.to === "docx" || options.to === "pdf") {
+    all.merge(await attachImages(parsed.document, options.images ?? {}));
+  }
+
   const rendered = await render(parsed.document, options.to, options);
   all.merge(rendered.diagnostics);
 
@@ -392,6 +414,7 @@ export async function convert(
 
   const result: ConvertResult = {
     bytes: rendered.bytes, document: parsed.document, diagnostics, decisions,
+    assets: rendered.assets ?? [],
   };
   if (options.explain) result.explanation = explainDecisions(decisions);
   return result;
@@ -458,3 +481,6 @@ export type { Decision, AmbiguousDecision, HeadingTiebreaker, TiebreakAnswer } f
 export { explainDecisions } from "@markforge/infer";
 export type { PageImage, RecognizedPage, Recognizer } from "@markforge/adapters-ocr";
 export type { MarkForgeConfig } from "./generated/config.js";
+export { attachImages, inspectImage, type ImageOptions, type ImageResolver } from "./images.js";
+export type { OutputAsset } from "@markforge/render-md";
+export type { DocumentLook, PageSetup } from "@markforge/render-docx";

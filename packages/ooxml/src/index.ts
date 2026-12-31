@@ -35,6 +35,8 @@ export {
 } from "./package.js";
 export type { Relationship } from "./package.js";
 
+export { checkDocxIntegrity, relationshipsPartFor } from "./integrity.js";
+
 export {
   resolveStyle,
   readProperties,

@@ -20,6 +20,9 @@
     },
     {
       "path": "../render-md"
+    },
+    {
+      "path": "../math"
     }
   ]
 }

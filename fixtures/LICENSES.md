@@ -94,6 +94,20 @@ does not apply.
 Categories still to come: §2.12 (tracked changes and comments), §2.2 (scanned documents), and
 the rest of `../docs/CORPUS.md` §2. Their absence is a stated gap, not an oversight — see
 `../docs/CORPUS.md` §5 and `../docs/STATUS.md`.
+| edge-cases/assistant-answer.md | authored | Apache-2.0 | MarkForge | — | Pasted AI answer: numbered steps interrupted by code, `\\( \\)` maths, symbols |
+| edge-cases/blocks.md | authored | Apache-2.0 | MarkForge | — | Front matter, quotes, alerts, code, footnotes cited twice, details, page break markers |
+| edge-cases/control-characters.md | authored | Apache-2.0 | MarkForge | — | ANSI colour and control characters, which XML cannot hold and Word refuses |
+| edge-cases/html.md | authored | Apache-2.0 | MarkForge | — | HTML blocks and inline tags as README files use them; none may vanish or leave a blank paragraph |
+| edge-cases/images.md | authored | Apache-2.0 | MarkForge | — | Relative, remote, reference, linked, HTML and `data:` images |
+| edge-cases/inline.md | authored | Apache-2.0 | MarkForge | — | Inline marks, every link form, entities, escapes, breaks |
+| edge-cases/lists.md | authored | Apache-2.0 | MarkForge | — | Items holding paragraphs, code, quotes and tables; mixed nesting; restarts; task lists |
+| edge-cases/math.md | authored | Apache-2.0 | MarkForge | — | Equations in every position and delimiter, beside prices |
+| edge-cases/money.md | authored | Apache-2.0 | MarkForge | — | Dollar amounts and shell variables that are not maths |
+| edge-cases/pic.png | authored | Apache-2.0 | MarkForge | — | The picture the image cases point at, generated |
+| edge-cases/tables.md | authored | Apache-2.0 | MarkForge | — | Alignment, wide tables, merged HTML table, breaks in cells |
+| edge-cases/unclosed-math.md | authored | Apache-2.0 | MarkForge | — | One unclosed `$$` once deleted the rest of the document |
+| edge-cases/unicode.md | authored | Apache-2.0 | MarkForge | — | CJK, Arabic, Hebrew, emoji and mathematical symbols |
+| edge-cases/word-refused.md | authored | Apache-2.0 | MarkForge | — | Every construct that once produced a file Word would not open |
 
 ## Row format
 

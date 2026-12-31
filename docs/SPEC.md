@@ -142,9 +142,12 @@ for `sidecar` and `provenance`.
 | `table` | `headerRowCount: number = 1`, `headerColCount: number = 0` | Header geometry beyond GFM's single header row |
 | `code` | `lang?`, `meta?`, `filename?` | `lang`/`meta` are mdast; `filename` supports doc-tool fences |
 | `image` | `resourceId?` | Points into `document.resources` instead of inlining base64 into the *tree* (the reference project's known weakness). The bytes live on the resource table as `data` ([ADR-0022](adr/0022-resource-bytes-in-the-ir.md)) — until 2026-08-01 they lived nowhere, so every adapter discarded every image |
+| `image` | `widthPx?`, `heightPx?` | Displayed size, when the source states one (HTML `width`, DOCX `wp:extent`) |
+| `inlineMath` | `display?: boolean` | Display maths written inside a sentence |
+| `math`, `inlineMath` | `omml?: string` | The Word markup the TeX was read from, so Word to Word keeps the original ([ADR-0023](adr/0023-equations-are-tex-with-word-markup-alongside.md)) |
 | all | `id: NodeId` | Join key |
 
-**MarkForge extension node types (24).** Each is listed with the source constructs that
+**MarkForge extension node types (25).** Each is listed with the source constructs that
 produce it, because an extension type that no adapter can produce and no renderer consumes
 is dead weight.
 
@@ -159,6 +162,7 @@ is dead weight.
 | `equationBlock` | `label?`, `numberLabel?`, `notation: "tex" \| "mathml" \| "omml"`, `source: string` | DOCX OMML, PDF math, MD `$$` |
 | `descriptionList`, `descriptionTerm`, `descriptionDetails` | — | DOCX definition styles, HTML `<dl>`, Pandoc-flavour MD |
 | `textBox` | `anchor: "inline" \| "floating"` | DOCX `wps:txbx`, PPTX shapes |
+| `tableOfContents` | `minLevel?`, `maxLevel?`, `marker?` | MD `[TOC]`, DOCX `TOC` field. A request, not a copy: the entries come from the headings when a renderer writes them |
 | `pageBreak`, `columnBreak` | — | Explicit breaks; distinct from spacing whitespace |
 | `slide` | `slideNumber`, `layout?`, `title?`, `notes?: Root` | PPTX |
 | `sheet` | `name`, `index`, `usedRange?` | XLSX; wraps a `table` |

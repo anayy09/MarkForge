@@ -79,10 +79,30 @@ export interface MarkdownRenderOptions {
    *   downstream tool needs one table syntax rather than two.
    */
   tables?: "auto" | "gfm" | "html";
+  /**
+   * What to do with pictures carried by the document. `files` returns them as `assets` and
+   * links to them; `embed` writes `data:` addresses; `omit` keeps only the description.
+   */
+  images?: "files" | "embed" | "omit";
+  /** Folder name for `images: "files"`, relative to the Markdown. */
+  imageDir?: string;
+  /** Write reviewer comments as HTML comments. Off by default: they name people. */
+  comments?: boolean;
+  /** `omit` drops page breaks, which Markdown has no word for; `rule` writes a rule. */
+  pageBreaks?: "omit" | "rule";
+}
+
+/** A file written beside the Markdown, at a path relative to it. */
+export interface OutputAsset {
+  path: string;
+  bytes: Uint8Array;
+  mediaType: string;
 }
 
 export interface MarkdownRenderResult {
   markdown: string;
+  /** Pictures the Markdown links to. Empty unless the document carries image bytes. */
+  assets: OutputAsset[];
   diagnostics: DiagnosticBag;
 }
 
@@ -97,6 +117,10 @@ export const DEFAULT_MD_OPTIONS: Required<MarkdownRenderOptions> = {
   revisionMode: "clean",
   lineWidth: 0,
   tables: "auto",
+  images: "files",
+  imageDir: "media",
+  comments: false,
+  pageBreaks: "omit",
 };
 
 function buildOptions(opts: Required<MarkdownRenderOptions>): ToMarkdownOptions {
@@ -151,7 +175,7 @@ export function renderMarkdown(
   // file that sometimes ends with one is a diff that sometimes appears.
   if (!markdown.endsWith("\n")) markdown += "\n";
 
-  return { markdown, diagnostics };
+  return { markdown, diagnostics, assets: [] };
 }
 
 interface MdastContext {

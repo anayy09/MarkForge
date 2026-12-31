@@ -48,6 +48,27 @@ export interface DocxRenderOptions {
   /** What to do when a role has no matching style. */
   onMissingStyle?: "warn" | "error" | "synthesize";
   revisionMode?: "clean" | "showInsertions" | "showAll";
+  /** The built-in look, used when there is no reference document. Default `report`. */
+  look?: DocumentLook;
+  /** Page size, orientation and margins. With a reference document, unset fields stay its own. */
+  page?: PageSetup;
+  /** Add a table of contents after the title, even when the source does not ask for one. */
+  tableOfContents?: boolean;
+  /** Write title, subtitle, authors and date from the metadata at the top. Default true. */
+  titleBlock?: boolean;
+  /** Page numbers in the footer. */
+  pageNumbers?: boolean;
+  /** Text at the top or bottom of every page. */
+  header?: string;
+  footer?: string;
+}
+
+export type DocumentLook = "report" | "academic" | "minimal";
+
+export interface PageSetup {
+  size?: "letter" | "a4";
+  orientation?: "portrait" | "landscape";
+  marginMm?: number;
 }
 
 export interface DocxRenderResult {

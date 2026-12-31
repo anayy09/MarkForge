@@ -1106,6 +1106,9 @@
           "$ref": "#/$defs/TextBox"
         },
         {
+          "$ref": "#/$defs/TableOfContents"
+        },
+        {
           "$ref": "#/$defs/PageBreak"
         },
         {
@@ -1782,6 +1785,10 @@
         },
         "value": {
           "type": "string"
+        },
+        "omml": {
+          "type": "string",
+          "description": "The Word equation markup this TeX was read from. Kept so that Word to Word writes back the author's own equation rather than a retypeset one. Not salient: two documents with the same TeX hold the same equation."
         }
       },
       "unevaluatedProperties": false,
@@ -2101,6 +2108,41 @@
         "anchor"
       ]
     },
+    "TableOfContents": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/NodeBase"
+        }
+      ],
+      "type": "object",
+      "description": "A request for a generated table of contents. The entries are not stored: they are derived from the headings, and a stored copy would go stale the first time a heading changed.",
+      "properties": {
+        "type": {
+          "const": "tableOfContents"
+        },
+        "minLevel": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9
+        },
+        "maxLevel": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9
+        },
+        "marker": {
+          "type": "string",
+          "description": "How the source spelled it, such as `[TOC]`, so a Markdown round trip writes the same characters."
+        }
+      },
+      "unevaluatedProperties": false,
+      "x-salient": [
+        "type",
+        "minLevel",
+        "maxLevel",
+        "marker"
+      ]
+    },
     "PageBreak": {
       "allOf": [
         {
@@ -2329,12 +2371,21 @@
         },
         "value": {
           "type": "string"
+        },
+        "display": {
+          "type": "boolean",
+          "description": "True for `$$...$$` or `\\[...\\]` written inside a paragraph: typeset as display maths, but still part of the sentence it sits in."
+        },
+        "omml": {
+          "type": "string",
+          "description": "The Word equation markup this TeX was read from. Kept so that Word to Word writes back the author's own equation rather than a retypeset one. Not salient: two documents with the same TeX hold the same equation."
         }
       },
       "unevaluatedProperties": false,
       "x-salient": [
         "type",
-        "value"
+        "value",
+        "display"
       ]
     },
     "Break": {
@@ -2677,6 +2728,16 @@
             "string",
             "null"
           ]
+        },
+        "widthPx": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Displayed width in CSS pixels (96 per inch), when the source states one. Absent means the picture's own size, which is on its Resource."
+        },
+        "heightPx": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Displayed height in CSS pixels (96 per inch), when the source states one. Absent means the picture's own size, which is on its Resource."
         }
       },
       "anyOf": [
@@ -2707,7 +2768,9 @@
         "url",
         "resourceId",
         "alt",
-        "title"
+        "title",
+        "widthPx",
+        "heightPx"
       ]
     },
     "ImageReference": {

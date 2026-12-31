@@ -88,6 +88,8 @@ export {
 } from "./table.js";
 export type { TableCellOptions, TableOptions } from "./table.js";
 
+export { headingSlug, createSlugger } from "./slug.js";
+
 export { normalize, DEFAULT_NORMALIZE_OPTIONS } from "./normalize.js";
 export { styleEvidence } from "./document.js";
 export type { NormalizeOptions, NormalizeResult } from "./normalize.js";

@@ -24,7 +24,8 @@
     "@markforge/adapters-docx": "workspace:*",
     "@markforge/adapters-md": "workspace:*",
     "@markforge/render-md": "workspace:*",
-    "@markforge/infer": "workspace:*"
+    "@markforge/infer": "workspace:*",
+    "@markforge/math": "workspace:*"
   },
   "markforge": {
     "browserTier": "eager"

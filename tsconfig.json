@@ -8,6 +8,9 @@
       "path": "packages/ooxml"
     },
     {
+      "path": "packages/math"
+    },
+    {
       "path": "packages/infer"
     },
     {
