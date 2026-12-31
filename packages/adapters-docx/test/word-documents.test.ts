@@ -45,6 +45,8 @@ function reduce(node: AnyNode): AnyNode {
   const { numberLabel: _number, ...rest } = node;
   const out: AnyNode = { ...rest, ...(node.children ? { children } : {}) };
   if (out.type === "caption") out.type = "paragraph";
+  // `x^{2}` and `x^2` are one equation; which one is written is the business of @markforge/math.
+  if (/math$/i.test(out.type)) out["value"] = String(out["value"]).replace(/\s+/g, "").replace(/([_^])\{(\w)\}/g, "$1$2");
   if (out.type === "paragraph" && textContent(out) === "[TOC]") return { type: "tableOfContents" };
   if (out.type === "table") {
     // One reader marks the header's cells and the other only counts its rows.
