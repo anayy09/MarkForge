@@ -28,6 +28,11 @@
  * becoming the loophole. `convert()` from `@markforge/core` takes an optional `assist`,
  * and this module never populates it.
  *
+ * ## One request cannot take the server down
+ *
+ * Conversions run in separate threads with a time and memory limit, and only a few run at
+ * once. A document that hits a limit gets an answer (408, 413 or 503) and the rest carry on.
+ *
  * ## No framework
  *
  * `node:http` only. A router for two routes would be a dependency bought with a one-line
@@ -35,9 +40,19 @@
  */
 import { createServer as createNodeServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { Server } from "node:http";
-import { convert, formatFromPath, isOutputFormat, type Format } from "@markforge/core";
-import { createNodePdfRenderer } from "@markforge/typst-node";
+import { availableParallelism } from "node:os";
+import { isIP } from "node:net";
+import {
+  OUTPUT_FORMATS,
+  formatFromPath,
+  isOutputFormat,
+  unknownFormatHelp,
+  type Format,
+  type OutputAsset,
+} from "@markforge/core";
+import { DEFAULT_LIMITS, LimitError, createWorkerPool, type WorkLimits } from "@markforge/core/node";
 import type { Diagnostic } from "@markforge/ir";
+import type { Job } from "./worker.js";
 
 /**
  * The complete route table.
@@ -64,6 +79,16 @@ export interface ServerOptions {
    * be able to post a user's document to a server running on their machine.
    */
   allowedOrigins?: readonly string[];
+  /**
+   * Names this server may be reached by, besides `localhost` and plain IP addresses. A request
+   * with any other `Host` is refused: a web page can point its own name at 127.0.0.1 and so
+   * talk to a local server as if it were its own (DNS rebinding).
+   */
+  allowedHosts?: readonly string[];
+  /** Time and memory for one conversion. */
+  limits?: Partial<WorkLimits>;
+  /** Conversions running at once. One more is refused with 503. */
+  maxConcurrent?: number;
 }
 
 const CONTENT_TYPES: Record<string, string> = {
@@ -73,23 +98,13 @@ const CONTENT_TYPES: Record<string, string> = {
   pdf: "application/pdf",
 };
 
-/**
- * The PDF writer, module-local rather than a `ServerOptions` field.
- *
- * `createServer` is called with no arguments by `markforge serve` and by
- * `scripts/check-surface-parity.mjs`, so a writer that arrived through options would be absent
- * in both — a server that silently loses PDF support depending on how it was constructed. That
- * is the shape that keeps a gate green while the product is broken, so the capability is a
- * property of the build instead.
- *
- * This is *not* an `assist`. The module comment's claim that nothing here populates `assist`
- * stays literally true: a Typst compiler is neither optional nor a model, and the no-network,
- * no-LLM property this surface advertises is untouched.
- */
-const nodePdfRenderer = createNodePdfRenderer();
+/** A PDF needs a reader this surface does not carry, so it is not offered here. */
+const INPUT_FORMATS: readonly Format[] = ["md", "docx", "html", "pptx", "xlsx"];
 
-/** Formats readable as input. Mirrors `@markforge/core`'s `Format` minus nothing. */
-const INPUT_FORMATS: readonly Format[] = ["md", "docx", "html", "pptx", "xlsx", "pdf"];
+const IMAGE_MODES = ["files", "embed", "omit"] as const;
+
+/** From `src` in a test and from `dist` when installed, the thread always runs the built file. */
+const WORKER = new URL("../dist/worker.js", import.meta.url);
 
 class HttpError extends Error {
   constructor(
@@ -110,151 +125,188 @@ class HttpError extends Error {
 async function readBody(req: IncomingMessage, max: number): Promise<Uint8Array> {
   const declared = Number(req.headers["content-length"] ?? NaN);
   if (Number.isFinite(declared) && declared > max) {
-    throw new HttpError(413, `body of ${declared} bytes exceeds the ${max}-byte limit`);
+    throw new HttpError(413, `The file is too large: ${declared} bytes, and the limit is ${max}.`);
   }
   const chunks: Buffer[] = [];
   let total = 0;
   for await (const chunk of req) {
     const buf = chunk as Buffer;
     total += buf.length;
-    if (total > max) throw new HttpError(413, `body exceeds the ${max}-byte limit`);
+    if (total > max) throw new HttpError(413, `The file is too large. The limit is ${max} bytes.`);
     chunks.push(buf);
   }
   return new Uint8Array(Buffer.concat(chunks));
 }
 
-function parseFormat(value: string | null, what: string): Format {
-  if (!value) throw new HttpError(400, `missing ${what}`);
-  if (!(INPUT_FORMATS as readonly string[]).includes(value)) {
-    throw new HttpError(400, `unknown ${what} "${value}" — expected one of ${INPUT_FORMATS.join(", ")}`);
+function parseFormat(value: string, what: string, known: readonly string[]): Format {
+  if (known.includes(value)) return value as Format;
+  if (value === "pdf") throw new HttpError(400, "PDF files can be read by the markforge command line tool, not by this server.");
+  if (what === "to" && (INPUT_FORMATS as readonly string[]).includes(value)) {
+    throw new HttpError(400, `${value} is an input format only. MarkForge reads it but does not write it.`);
   }
-  return value as Format;
+  throw new HttpError(400, `unknown \`${what}\` "${value}". Expected one of ${known.join(", ")}.`);
 }
 
-interface ConvertResponse {
+function parseRequest(url: URL): Omit<Job, "bytes"> {
+  // The name is used to tell the format and to name the picture folder. It is never opened:
+  // this surface reads no files, which is what keeps a crafted `../` harmless.
+  const filename = url.searchParams.get("filename");
+  const fromParam = url.searchParams.get("from") ?? (filename ? formatFromPath(filename) : undefined);
+  if (!fromParam) {
+    throw new HttpError(400, filename ? unknownFormatHelp(filename) : "missing `from`, or a `filename` to infer it from");
+  }
+  const from = parseFormat(fromParam, "from", INPUT_FORMATS);
+  const toParam = url.searchParams.get("to");
+  if (!toParam) throw new HttpError(400, "missing `to`");
+  const to = parseFormat(toParam, "to", OUTPUT_FORMATS);
+  const images = url.searchParams.get("images");
+  if (images !== null && !(IMAGE_MODES as readonly string[]).includes(images)) {
+    throw new HttpError(400, `unknown \`images\` "${images}". Expected one of ${IMAGE_MODES.join(", ")}.`);
+  }
+  return {
+    from,
+    to,
+    ...(filename ? { path: filename } : {}),
+    ...(images !== null ? { images: images as (typeof IMAGE_MODES)[number] } : {}),
+  };
+}
+
+interface Converted {
   bytes: Uint8Array;
   diagnostics: Diagnostic[];
-  from: Format;
-  to: Format;
+  assets: OutputAsset[];
 }
 
-async function handleConvert(
-  req: IncomingMessage,
-  url: URL,
-  options: Required<Pick<ServerOptions, "maxBodyBytes">>,
-): Promise<ConvertResponse> {
-  const body = await readBody(req, options.maxBodyBytes);
-  if (body.length === 0) throw new HttpError(400, "empty body — POST the document bytes");
-
-  // `from` may be inferred from a supplied filename, exactly as the CLI infers it from a
-  // path. The filename is used for that and for provenance and is never used to open
-  // anything: this surface has no filesystem access to a caller-supplied path, which is
-  // the property that keeps a crafted `../` harmless rather than merely unlikely.
-  const filename = url.searchParams.get("filename");
-  const fromParam = url.searchParams.get("from") ?? (filename ? (formatFromPath(filename) ?? null) : null);
-  const from = parseFormat(fromParam, "`from` (or a `filename` it can be inferred from)");
-  const to = parseFormat(url.searchParams.get("to"), "`to`");
-
-  if (!isOutputFormat(to)) {
-    throw new HttpError(400, `${to} is an input format only — it has no renderer (OPEN_QUESTIONS §7f)`);
-  }
-
-  try {
-    // No `assist`. This surface has no LLM path; see the module comment. `pdf` is a renderer,
-    // not assistance — it carries no network and no model.
-    const result = await convert(body, {
-      from,
-      to,
-      pdf: { render: nodePdfRenderer },
-      ...(filename ? { path: filename } : {}),
-    });
-    return { bytes: result.bytes, diagnostics: result.diagnostics, from, to };
-  // degradation: rethrows
-  } catch (e) {
-    throw new HttpError(422, e instanceof Error ? e.message : String(e));
-  }
+/** `Host` without its port, or `undefined` when it is not a host at all. */
+function hostName(header: string | undefined): string | undefined {
+  const m = /^(\[[0-9a-f:.]+\]|[a-z0-9._-]+)(?::\d+)?$/i.exec(header ?? "");
+  return m?.[1]?.replace(/^\[|\]$/g, "").toLowerCase();
 }
 
 /**
- * Creates the server. Does not listen — the caller decides the port, so tests can bind
+ * Creates the server. Does not listen: the caller decides the port, so tests can bind
  * to an ephemeral one and `markforge serve` can report what it got.
  */
 export function createServer(options: ServerOptions = {}): Server {
   const maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
   const allowedOrigins = options.allowedOrigins ?? [];
+  const allowedHosts = new Set(["localhost", ...(options.allowedHosts ?? []).map((h) => h.toLowerCase())]);
+  const limits: WorkLimits = { ...DEFAULT_LIMITS, ...options.limits };
+  const maxConcurrent = options.maxConcurrent ?? Math.max(1, Math.min(4, availableParallelism() - 1));
+  const convertInThread = createWorkerPool(WORKER, limits);
+  let running = 0;
 
-  return createNodeServer((req: IncomingMessage, res: ServerResponse) => {
-    void (async () => {
-      const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
-      const origin = req.headers.origin;
-      if (origin && allowedOrigins.includes(origin)) {
-        res.setHeader("Access-Control-Allow-Origin", origin);
-      }
+  async function handleConvert(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+    const job = parseRequest(url);
+    if (running >= maxConcurrent) {
+      res.setHeader("Retry-After", "2");
+      throw new HttpError(503, "The server is busy with other conversions. Try again in a moment.");
+    }
+    running++;
+    // A client that hangs up should not keep a thread busy.
+    const gone = new AbortController();
+    res.once("close", () => gone.abort());
+    try {
+      const bytes = await readBody(req, maxBodyBytes);
+      if (bytes.length === 0) throw new HttpError(400, "The file is empty, so there is nothing to convert.");
+      const result = await convertInThread<Converted>({ ...job, bytes } satisfies Job, gone.signal);
+      respond(res, url, job, result);
+    // degradation: rethrows
+    } catch (e) {
+      if (e instanceof HttpError) throw e;
+      if (e instanceof LimitError) throw new HttpError(e.limit === "time" ? 408 : 413, e.message);
+      throw new HttpError(422, e instanceof Error ? e.message : String(e));
+    } finally {
+      running--;
+    }
+  }
 
-      try {
-        if (req.method === "GET" && url.pathname === "/health") {
-          send(res, 200, "application/json; charset=utf-8", Buffer.from(
-            JSON.stringify({
-              ok: true,
-              // Stated in the payload rather than only in documentation, so a client can
-              // see that this deployment retains nothing without taking anyone's word.
-              stateless: true,
-              documentRetention: "none",
-              llm: "unavailable on this surface",
-              inputFormats: INPUT_FORMATS,
-              outputFormats: INPUT_FORMATS.filter(isOutputFormat),
-              routes: ROUTES,
-            }, null, 2)
-          ));
-          return;
-        }
+  async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const host = hostName(req.headers.host);
+    if (host === undefined) throw new HttpError(400, "malformed Host header");
+    if (isIP(host) === 0 && !allowedHosts.has(host)) {
+      throw new HttpError(403, `This server does not answer to the name "${host}". Start it with --allow-host ${host} if it should.`);
+    }
+    const origin = req.headers.origin;
+    if (origin && allowedOrigins.includes(origin)) res.setHeader("Access-Control-Allow-Origin", origin);
 
-        if (req.method === "POST" && url.pathname === "/convert") {
-          const result = await handleConvert(req, url, { maxBodyBytes });
-          const lossy = result.diagnostics.filter((d) => d.severity === "error" || d.lossy);
+    let url: URL;
+    try {
+      url = new URL(req.url ?? "/", "http://localhost");
+    // degradation: rethrows
+    } catch {
+      throw new HttpError(400, "malformed request address");
+    }
 
-          // Diagnostics ride in headers so the body stays exactly the bytes the CLI would
-          // have written — that is what makes four-surface byte parity checkable at all.
-          // `?json=1` returns the envelope instead, for a client that wants both.
-          if (url.searchParams.get("json") === "1") {
-            send(res, 200, "application/json; charset=utf-8", Buffer.from(
-              JSON.stringify({
-                from: result.from,
-                to: result.to,
-                bytes: Buffer.from(result.bytes).toString("base64"),
-                diagnostics: result.diagnostics,
-                lossy: lossy.length > 0,
-              })
-            ));
-            return;
-          }
+    if (req.method === "GET" && url.pathname === "/health") {
+      return sendJson(res, 200, {
+        ok: true,
+        // Stated in the payload rather than only in documentation, so a client can
+        // see that this deployment retains nothing without taking anyone's word.
+        stateless: true,
+        documentRetention: "none",
+        llm: "unavailable on this surface",
+        inputFormats: INPUT_FORMATS,
+        outputFormats: OUTPUT_FORMATS,
+        routes: ROUTES,
+      });
+    }
+    if (req.method === "POST" && url.pathname === "/convert") return handleConvert(req, res, url);
 
-          res.setHeader("X-MarkForge-Diagnostics", String(result.diagnostics.length));
-          res.setHeader("X-MarkForge-Lossy", lossy.length > 0 ? "true" : "false");
-          send(res, 200, CONTENT_TYPES[result.to] ?? "application/octet-stream", Buffer.from(result.bytes));
-          return;
-        }
+    // Unknown route. The message lists the whole table, because the table being
+    // short is the point.
+    throw new HttpError(
+      404,
+      `no route ${req.method} ${url.pathname}. This API has exactly two: ` +
+        ROUTES.map((r) => `${r.method} ${r.path}`).join(", "),
+    );
+  }
 
-        // Unknown route. The message lists the whole table, because the table being
-        // short is the point.
-        throw new HttpError(
-          404,
-          `no route ${req.method} ${url.pathname}. This API has exactly two: ` +
-            ROUTES.map((r) => `${r.method} ${r.path}`).join(", ")
-        );
-      // degradation: benign — the request handler converts any throw into an HTTP status and a JSON body, which is the surface a client reads
-      } catch (e) {
-        const status = e instanceof HttpError ? e.status : 500;
-        const message = e instanceof Error ? e.message : String(e);
-        send(res, status, "application/json; charset=utf-8", Buffer.from(
-          JSON.stringify({ error: message, status })
-        ));
-      }
-    })();
+  const server = createNodeServer((req: IncomingMessage, res: ServerResponse) => {
+    handle(req, res).catch((e: unknown) => {
+      const status = e instanceof HttpError ? e.status : 500;
+      sendJson(res, status, { error: e instanceof Error ? e.message : String(e), status });
+    });
   });
+  // A body sent one byte a minute would otherwise hold a conversion slot for five minutes.
+  server.requestTimeout = limits.timeoutMs;
+  return server;
+}
+
+function respond(res: ServerResponse, url: URL, job: Omit<Job, "bytes">, result: Converted): void {
+  const lossy = result.diagnostics.some((d) => d.severity === "error" || d.lossy);
+
+  // Diagnostics ride in headers so the body stays exactly the bytes the CLI would
+  // have written: that is what makes four-surface byte parity checkable at all.
+  // `?json=1` returns the envelope instead, for a client that wants both.
+  if (url.searchParams.get("json") === "1") {
+    return sendJson(res, 200, {
+      from: job.from,
+      to: job.to,
+      bytes: Buffer.from(result.bytes).toString("base64"),
+      assets: result.assets.map((a) => ({ path: a.path, mediaType: a.mediaType, bytes: Buffer.from(a.bytes).toString("base64") })),
+      diagnostics: result.diagnostics,
+      lossy,
+    });
+  }
+
+  res.setHeader("X-MarkForge-Diagnostics", String(result.diagnostics.length));
+  res.setHeader("X-MarkForge-Lossy", String(lossy));
+  if (result.assets.length > 0) {
+    res.setHeader(
+      "X-MarkForge-Warning",
+      `${result.assets.length} linked picture(s) are not in this response; use images=embed to include them, or json=1 to receive them as files`,
+    );
+  }
+  send(res, 200, CONTENT_TYPES[job.to] ?? "application/octet-stream", Buffer.from(result.bytes));
+}
+
+function sendJson(res: ServerResponse, status: number, body: unknown): void {
+  send(res, status, "application/json; charset=utf-8", Buffer.from(JSON.stringify(body)));
 }
 
 function send(res: ServerResponse, status: number, contentType: string, body: Buffer): void {
+  if (res.destroyed) return;
   res.statusCode = status;
   res.setHeader("Content-Type", contentType);
   res.setHeader("Content-Length", String(body.length));
