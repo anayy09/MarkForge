@@ -33,6 +33,7 @@ export function decodeText(bytes: Uint8Array, diagnostics?: DiagnosticBag): stri
   }
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    // degradation: emits MF-INPUT-0001
   } catch {
     diagnostics?.add({
       code: DiagnosticCode.INPUT_ENCODING_ASSUMED,

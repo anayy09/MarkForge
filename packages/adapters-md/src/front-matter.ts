@@ -17,6 +17,7 @@ export function readFrontMatter(kind: "yaml" | "toml", source: string): FrontMat
     if (value === null) return { metadata: {} };
     if (typeof value !== "object" || Array.isArray(value)) return undefined;
     return { metadata: toMetadata(value as Record<string, unknown>) };
+    // degradation: caller-diagnoses, with `problem` in MF-MD-0012
   } catch (error) {
     const fields = simpleLines(source, ":");
     if (Object.keys(fields).length === 0) return undefined;
