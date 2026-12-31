@@ -60,7 +60,7 @@ const ONE_SIDED = [
   {
     script: "scripts/fetch-ocr-assets.mjs",
     side: "ci",
-    why: "downloads tesseract language data and the found scan over the network; brief §3.6 makes no network call a default, so it cannot be in the offline local chain",
+    why: "downloads tesseract language data over the network; brief §3.6 makes no network call a default, so it cannot be in the offline local chain",
   },
   {
     script: "scripts/run-scoreboard.mjs",

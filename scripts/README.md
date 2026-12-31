@@ -302,7 +302,8 @@ Downloads the two third-party files the OCR path needs into gitignored `fixtures
 
 Neither is committed, per §4's size rule, and everything downstream degrades rather than
 breaking when they are absent: the tesseract fidelity row is omitted and the real-engine tests
-skip. Run this once to turn them on.
+skip. Run this once to turn them on, or name one file to fetch only that. The fidelity job
+fetches only the language data, because nothing there reads the scan.
 
 The reason the data is not simply downloaded on demand is ADR-0017: `createTesseractRecognizer`
 refuses to start unless `langPath` names a local directory or `allowDownload` is passed

@@ -352,14 +352,14 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build
 
-      # The tesseract row of the scanned subset needs eng.traineddata, and the found
-      # scan of CORPUS.md §2.7 needs downloading — both are gitignored under §4's size
-      # rule. Without them the harness measures a *smaller* set than the committed
+      # The tesseract row of the scanned subset needs eng.traineddata, which is gitignored
+      # under CORPUS.md §4's size rule. Without it the harness measures a *smaller* set than the committed
       # baselines describe and regenerates a FIDELITY.md missing the OCR row, which the
       # staleness check below would then report as a stale document. Fetching here keeps
-      # CI measuring exactly what the committed numbers claim.
-      - name: Fetch OCR language data and the found scan
-        run: node scripts/fetch-ocr-assets.mjs
+      # CI measuring exactly what the committed numbers claim. Only this file: the found
+      # scan is measured by nothing here, and its site being down failed this job.
+      - name: Fetch OCR language data
+        run: node scripts/fetch-ocr-assets.mjs eng.traineddata
 
       # Exit 4 is the fidelity-regression code from SPEC §8. A drop beyond tolerance
       # fails the build; an unexplained *improvement* is reported but does not, since

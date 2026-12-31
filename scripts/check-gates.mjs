@@ -277,7 +277,7 @@ const GATES = [
   {
     script: "scripts/fetch-ocr-assets.mjs",
     kind: "fetch",
-    asserts: "Not a gate. Downloads tesseract language data and the found scan so the fidelity job measures the set the committed baselines describe",
+    asserts: "Not a gate. Downloads tesseract language data so the fidelity job measures the set the committed baselines describe",
     seenToFail: { notAGate: true },
   },
 ];
