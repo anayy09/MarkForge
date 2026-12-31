@@ -3,15 +3,31 @@ updates:
   - package-ecosystem: npm
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
     open-pull-requests-limit: 5
     groups:
       # One pull request for the small ones. A major version still gets its own.
       minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      # Big moves, each a task of its own. Take the line out to be told about it again.
+      - dependency-name: next # 16 does not build here yet
+        update-types: ["version-update:semver-major"]
+      - dependency-name: typescript # 7 gives 238 errors
+        update-types: ["version-update:semver-major"]
+      - dependency-name: fast-check # 5 is imported in another way
+        update-types: ["version-update:semver-major"]
+      # MarkForge is measured against this one, so it changes only together with those numbers.
+      - dependency-name: word-to-markdown
+      # Their types do not fit each other from 2.1 and 2.2 on, and they decide how Markdown is written.
+      - dependency-name: mdast-util-from-markdown
+      - dependency-name: mdast-util-to-markdown
 
   # Actions are pinned to a commit, with the version in a comment. This keeps both current.
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
