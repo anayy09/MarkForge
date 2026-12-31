@@ -27,7 +27,7 @@ export const render = (d: MarkForgeDocument): Promise<PdfRenderResult> => render
 
 export interface PdfPage {
   /** Text in reading order, one entry for each run. */
-  items: { text: string; x: number; y: number; font: string }[];
+  items: { text: string; x: number; y: number; width: number; font: string }[];
   links: { url?: string; dest?: unknown }[];
   imageCount: number;
 }
@@ -40,7 +40,7 @@ export async function readPdf(bytes: Uint8Array): Promise<PdfPage[]> {
     const content = await page.getTextContent();
     const operators = await page.getOperatorList();
     pages.push({
-      items: content.items.flatMap((item) => ("str" in item ? [{ text: item.str, x: item.transform[4] as number, y: item.transform[5] as number, font: item.fontName }] : [])),
+      items: content.items.flatMap((item) => ("str" in item ? [{ text: item.str, x: item.transform[4] as number, y: item.transform[5] as number, width: item.width as number, font: item.fontName }] : [])),
       links: ((await page.getAnnotations()) as { subtype: string; url?: string; dest?: unknown }[]).filter((a) => a.subtype === "Link").map(({ url, dest }) => ({ ...(url ? { url } : {}), ...(dest ? { dest } : {}) })),
       imageCount: operators.fnArray.filter((f) => f === 85 || f === 82).length,
     });

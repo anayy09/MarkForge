@@ -53,7 +53,7 @@ export async function renderPdf(doc: MarkForgeDocument, options: PdfRenderOption
     return options.compile(source, fonts);
   };
 
-  let typst = toTypst(doc, title);
+  let typst = toTypst(doc, { ...title, fonts });
   let bytes: Uint8Array;
   try {
     bytes = await compile(typst.source);
@@ -63,7 +63,7 @@ export async function renderPdf(doc: MarkForgeDocument, options: PdfRenderOption
     // of our own making, so if none of them is to blame there is nothing to leave out.
     const rejected = await findRejected(typst, compile);
     if (rejected.size === 0) throw new Error(`The PDF could not be made. The typesetting program reported: ${compilerMessage(e)}`, { cause: e });
-    typst = toTypst(doc, { ...title, rejected });
+    typst = toTypst(doc, { ...title, fonts, rejected });
     try {
       bytes = await compile(typst.source);
       // degradation: rethrows

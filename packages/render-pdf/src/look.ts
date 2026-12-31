@@ -8,6 +8,9 @@
 /** Points. The writer needs them to fit pictures to the page. */
 export const PAGE = { width: 451, height: 690 };
 
+/** Points, for levels 1 to 6. The same numbers are in the text below. */
+export const HEADING_SIZES = [20, 15, 12.5, 11, 11, 11];
+
 export const ALERTS: Record<string, { label: string; color: string }> = {
   note: { label: "Note", color: "#0969da" },
   tip: { label: "Tip", color: "#1a7f37" },
@@ -41,6 +44,7 @@ export const LOOK = `
 #set table(stroke: 0.5pt + rgb("#bfbfbf"), inset: (x: 6pt, y: 5pt))
 #show table: set text(size: 10pt)
 #show table: set par(spacing: 8pt)
+#let mf-small-table(size, inset, body) = { show table: set text(size: size); set table(inset: (x: inset, y: 4pt)); body }
 #set footnote.entry(separator: line(length: 30%, stroke: 0.5pt + rgb("#808080")))
 #show footnote.entry: set text(size: 9pt)
 #show figure: set block(breakable: true)

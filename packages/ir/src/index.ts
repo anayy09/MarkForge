@@ -87,6 +87,8 @@ export {
   headerRowCount,
 } from "./table.js";
 export type { TableCellOptions, TableOptions } from "./table.js";
+export { HYPHEN_BREAK, LONGEST_WORD, columnNeeds, roughWidth, shareRoom } from "./column-widths.js";
+export type { LetterWidth } from "./column-widths.js";
 
 export { headingSlug, createSlugger } from "./slug.js";
 

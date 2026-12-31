@@ -1,5 +1,5 @@
 /** Tables: the grid Word wants, and column widths worked out from what is in the columns. */
-import { DiagnosticCode, cellSpan, headerRowCount, textContent, type AnyNode } from "@markforge/ir";
+import { DiagnosticCode, LONGEST_WORD, cellSpan, columnNeeds, headerRowCount, shareRoom, textContent, type AnyNode } from "@markforge/ir";
 import { encodeEntities } from "@markforge/ooxml";
 import { closeWithParagraph, paragraph, renderBlocks, serialize, type Block, type Flow } from "./blocks.js";
 import { report, type RenderContext } from "./context.js";
@@ -169,9 +169,6 @@ const SIZES: readonly Size[] = [
   { role: "tableCell:small", padding: 70 },
   { role: "tableCell:tiny", padding: 50 },
 ];
-/** A word longer than this, in ems, is an address or a hash and may be broken. */
-const LONGEST_WORD = 14;
-
 /**
  * Widths that fill the room there is and break no word.
  *
@@ -181,23 +178,7 @@ const LONGEST_WORD = 14;
  * Word widens a column to its longest word, and pushes the rest of the table off the page.
  */
 function columnWidths(placed: readonly Placed[], columns: number, room: number, headerRows: number, ctx: RenderContext): { widths: number[]; size: Size; fixed: boolean } {
-  const least = new Array<number>(columns).fill(0);
-  const most = new Array<number>(columns).fill(0);
-  const measured = placed.map((p) => ({ p, ...measure(p.cells, p.row < headerRows) }));
-  for (const { p, word, line } of measured) {
-    if (p.colSpan > 1) continue;
-    least[p.column] = Math.max(least[p.column]!, word);
-    most[p.column] = Math.max(most[p.column]!, line);
-  }
-  for (const { p, word, line } of measured) {
-    if (p.colSpan === 1) continue;
-    const share = (have: number[], need: number): void => {
-      const missing = need - have.slice(p.column, p.column + p.colSpan).reduce((a, b) => a + b, 0);
-      if (missing > 0) for (let c = p.column; c < p.column + p.colSpan; c += 1) have[c]! += missing / p.colSpan;
-    };
-    share(least, word);
-    share(most, line);
-  }
+  const { word: least, line: most } = columnNeeds(placed.map((p) => ({ ...p, isBold: p.row < headerRows })), columns);
 
   const breaks = least.some((ems) => ems > LONGEST_WORD);
   for (const size of SIZES) {
@@ -209,32 +190,9 @@ function columnWidths(placed: readonly Placed[], columns: number, room: number, 
     const min = least.map((v) => Math.max(300, inTwips(Math.min(v, LONGEST_WORD))));
     if (sum(min) > room && size !== SIZES.at(-1)) continue;
     const max = most.map((v, i) => Math.max(min[i]!, inTwips(v)));
-    if (sum(min) <= room) return { widths: whole(spread(min, max, room), room), size, fixed: breaks };
-    // Still too wide. Only the longest words are broken: the widest columns come down to a
-    // common width and the rest keep what they need.
-    let rest = room;
-    const ascending = [...min].sort((x, y) => x - y);
-    let limit = room / columns;
-    for (const [i, v] of ascending.entries()) {
-      limit = rest / (columns - i);
-      if (v > limit) break;
-      rest -= v;
-    }
-    return { widths: whole(min.map((v) => Math.min(v, limit)), room), size, fixed: true };
+    return { widths: whole(shareRoom(min, max, room), room), size, fixed: breaks || sum(min) > room };
   }
   throw new Error("render-docx: no table size left to try");
-}
-
-function spread(min: readonly number[], max: readonly number[], room: number): number[] {
-  if (sum(max) <= room) return max.map((v) => v + ((room - sum(max)) * v) / sum(max));
-  // One very long cell should not squeeze the short columns beside it into two lines each.
-  const cap = max.map((v, i) => Math.max(min[i]!, Math.min(v, room * 0.5)));
-  if (sum(cap) <= room) {
-    const wanting = max.map((v, i) => v - cap[i]!);
-    return cap.map((v, i) => v + ((room - sum(cap)) * wanting[i]!) / (sum(wanting) || 1));
-  }
-  const slack = cap.map((v, i) => v - min[i]!);
-  return min.map((v, i) => v + ((room - sum(min)) * slack[i]!) / (sum(slack) || 1));
 }
 
 const sum = (values: readonly number[]): number => values.reduce((a, b) => a + b, 0);
@@ -244,84 +202,4 @@ function whole(widths: readonly number[], room: number): number[] {
   const out = widths.map(Math.floor);
   out[out.length - 1]! += Math.max(0, room - sum(out));
   return out;
-}
-
-/** The longest word and the longest line of a cell, in ems. */
-function measure(cells: readonly AnyNode[], bold: boolean): { word: number; line: number } {
-  let longestWord = 0;
-  let longestLine = 0;
-  let word = 0;
-  let line = 0;
-  const endWord = (): void => {
-    longestWord = Math.max(longestWord, word);
-    word = 0;
-  };
-  const endLine = (): void => {
-    endWord();
-    longestLine = Math.max(longestLine, line);
-    line = 0;
-  };
-  const text = (value: string, mono: boolean, heavy: boolean): void => {
-    for (const ch of value) {
-      if (/[\s\u200b]/.test(ch) && ch !== "\u00a0") {
-        endWord();
-        line += 0.27;
-        continue;
-      }
-      const width = mono ? 0.56 : charWidth(ch) * (heavy ? 1.08 : 1);
-      if (width >= 1 && !mono) endWord();
-      word += width;
-      line += width;
-      if (ch === "-") endWord();
-    }
-  };
-  const walk = (node: AnyNode, heavy: boolean): void => {
-    if (node.type === "text") text(typeof node["value"] === "string" ? node["value"] : "", false, heavy);
-    else if (node.type === "inlineCode") text(String(node["value"] ?? ""), true, heavy);
-    else if (node.type === "code") {
-      for (const l of String(node["value"] ?? "").split("\n")) {
-        text(l, true, false);
-        endLine();
-      }
-    } else if (node.type === "inlineMath" || node.type === "math" || node.type === "equationBlock") {
-      const ems = Math.min(20, String(node["value"] ?? node["source"] ?? "").replace(/\\[A-Za-z]+/g, "x").length * 0.5);
-      word += ems;
-      line += ems;
-    } else if (node.type === "image") {
-      const px = typeof node["widthPx"] === "number" ? node["widthPx"] : 192;
-      longestWord = Math.max(longestWord, Math.min(9, px / 13.3));
-      line += Math.min(28, px / 13.3);
-    } else if (node.type === "break") endLine();
-    else if (node.type === "table") {
-      longestWord = Math.max(longestWord, 7);
-      for (const row of node.children ?? []) {
-        for (const cell of row.children ?? []) {
-          walk(cell, heavy);
-          line += 1.2;
-        }
-        endLine();
-      }
-    } else {
-      const isBlock = ["paragraph", "heading", "listItem", "blockquote", "descriptionTerm", "descriptionDetails"].includes(node.type);
-      if (isBlock) endLine();
-      if (node.type === "listItem") line += 1.8;
-      for (const child of node.children ?? []) walk(child, heavy || node.type === "strong");
-      if (isBlock) endLine();
-    }
-  };
-  for (const cell of cells) {
-    walk(cell, bold);
-    endLine();
-  }
-  // A list item's indent stands beside its longest word as well.
-  return { word: longestWord + (cells.some((c) => c.children?.some((k) => k.type === "list")) ? 1.8 : 0), line: longestLine };
-}
-
-/** Rough width of a character in ems, a little generous: too narrow would break words. */
-function charWidth(ch: string): number {
-  if (/[\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uff60]|\p{Extended_Pictographic}/u.test(ch) && !/[0-9#*]/.test(ch)) return 1;
-  if (/[iljtfrI.,:;'|!()[\]{}`/\\]/.test(ch)) return 0.34;
-  if (/[mwMW@%]/.test(ch)) return 0.86;
-  if (/[A-Z]/.test(ch)) return 0.64;
-  return 0.54;
 }

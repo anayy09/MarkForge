@@ -5,18 +5,24 @@
  * argument in it: see `code.ts` for why. The look lives in `look.ts`.
  */
 import {
+  columnNeeds,
   createSlugger,
   DiagnosticCode,
+  HYPHEN_BREAK,
+  LONGEST_WORD,
+  shareRoom,
   textContent,
   visit,
   type AnyNode,
   type DiagnosticCodeValue,
+  type LetterWidth,
   type MarkForgeDocument,
 } from "@markforge/ir";
 import { documentEquations, isOnlyDefinitions, ommlToTex, replaceReferences, texToTypst } from "@markforge/math";
 import { array, call, labelled, sequence, str } from "./code.js";
 import { UNREADABLE, drawPicture, fitted, readPicture, type Picture } from "./images.js";
-import { ALERTS, LOOK, PAGE } from "./look.js";
+import { letterWidths } from "./glyphs.js";
+import { ALERTS, HEADING_SIZES, LOOK, PAGE } from "./look.js";
 
 /** Something the PDF shows differently from the document, or not at all. */
 export interface Loss {
@@ -45,6 +51,8 @@ export interface TypstOptions {
   title?: string;
   /** Risky parts that did not compile. Their source text or description is shown instead. */
   rejected?: ReadonlySet<string>;
+  /** The fonts it will be printed in, to know how wide words are. */
+  fonts?: readonly { bytes: Uint8Array }[];
 }
 
 /** Typst stops at about 50 nested blocks. A quote or list item costs up to three. */
@@ -54,12 +62,17 @@ const MAX_MARKS = 16;
 const MAX_URL = 8000;
 /** A run of characters this long may not fit on a line, so it is allowed to break anywhere. */
 const LONG_TEXT = 48;
-const LONG_IN_CELL = 22;
+/** What a list, a quote or the like takes from the width of what is in it, at most. */
+const INDENT = 24;
+/** Points. The smaller two are for tables that will not fit otherwise. */
+const TABLE_SIZES = [{ size: 10, inset: 6 }, { size: 8.5, inset: 4 }, { size: 7, inset: 2.5 }] as const;
+/** Code is set a little larger than the text around it, see `look.ts`. */
+const CODE_SIZE = 1.02;
 /** Wider tables cannot be read on a page, and a stray `colspan="999"` asks for one. */
 const MAX_COLUMNS = 64;
 
 export function toTypst(doc: MarkForgeDocument, options: TypstOptions = {}): TypstDocument {
-  const writer = new Writer(doc, options.rejected ?? new Set());
+  const writer = new Writer(doc, options.rejected ?? new Set(), letterWidths(options.fonts ?? []));
   const body = writer.document();
   const title = options.title ?? doc.metadata?.title;
   const { authors = [], keywords = [], language } = doc.metadata ?? {};
@@ -134,11 +147,16 @@ class Writer {
   private isTight = false;
   private isHeading = false;
   private hasControls = false;
-  private longText = LONG_TEXT;
+  /** Points across, never more than there really are. */
+  private room = PAGE.width;
+  /** Points, and only in a table cell. A word longer than the line has to break there. */
+  private sizeInCell: number | undefined;
+  private isBold = false;
 
   constructor(
     private readonly doc: MarkForgeDocument,
     private readonly rejected: ReadonlySet<string>,
+    private readonly widthOf: LetterWidth,
   ) {
     const equations: { key: AnyNode; value: string; display: boolean }[] = [];
     const wanted = new Set<string>();
@@ -203,9 +221,28 @@ class Writer {
   /**
    * Text that may break every few characters once it is too long to be a word. Not after each one:
    * PDF readers based on pdf.js lose text in which every letter is followed by a break.
+   *
+   * In a table a word too long for its cell is broken where the line is full. Left to choose
+   * among invisible breaks, Typst runs a little past the edge, and there that is the next column.
    */
-  private breakable(value: string): string {
-    return value.replace(new RegExp(`[^\\s\\u200b]{${this.longText},}`, "gu"), (run) => run.match(/(?:.\p{M}*){1,4}/gsu)!.join("\u200b"));
+  private breakable(value: string, isCode = false): string {
+    if (this.sizeInCell === undefined) return value.replace(LONG_RUN, (run) => run.match(/(?:.\p{M}*){1,4}/gsu)!.join("\u200b"));
+    const line = this.room / (this.sizeInCell * (isCode ? CODE_SIZE : 1));
+    const style = { isBold: this.isBold, isCode };
+    return value.replace(/[^\s\u200b]+/gu, (run) => run.split(HYPHEN_BREAK).map((word) => {
+      let broken = "";
+      let used = 0;
+      for (const [letter] of word.matchAll(/.\p{M}*/gsu)) {
+        const width = this.widthOf(letter, style);
+        if (used > 0 && used + width > line) {
+          broken += "\n";
+          used = 0;
+        }
+        broken += letter;
+        used += width;
+      }
+      return broken;
+    }).join(""));
   }
 
   // --- Front matter ---------------------------------------------------------
@@ -242,7 +279,10 @@ class Writer {
       this.clamped = true;
       this.lose("nesting", `Lists and quotes more than ${MAX_NESTING} levels deep are shown without further indentation.`, DiagnosticCode.RENDER_DEPTH_CLAMPED);
     }
+    const room = this.room;
+    this.room = Math.max(INDENT, room - INDENT);
     const body = write();
+    this.room = room;
     this.nesting--;
     this.contained--;
     return isTooDeep ? body : wrap(body);
@@ -259,9 +299,14 @@ class Writer {
 
   private heading(n: AnyNode): string {
     const level = Math.min(6, Math.max(1, Number(n["resolvedLevel"] ?? n["depth"] ?? 1) || 1));
+    const { isBold, sizeInCell } = this;
     this.isHeading = true;
+    this.isBold = true;
+    if (sizeInCell !== undefined) this.sizeInCell = HEADING_SIZES[level - 1];
     const content = this.phrasing(children(n));
     this.isHeading = false;
+    this.isBold = isBold;
+    this.sizeInCell = sizeInCell;
     return labelled(call("heading", { level: String(level) }, content), this.labels.get(n)!);
   }
 
@@ -436,12 +481,17 @@ class Writer {
     });
     if (isClipped) this.lose("table", `A table is wider than ${MAX_COLUMNS} columns or has cells that overlap, so part of it was narrowed.`, DiagnosticCode.RENDER_TABLE_CLAMPED);
 
+    const isHeading = (cell: (typeof cells)[number]): boolean => cell.y < headerRows || cell.x < headerColumns || cell.node["isHeader"] === true;
+    const { widths, size, inset } = columnWidths(cells.map((cell) => ({ cells: [cell.node], column: cell.x, colSpan: cell.width, isBold: isHeading(cell) })), columns, this.room, this.widthOf);
+
     this.contained++;
+    const { room, sizeInCell, isBold } = this;
     const written = cells.map((cell) => {
-      const isHeader = cell.y < headerRows || cell.x < headerColumns || cell.node["isHeader"] === true;
-      this.longText = LONG_IN_CELL;
+      const isHeader = isHeading(cell);
+      this.room = Math.max(1, widths.slice(cell.x, cell.x + cell.width).reduce((a, b) => a + b, 0) - 2 * inset);
+      this.sizeInCell = size;
+      this.isBold = isHeader;
       const content = this.cell(cell.node);
-      this.longText = LONG_TEXT;
       const side = align[cell.x];
       return {
         ...cell,
@@ -460,16 +510,20 @@ class Writer {
       };
     });
     this.contained--;
+    this.room = room;
+    this.sizeInCell = sizeInCell;
+    this.isBold = isBold;
 
     const canRepeat = headerRows > 0 && headerRows < rows.length && written.every((c) => c.y >= headerRows || c.y + c.height <= headerRows);
     const header = canRepeat ? written.filter((c) => c.y < headerRows) : [];
     const body = written.filter((c) => !header.includes(c)).map((c) => c.code);
-    return call(
+    const table = call(
       "table",
-      { columns: array(columnWidths(cells, columns).map((w) => `${w}fr`)), align: "left" },
+      { columns: array(widths.map((w) => `${Math.round(w * 10) / 10}fr`)), align: "left" },
       ...(header.length > 0 ? [`table.header(${header.map((c) => c.code).join(", ")})`] : []),
       ...body,
     );
+    return size === TABLE_SIZES[0].size ? table : `mf-small-table(${size}pt, ${inset}pt, ${table})`;
   }
 
   private cell(n: AnyNode): string {
@@ -489,7 +543,10 @@ class Writer {
     if (mark !== undefined) {
       // Marks inside marks change nothing a reader can see after the first few.
       this.marks++;
+      const { isBold } = this;
+      this.isBold ||= n.type === "strong";
       const content = this.phrasing(children(n));
+      this.isBold = isBold;
       this.marks--;
       return this.marks >= MAX_MARKS || content === "[]" ? content : `${mark}(${content})`;
     }
@@ -499,7 +556,7 @@ class Writer {
         return value === "" ? "" : this.words(this.breakable(value));
       }
       case "inlineCode":
-        return `raw(${this.words(this.breakable(text(n, "value").replace(/\n/g, " ")))})`;
+        return `raw(${this.words(this.breakable(text(n, "value").replace(/\n/g, " "), true))})`;
       case "break":
         return "linebreak()";
       case "inlineMath":
@@ -667,20 +724,21 @@ class Writer {
   }
 }
 
-/** Shares the page by how much each column holds, within limits so none becomes a sliver. */
-function columnWidths(cells: readonly { x: number; width: number; node: AnyNode }[], columns: number): number[] {
-  const widths = Array<number>(columns).fill(5);
-  for (const cell of cells) {
-    if (cell.width > 1) continue;
-    const content = textContent(cell.node);
-    visit(cell.node, (n) => {
-      if (n.type === "image") widths[cell.x] = Math.max(widths[cell.x]!, 20);
-    });
-    const longestWord = Math.max(0, ...content.split(/\s+/).map((w) => w.length));
-    widths[cell.x] = Math.max(widths[cell.x]!, Math.min(content.length, 40), Math.min(longestWord * 1.3, LONG_TEXT));
+/** Points for every column, and the largest text in which no word has to break. */
+function columnWidths(placed: Parameters<typeof columnNeeds>[0], columns: number, room: number, widthOf: LetterWidth): { widths: number[]; size: number; inset: number } {
+  const { word, line } = columnNeeds(placed, columns, (letter, style) => widthOf(letter, style) * (style.isCode ? CODE_SIZE : 1));
+  for (const { size, inset } of TABLE_SIZES) {
+    // Half a point for rounding.
+    const points = (ems: number): number => ems * size + 2 * inset + 0.5;
+    const min = word.map((ems) => points(Math.min(ems, LONGEST_WORD)));
+    const isLast = size === TABLE_SIZES.at(-1)!.size;
+    if (!isLast && min.reduce((a, b) => a + b, 0) > room) continue;
+    return { widths: shareRoom(min, line.map((ems, i) => Math.max(min[i]!, points(ems))), room), size, inset };
   }
-  return widths.map((w) => Math.round(w * 10) / 10);
+  throw new Error("render-pdf: no table size left to try");
 }
+
+const LONG_RUN = new RegExp(`[^\\s\\u200b]{${LONG_TEXT},}`, "gu");
 
 function safeDecode(s: string): string {
   try {
