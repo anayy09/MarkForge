@@ -39,12 +39,6 @@
         "fence": { "enum": ["`", "~"], "default": "`" },
         "fences": { "type": "boolean", "default": true },
         "listIndent": { "enum": ["one", "tab", "mixed"], "default": "one" },
-        "lineWidth": {
-          "type": "integer",
-          "minimum": 0,
-          "default": 0,
-          "description": "0 disables reflow. Reflowing destroys diff stability, which docs/SPEC.md section 10.8 requires."
-        },
         "frontMatter": { "enum": ["preserve", "yaml", "toml", "none"], "default": "preserve" },
         "lint": {
           "type": "object",

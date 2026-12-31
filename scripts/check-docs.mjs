@@ -248,7 +248,7 @@ else ok(`every one of the ${schemaTypes.size} node types is reachable from Root`
 // --- 10. Config schema fields referenced in SPEC must exist.
 const cfg = JSON.parse(read("schema/markforge.config.v0.schema.json"));
 for (const path of [
-  ["markdown", "lineWidth"], ["inference", "ambiguityMargin"], ["llm", "enabled"],
+  ["markdown", "flavor"], ["inference", "ambiguityMargin"], ["llm", "enabled"],
   ["llm", "apiKeyEnv"], ["agentify", "traceability"], ["fidelity", "tolerance"],
   ["docx", "referenceDoc"], ["pdf", "ignoreSystemFonts"], ["whitespace", "preserveHardBreaks"],
 ]) {

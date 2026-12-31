@@ -39,7 +39,6 @@ const SETTINGS: Record<string, Check> = {
   "markdown.strong": oneOf("*", "_"),
   "markdown.fence": oneOf("`", "~"),
   "markdown.listIndent": oneOf("one", "tab", "mixed"),
-  "markdown.lineWidth": [(v) => Number.isInteger(v) && (v as number) >= 0, "a whole number, 0 for no wrapping"],
   "docx.referenceDoc": text,
   "docx.styleMap": [
     (v) => typeof v === "object" && v !== null && !Array.isArray(v) && Object.values(v).every((s) => typeof s === "string"),

@@ -40,11 +40,6 @@ export interface MarkdownRenderOptions {
   /** What to do with tracked changes (SPEC section 7), as in the Word and PDF writers. */
   revisionMode?: "clean" | "showInsertions" | "showAll";
   /**
-   * Reflow width. 0 means never reflow, because reflowing rewraps whole paragraphs, so changing
-   * one word produces a diff spanning every following line.
-   */
-  lineWidth?: number;
-  /**
    * How to write a table a pipe table cannot hold: merged cells, or a list, code or a table in
    * a cell. `auto` writes those as HTML and the rest as pipes, `gfm` flattens them into pipes
    * and says so, `html` writes every table as HTML.
@@ -86,7 +81,6 @@ export const DEFAULT_MD_OPTIONS: Required<MarkdownRenderOptions> = {
   fence: "`",
   listIndent: "one",
   revisionMode: "clean",
-  lineWidth: 0,
   tables: "auto",
   images: "files",
   imageDir: "media",

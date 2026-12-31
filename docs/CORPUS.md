@@ -398,7 +398,7 @@ where range-based models corrupt and `SPEC.md` §2.3's wrapping-node choice earn
 
 ### 2.13 Markdown flavour fixtures — *authored*
 
-**Catches:** `fmt` idempotency across all seven flavour presets, unknown-construct
+**Catches:** `fmt` idempotency across the flavour presets, unknown-construct
 preservation (`SPEC.md` §3.2), and front-matter handling.
 **Plan:** one document per flavour plus a "hostile" document containing constructs from *other*
 flavours, which must survive as `unknown` rather than being dropped.

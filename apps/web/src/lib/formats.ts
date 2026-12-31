@@ -123,7 +123,6 @@ export interface MarkdownSettings {
   fence: "`" | "~";
   listIndent: "one" | "tab" | "mixed";
   revisionMode: RevisionMode;
-  lineWidth: number;
   tables: "auto" | "gfm" | "html";
   images: "files" | "embed" | "omit";
   comments: boolean;

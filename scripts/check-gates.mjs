@@ -219,7 +219,7 @@ const GATES = [
   },
   {
     script: "scripts/check-flavor-distinctness.mjs",
-    asserts: "SPEC §4.1's seven flavour presets produce seven byte-distinct renders of one construct-dense document, and CommonMark reports the footnote it cannot express (ADR-0021)",
+    asserts: "Each of SPEC §4.1's flavour presets renders one construct-dense document in a way no other does, and CommonMark reports the footnote it cannot express (ADR-0021)",
     seenToFail: {
       control: true,
       what: "its first runs found strong:'**' illegal, a block math node degraded to an inline node collapsing a whole document onto one line, a capability check reached by every label in a shared case group, and three presets tying because the adapter never produced an admonition at all",

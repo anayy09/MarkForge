@@ -33,7 +33,7 @@ const REPO = fileURLToPath(new URL("..", import.meta.url));
  */
 const CONFIG = {
   default: true,
-  // ADR-0006: `markdown.lineWidth` defaults to 0, never reflow. Reflowing destroys diff
+  // ADR-0006: lines are never reflowed. Reflowing destroys diff
   // stability — editing one word reflows a paragraph and the diff shows the whole block —
   // and SPEC §10.8 requires minimal diffs. So line length is not ours to satisfy.
   MD013: false,

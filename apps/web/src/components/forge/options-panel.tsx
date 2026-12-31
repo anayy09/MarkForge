@@ -446,14 +446,6 @@ function MoreMarkdown({
           onChange={(listIndent) => set({ listIndent })}
         />
       </div>
-      <NumberField
-        label="Break lines at"
-        help="Characters per line. 0 keeps each paragraph on one line."
-        value={settings.lineWidth}
-        min={0}
-        max={200}
-        onChange={(lineWidth) => set({ lineWidth })}
-      />
     </>
   );
 }

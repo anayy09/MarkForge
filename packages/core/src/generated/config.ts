@@ -46,10 +46,6 @@ export interface MarkForgeConfig {
     fence?: "`" | "~";
     fences?: boolean;
     listIndent?: "one" | "tab" | "mixed";
-    /**
-     * 0 disables reflow. Reflowing destroys diff stability, which docs/SPEC.md section 10.8 requires.
-     */
-    lineWidth?: number;
     frontMatter?: "preserve" | "yaml" | "toml" | "none";
     lint?: {
       config?: string;

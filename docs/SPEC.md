@@ -436,8 +436,10 @@ Rules, all testable:
   level, writes `resolvedLevel`. Interpretation belongs to `infer` (§5). This separation is
   what makes inference independently testable and is why the same inference engine works
   for DOCX and PDF.
-- **A6 Unknown before dropped.** If a construct cannot be modelled, emit an `unknown` node
-  retaining the raw payload, plus a `lossy` diagnostic. Dropping outright is permitted only
+- **A6 Words before markup.** If a construct cannot be modelled, keep the words it holds as
+  ordinary text and emit a `lossy` diagnostic naming it. An `unknown` node is for a payload with
+  no words in it. Raw markup is never put where a reader would see it: until 2026-12-31 it was,
+  and it reached Markdown files as comments and XML. Dropping outright is permitted only
   for constructs declared non-semantic in the adapter's documented ignore-list (e.g.
   `w:proofErr`).
 - **A7 Streaming-safe resource handling.** Images and embedded files go to `resources` keyed
@@ -618,18 +620,17 @@ two formatters that can disagree can each undo the other, and that mutual undoin
 only reason a fixed point was ever in doubt. Measured at 41 files, zero violations, no
 autofix pass (`scripts/check-markdown-lint.mjs`).
 
-Flavour presets are **data** ([ADR-0021](adr/0021-markdown-flavor-presets.md)): CommonMark,
-GFM, MDX, Docusaurus, MkDocs Material, Obsidian, Pandoc, in
-`packages/render-md/src/flavors.ts`. A preset declares available syntax (footnote form, math
-delimiters, admonition syntax, table style, front-matter language) plus a `remark-stringify`
-option set. Nothing about a flavour lives in code.
+Flavour presets are **data** ([ADR-0021](adr/0021-markdown-flavor-presets.md)): GFM,
+CommonMark and Obsidian, in `packages/render-md/src/flavors.ts`. A preset declares which syntax
+exists plus an option set. Four more (MDX, Docusaurus, MkDocs Material, Pandoc) were removed on
+2026-12-31: the first three wrote files their own tools reject or misread.
 
 > **This paragraph described behaviour that did not exist until 2026-08-01.** `markdown.flavor`
 > was enumerated in the config schema from Phase 0, generated into TypeScript, and read by
 > nothing: `flavor: "commonmark"` produced GFM. It is built now, and
-> `scripts/check-flavor-distinctness.mjs` requires the seven presets to produce seven
-> **byte-distinct** renders of one construct-dense document — because seven presets agreeing is
-> indistinguishable from seven presets being ignored, which is how this went unnoticed.
+> `scripts/check-flavor-distinctness.mjs` requires every preset to produce a render of one
+> construct-dense document that no other does, because presets agreeing is indistinguishable
+> from presets being ignored, which is how this went unnoticed.
 
 **Table degradation policy** (OPEN_QUESTIONS §7e). A GFM pipe cell holds one line of inline
 content, so it can express neither a merged cell nor a cell containing block content — and
@@ -652,6 +653,11 @@ lose the merge: covered grid positions come back as empty cells, so a 6-cell tab
 merges re-parses as 8 cells with only 3 on their original coordinates. That measured at a
 table-cell F1 of 42.9% on `fixtures/docx/messy-combined.docx`, undiagnosed, before this
 policy existed — which is exactly the failure §1.3 forbids.
+
+**`fmt` edits the source, it does not rewrite it.** It tidies spacing, blank lines and table
+padding at known positions, parses the result again, and leaves out any edit that would change the
+document. The author's bullets, rules, numbering, wrapping and line endings stay. Markdown to
+Markdown through `convert` is the same operation unless an option asks for more (ADR-0006).
 
 **Idempotency proof obligation.** `fmt(fmt(x)) == fmt(x)` for all `x`, established by:
 (a) `stringify` is a total function of the tree; (b) `parse(stringify(t))` is
@@ -997,82 +1003,29 @@ is mandatory rather than advisory.
 
 ## 7. Configuration
 
-`markforge.config.ts` with `defineConfig` for types, or `markforge.config.json` validated by
-`schema/markforge.config.v0.schema.json`. Zod validates at runtime; the JSON Schema is
-generated from the Zod schema so the two cannot drift.
+`markforge.config.json` beside the command, written by `markforge init` and described by
+`schema/markforge.config.v0.schema.json`. A TypeScript or JavaScript config is never run: a
+converter that executes a file because it is in the folder is a way into the machine.
 
-```ts
-import { defineConfig } from "@markforge/core";
-
-export default defineConfig({
-  $schema: "./node_modules/@markforge/core/schema/markforge.config.v0.schema.json",
-  profile: "technical-documentation",     // named preset; everything below overrides it
-  strict: false,
-
-  markdown: {
-    flavor: "gfm",
-    headings: "atx",
-    bullet: "-", emphasis: "_", strong: "*",
-    fence: "`", fences: true,
-    listIndent: "one",
-    lineWidth: 0,                         // 0 = never reflow; reflowing breaks git diffs
-    lint: { config: ".markdownlint.jsonc", autofix: true, maxIterations: 8 },
+```json
+{
+  "strict": false,
+  "markdown": { "flavor": "gfm", "bullet": "-", "emphasis": "_", "strong": "*", "fence": "`", "headings": "atx", "listIndent": "one" },
+  "docx": {
+    "referenceDoc": "./house-style.docx",
+    "styleMap": { "heading:1": "Heading 1", "admonition:warning": "Block Text" },
+    "onMissingStyle": "synthesize",
+    "revisionMode": "clean"
   },
-
-  whitespace: {
-    emptyParagraphsToSpacing: true,
-    collapseInteriorWhitespace: true,
-    preserveHardBreaks: true,
-    trimTrailing: true,
-  },
-
-  docx: {
-    referenceDoc: "./templates/technical-documentation.docx",
-    styleMap: { "heading:1": "Heading 1", "admonition:warning": "Block Text" },
-    onMissingStyle: "warn",               // "warn" | "error" | "synthesize"
-    revisionMode: "clean",
-  },
-
-  pdf: {
-    engine: "typst",
-    theme: "./themes/technical.typ",
-    fonts: [{ family: "Inter", files: ["./fonts/Inter.ttf"] }],
-    standard: "pdf/a-3b",                 // or "pdf/ua-1" | "none"
-    ignoreSystemFonts: true,
-  },
-
-  html: { stylesheet: "./themes/technical.css", singleFile: false },
-
-  inference: { headings: true, lists: true, tables: true, ambiguityMargin: 0.15 },
-
-  llm: {
-    enabled: false,                       // brief §3.6: never a default
-    baseUrl: "https://api.ai.it.ufl.edu/v1",
-    apiKeyEnv: "MODEL_API_KEY",           // name only; the value is never in config
-    models: {                             // §6.1 — three roles, no registry
-      fast: "gpt-oss-120b",
-      strong: "nemotron-3-super-120b-a12b",
-      vision: "gemma-4-31b-it",
-    },
-    cache: { dir: ".markforge/llm-cache", mode: "readWrite" },
-    budget: { maxTokens: 200000 },        // no maxUsd; the endpoint exposes no pricing
-    maxRepairs: 2,
-  },
-
-  agentify: {
-    targets: ["agents-md", "claude-md", "claude-skills", "mcp-manifest"],
-    registry: "./targets",
-    outDir: ".",
-    conflicts: "report",                  // "report" | "failOnConflict"
-    traceability: { required: 1.0 },
-  },
-
-  fidelity: { baseline: "./fixtures/expected/baselines.json", tolerance: 0.005 },
-});
+  "inference": { "headings": true, "lists": true, "tables": true, "ambiguityMargin": 0.15 }
+}
 ```
 
-Precedence: CLI flags > env (`MARKFORGE_*`) > config file > named profile > built-in
-defaults. Resolution is reported by `markforge init --print-config`.
+These are the settings that take effect. The schema describes more (`pdf`, `html`, `llm`,
+`agentify`, `fidelity`, `whitespace`, `profile`) that nothing reads from the file; naming one is
+reported rather than ignored. Precedence: command line, then the file, then the defaults.
+`markforge init --print-config` prints the result. Environment variables and named profiles were
+described here once and never existed.
 
 ---
 
@@ -1085,12 +1038,12 @@ when `--json` is set, so piping is safe.
 
 | Command | Purpose |
 | --- | --- |
-| `convert <in...> -o <out>` | Any input → any output. `--to <fmt>`, `--explain`, `--emit-ir <path>`, `--report <path>`, `--md-flavor <name>` (ADR-0021's seven presets) |
-| `fmt [globs...]` | Markdown normalization. `--check` (no writes, exit 3 if changes needed), `--write`, `--stdin` |
+| `convert <in...> -o <out>` | Any input → any output. `--to <fmt>`, `--explain`, `--emit-ir <path>`, `--report <path>`, `--md-flavor <name>`; for Word output `--look`, `--page-size`, `--landscape`, `--toc`, `--no-title-block`, `--page-numbers`, `--reference-doc`; for pictures `--images`, `--image-dir`, `--allow-remote-images`, `--allow-outside-images`. Prints a short account of what changed; `--verbose` lists all of it |
+| `fmt [globs...]` | Tidies `.md` and `.markdown` files in place, and refuses anything else unless `--force-type` is given. `--check` (no writes, exit 3 if changes needed), `--write`, `--stdin` |
 | `agentify <sources...>` | The Agent Context Compiler (§10). `--targets`, `--budget`, `--dry-run`, `--explain-drops` |
 | `check [paths...]` | Validate IR/config/output, run the fidelity harness against baselines (`--fidelity <baselines>`, `--tolerance <n>`, `--md-flavor <name>`; exit 4 on a regression), report reference-document style coverage (`--reference-doc`), probe the endpoint (`--llm`) |
 | `diff <a> <b>` | Semantic IR diff, not a text diff. `--metric` to print fidelity scores for the pair |
-| `serve` | Local HTTP API (brief §8), stateless, no document retention |
+| `serve` | Local HTTP API (brief §8), stateless, no document retention. Each conversion runs in a worker thread with limits on time, memory and number. Does not read PDF |
 | `init` | Scaffold config and lint config. `--print-config` resolves and prints instead of writing; existing files are skipped unless `--force` |
 | `mcp` | MCP server over stdio. **Added to this table 2026-08-01** (OPEN_QUESTIONS §7u): it is a separate protocol on a separate transport from `serve`, and a shared `--transport` flag would make a client's `command`/`args` depend on getting that flag right — which `targets/mcp-manifest.json` already got wrong once |
 
