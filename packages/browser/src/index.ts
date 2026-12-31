@@ -51,7 +51,7 @@
  *   §10 reachable, at 72 KB on this bundle. See the amendment on ADR-0015.
  */
 import { convert, parse, render, formatMarkdownSync, formatFromPath, type Format } from "@markforge/core";
-import type { ConvertOptions, Decision } from "@markforge/core";
+import type { ConvertOptions, Decision, OutputAsset } from "@markforge/core";
 import { authorityOf, compile, registryFromProfiles } from "@markforge/agentify";
 import type {
   CompileResult,
@@ -81,16 +81,15 @@ export type BrowserOutputFormat = (typeof BROWSER_OUTPUT_FORMATS)[number];
  */
 const REFUSAL: Record<string, Partial<Record<"input" | "output", string>>> = {
   pdf: {
-    input:
-      "Reading a PDF needs `adapters-pdf`, which ADR-0015 defers behind a lazy load and which still imports node:module, node:path, and node:zlib as of 2026-08-01 — it is not browser-capable, only deferred. Writing a PDF *is* supported: pass `pdf.compile`.",
+    input: "PDF files cannot be read inside a browser. The MarkForge command line can read them.",
   },
   pptx: {
     input:
-      "PPTX is readable in Node (`markforge convert`) but is not in the browser bundle, to keep the eager chunk to the DOCX/Markdown/HTML path (ADR-0015).",
+      "PowerPoint files are left out of the browser version to keep it small. The MarkForge command line can read them.",
   },
   xlsx: {
     input:
-      "XLSX is readable in Node (`markforge convert`) but is not in the browser bundle, to keep the eager chunk to the DOCX/Markdown/HTML path (ADR-0015).",
+      "Excel files are left out of the browser version to keep it small. The MarkForge command line can read them.",
   },
 };
 
@@ -138,10 +137,21 @@ export interface BrowserConvertOptions {
   html?: ConvertOptions["html"];
   /** `referenceDoc` is the field above, supplied as bytes rather than as a path. */
   docx?: Omit<NonNullable<ConvertOptions["docx"]>, "referenceDoc">;
+  /**
+   * How pictures named by an address are found. `data:` addresses always work; for the rest the
+   * page supplies a resolver over the files the user gave it, and this package fetches nothing.
+   */
+  images?: ConvertOptions["images"];
+  /** Reader options. `cleanAssistantText` tidies text copied from an AI chat (Markdown input). */
+  parse?: BrowserParseOptions;
   /** `false` means no heading promotion: evidence stays evidence (the CLI's `--no-infer`). */
   infer?: ConvertOptions["infer"];
   /** Collect the inference decision log, the CLI's `--explain`. */
   explain?: boolean;
+}
+
+export interface BrowserParseOptions {
+  cleanAssistantText?: boolean;
 }
 
 /**
@@ -170,6 +180,8 @@ export interface BrowserConvertResult {
   decisions: Decision[];
   /** The rendered decision log. Present only when `explain` was set. */
   explanation?: string;
+  /** Pictures the Markdown output links to, with paths relative to it. Empty for other targets. */
+  assets: OutputAsset[];
 }
 
 function assertBrowserFormat(format: string, role: "input" | "output"): void {
@@ -201,10 +213,8 @@ export async function convertInBrowser(
 
   if (to === "pdf" && !options.pdf?.render) {
     throw new Error(
-      "markforge (browser): writing a PDF needs a renderer, and this entry point does not " +
-        "bundle one — doing so would put the Typst artifact in the eager chunk for every " +
-        "caller, including those who never render a PDF (ADR-0015). Build one with " +
-        "`loadPdfRenderer` from `@markforge/browser/pdf` and pass it as `pdf.render`.",
+      "markforge (browser): writing a PDF needs a renderer, which is a separate download. " +
+        "Build one with `loadPdfRenderer` from `@markforge/browser/pdf` and pass it as `pdf.render`.",
     );
   }
 
@@ -227,6 +237,8 @@ export async function convertInBrowser(
     ...(docx ? { docx } : {}),
     ...(options.markdown ? { markdown: options.markdown } : {}),
     ...(options.html ? { html: options.html } : {}),
+    ...(options.images ? { images: options.images } : {}),
+    ...(options.parse ? { parse: options.parse } : {}),
     ...(options.infer !== undefined ? { infer: options.infer } : {}),
     ...(options.explain ? { explain: true } : {}),
     // Passed straight through. Nothing is assembled here — see `BrowserPdfRenderer`.
@@ -237,6 +249,7 @@ export async function convertInBrowser(
     document: result.document,
     diagnostics: result.diagnostics,
     decisions: result.decisions,
+    assets: result.assets,
     ...(result.explanation !== undefined ? { explanation: result.explanation } : {}),
   };
 }
@@ -313,7 +326,7 @@ export async function compileAgentContext(
         path: source.path,
         reason: format
           ? (REFUSAL[format]?.input ?? `${format} is not readable in the browser build.`)
-          : "MarkForge does not recognise this file extension.",
+          : "MarkForge does not know this kind of file.",
       });
       continue;
     }
@@ -348,6 +361,7 @@ export type {
   ContextUnit,
   Diagnostic,
   MarkForgeDocument,
+  OutputAsset,
   ProvenanceManifest,
   RunReport,
   TargetProfile,
