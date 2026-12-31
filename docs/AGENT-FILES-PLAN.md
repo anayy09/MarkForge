@@ -199,7 +199,7 @@ one, and shows the text before it is sent.
 them is fixed: wrong warnings, a missed contradiction, a version that got lost, and no word about secrets in a PDF. Their projects
 were then taken through the page once more. The same project can still give a few different lines each time.
 
-**Files that are there already.** Of 48 lines added to three maintainers' own files, one said again what the file says. Every byte
+**Files that are there already.** Of 176 lines added to eight maintainers' own files, two said again what the file says. Every byte
 of theirs stayed. In 1,409 lines from 15 projects, the check for lines that no longer fit raised one false alarm. How many
 such lines it misses is not measured. A third visitor, with a file of their own, found every word of it in place, and two old
 facts that the check had not noticed. It now notices one of them, a web framework that was replaced. The other stands in a
@@ -208,7 +208,26 @@ comment inside a code block, and those are not read.
 **The model service is shared.** It allows 120 requests a minute for the whole site, and a project needs about five. When it is busy,
 a run waits and can take three minutes instead of one.
 
-Not measured: whether an agent works better with the file (T-5). It was started and is not finished.
+**Whether the file helps a coding tool (T-5)** is measured in part, and stays open. One model, `gemma-4-31b-it`, did 12 tasks from
+real changes in rubocop, revive, pylint and anyio, twice under each condition. No project code was run.
+
+| | No file | Ours | The maintainers' |
+| --- | --- | --- | --- |
+| Files touched that the project's rules require | 4 of 46 | 13 of 44 | 12 of 46 |
+| Points of correctness, read by one test agent in one run of each task | 28 of 38 | 32 of 38 | 24 of 38 |
+| Steps | 13.3 | 19.6 | 15.9 |
+| Tokens read | 144,000 | 271,000 | 220,000 |
+
+- **It follows the project's rules more often:** 23 points more than with no file (95% interval 8 to 38), about the same as with
+  the maintainers' own. Nearly all of it is tests in the right place.
+- **It is not shown to be more correct.** The difference to no file, 10 points, can be chance (-6 to 32).
+- **It costs more:** nearly half as many steps again, and almost twice the tokens.
+- These checks were chosen after the planned judge could not run, so they are a first look and no proof. The
+  model is also the one that finds our rules, and it is weak at writing code.
+
+Why it did not help more, from reading the runs: a rule in the file was ignored (one changelog entry in 17 runs), a line named a place
+and not the duty ("fragments are in `doc/`"), a rule was missing, or no command for a single test was given. A short list of what to
+do before finishing is worth trying.
 
 ## Order
 
