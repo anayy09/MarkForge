@@ -96,6 +96,8 @@ export const DiagnosticCode = {
   // --- PDF ----------------------------------------------------------------
   PDF_NO_TEXT_LAYER: "MF-PDF-0001",
   PDF_PAGE_IMAGE_UNAVAILABLE: "MF-PDF-0002",
+  PDF_TEXT_ONLY: "MF-PDF-0003",
+  PDF_RUNNING_LINES_OMITTED: "MF-PDF-0005",
 
   // --- OCR and vision transcription ---------------------------------------
   OCR_PAGE_TRANSCRIBED: "MF-OCR-0001",
