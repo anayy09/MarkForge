@@ -365,8 +365,9 @@ describe("PDF adapter", () => {
         for (let i = 0; i < 4; i++) {
           const y = 100 + i * 14;
           // Two runs per line, 3pt apart: that 3pt is the page's word-space unit.
-          runs.push(run("left", 72, y, 10, 98), run("side", 173, y, 10, 99));
-          runs.push(run("right", rightX, y, 10, 98), run("side", rightX + 101, y, 10, 99));
+          // Several words each, because a line of two short words is how a table cell looks.
+          runs.push(run("words that fill", 72, y, 10, 98), run("the left side", 173, y, 10, 99));
+          runs.push(run("words that fill", rightX, y, 10, 98), run("the right side", rightX + 101, y, 10, 99));
         }
         return analysePage(runs, 612);
       };
@@ -381,6 +382,20 @@ describe("PDF adapter", () => {
         narrow.readingOrderEvidence.narrowestGutterPt!,
       );
       expect(wide.readingOrderEvidence.wordGapPt).toBeGreaterThan(0);
+    });
+
+    it("reads a full-width table row by row, not as two columns of the page", () => {
+      const runs: TextRun[] = [
+        run("A sentence above the table that runs across most of the page width", 72, 80, 10, 300),
+        ...[["Item", "Amount"], ["Rent", "1,200"], ["Power", "85"], ["Water", "40"]].flatMap(([name, amount], i) => [
+          run(name!, 72, 100 + i * 14, 10, 30), run(amount!, 420, 100 + i * 14, 10, 30),
+        ]),
+      ];
+      const layout = analysePage(runs, 612);
+      expect(layout.columns).toHaveLength(1);
+      expect(layout.columns[0]!.lines.map((l) => l.text)).toEqual(
+        expect.arrayContaining(["Rent 1,200", "Power 85", "Water 40"]),
+      );
     });
 
     it("treats a single column as near-certain, and never as certain", () => {

@@ -304,7 +304,26 @@ function detectColumnBounds(
     left = g.to;
   }
   bounds.push({ left, right: lastOccupied + 1 });
-  return bounds;
+  return bounds.every((b) => holdsProse(glyphRuns, b)) ? bounds : whole;
+}
+
+/**
+ * Whether a strip of the page is a column of text, as opposed to a column of a table.
+ *
+ * Both are text with a clear gap beside it. The lines of a text column hold several words and
+ * mostly fill it; the cells of a table are short, and shorter still beside the paragraphs above
+ * and below. Taking a table for columns reads every first cell, then every second one, so a
+ * person's figures end up nowhere near what they describe.
+ */
+function holdsProse(runs: TextRun[], bounds: { left: number; right: number }): boolean {
+  const inside = runs.filter((r) => {
+    const centre = r.x + r.width / 2;
+    return centre >= bounds.left && centre <= bounds.right;
+  });
+  const lines = groupIntoLines(inside);
+  const fill = median(lines.map((l) => l.width / (bounds.right - bounds.left))) ?? 0;
+  const words = median(lines.map((l) => l.text.trim().split(/\s+/).length)) ?? 0;
+  return fill >= 0.5 && words >= 3;
 }
 
 export function analysePage(allRuns: TextRun[], pageWidth: number): PageLayout {
