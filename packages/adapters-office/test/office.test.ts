@@ -12,9 +12,9 @@ const pt = (n: number): number => n * 12700;
 
 function shape(
   text: string,
-  opts: { x?: number; y?: number; title?: boolean; level?: number; bullet?: boolean; bold?: boolean } = {},
+  opts: { x?: number; y?: number; title?: boolean; body?: boolean; level?: number; bullet?: boolean; bold?: boolean } = {},
 ): string {
-  const ph = opts.title ? `<p:ph type="title"/>` : "";
+  const ph = opts.title ? `<p:ph type="title"/>` : opts.body ? `<p:ph type="body" idx="1"/>` : "";
   const pPr =
     opts.level !== undefined || opts.bullet === false
       ? `<a:pPr${opts.level ? ` lvl="${opts.level}"` : ""}>${opts.bullet === false ? "<a:buNone/>" : ""}</a:pPr>`
@@ -39,12 +39,19 @@ function buildPptx(slides: string[], notes: Record<number, string> = {}): Uint8A
       `<?xml version="1.0"?><p:sld ${P} ${A}><p:cSld><p:spTree>${body}</p:spTree></p:cSld></p:sld>`,
     );
   });
-  for (const [n, text] of Object.entries(notes)) {
+  // PowerPoint numbers notes files in the order the notes were first written, so the first notes
+  // in a deck are notesSlide1 whichever slide they belong to.
+  Object.entries(notes).forEach(([n, text], i) => {
     pkg.set(
-      `ppt/notesSlides/notesSlide${n}.xml`,
-      `<?xml version="1.0"?><p:notes ${P} ${A}><p:cSld><p:spTree>${shape(text)}</p:spTree></p:cSld></p:notes>`,
+      `ppt/notesSlides/notesSlide${i + 1}.xml`,
+      `<?xml version="1.0"?><p:notes ${P} ${A}><p:cSld><p:spTree>${shape(text, { body: true })}</p:spTree></p:cSld></p:notes>`,
     );
-  }
+    pkg.set(
+      `ppt/slides/_rels/slide${n}.xml.rels`,
+      `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+        `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide" Target="../notesSlides/notesSlide${i + 1}.xml"/></Relationships>`,
+    );
+  });
   return pkg.toBytes();
 }
 
@@ -105,12 +112,15 @@ describe("PPTX adapter", () => {
   // PowerPoint's default for a body paragraph is a bullet. Treating it as a plain
   // paragraph would flatten every deck into prose.
   it("treats body paragraphs as bullets unless buNone says otherwise", () => {
-    const bulleted = parsePptx(buildPptx([shape("point")])).document;
+    const bulleted = parsePptx(buildPptx([shape("point", { body: true })])).document;
     expect(selectType(bulleted.body, "list")).toHaveLength(1);
 
-    const plain = parsePptx(buildPptx([shape("prose", { bullet: false })])).document;
-    expect(selectType(plain.body, "list")).toHaveLength(0);
-    expect(selectType(plain.body, "paragraph").length).toBeGreaterThan(0);
+    // A box someone drew is not a body: PowerPoint gives its text no bullets.
+    for (const text of [shape("prose", { body: true, bullet: false }), shape("prose")]) {
+      const plain = parsePptx(buildPptx([text])).document;
+      expect(selectType(plain.body, "list")).toHaveLength(0);
+      expect(selectType(plain.body, "paragraph").length).toBeGreaterThan(0);
+    }
   });
 
   it("reads run formatting from DrawingML attributes", () => {
@@ -124,6 +134,12 @@ describe("PPTX adapter", () => {
     const { document } = parsePptx(buildPptx([shape("Slide body")], { 1: "The speaker note" }));
     expect(textContent(document.body)).toContain("The speaker note");
     expect(selectType(document.body, "admonition")).toHaveLength(1);
+  });
+
+  it("attaches notes to the slide they belong to, not the one with the same number", () => {
+    const { document } = parsePptx(buildPptx([shape("one"), shape("two"), shape("three")], { 3: "about three" }));
+    const slides = selectType(document.body, "slide");
+    expect(slides.map((s) => textContent(s).includes("about three"))).toEqual([false, false, true]);
   });
 
   it("reads a table on a slide, including merges", () => {
@@ -145,8 +161,9 @@ describe("PPTX adapter", () => {
       `<p:graphicFrame><p:xfrm><a:off x="0" y="0"/></p:xfrm>` +
       `<a:graphic><a:graphicData uri="chart"><c:chart/></a:graphicData></a:graphic></p:graphicFrame>`;
     const { document, diagnostics } = parsePptx(buildPptx([chart]));
-    expect(selectType(document.body, "unknown")).toHaveLength(1);
-    expect(diagnostics.lossy().length).toBeGreaterThan(0);
+    // The notice is for the person converting. A placeholder in the document would be for nobody.
+    expect(selectType(document.body, "unknown")).toHaveLength(0);
+    expect(diagnostics.lossy().map((d) => d.message).join()).toContain("Slide 1 has a chart");
   });
 
   it("rejects a ZIP that is not a presentation", () => {
@@ -265,7 +282,7 @@ describe("XLSX adapter", () => {
     expect(textContent(document.body)).not.toContain("SUM");
     const diag = diagnostics.lossy().find((d) => d.construct === "formula");
     expect(diag).toBeDefined();
-    expect(diag!.message).toContain("cached results");
+    expect(diag!.message).toContain("the value Excel shows");
   });
 
   // Spreadsheets omit empty cells, so A1,C1 means B1 is blank. Skipping the gap
