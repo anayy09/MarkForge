@@ -87,6 +87,26 @@ describe("styles asked for by name", () => {
   });
 });
 
+describe("limits", () => {
+  it("does not slow down where every edit has to be refused", () => {
+    const source = `${Array.from({ length: 300 }, (_, i) => `a*b*c${i} *foo* text`).join("\n\n")}\n`;
+    const started = performance.now();
+    expect(fmt(source, { emphasis: "_" })).toBe(source.replace(/\*foo\*/g, "_foo_"));
+    expect(performance.now() - started).toBeLessThan(5000);
+  });
+
+  it("changes a style inside a table it also lays out, in one pass", () => {
+    const once = fmt("|a|b|\n|-|-|\n|*x*|y|\n", { emphasis: "_" });
+    expect(once).toBe("| a   | b   |\n| --- | --- |\n| _x_ | y   |\n");
+    expect(fmt(once, { emphasis: "_" })).toBe(once);
+  });
+
+  it("says what is wrong with nesting nobody could follow", () => {
+    expect(() => fmt(`${">".repeat(300)} x\n`)).toThrow(/more than 200 levels deep/);
+    expect(() => fmt(`${">".repeat(10_000)} x\n`)).toThrow(/more than 200 levels deep/);
+  });
+});
+
 describe("on the repository's own files", () => {
   const files = ["fixtures/edge-cases", "fixtures/md", "docs", "docs/adr"].flatMap((dir) =>
     readdirSync(join(REPO, dir)).filter((f) => f.endsWith(".md")).map((f) => `${dir}/${f}`));

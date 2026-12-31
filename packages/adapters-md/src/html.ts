@@ -86,14 +86,20 @@ function decode(value: string): string {
   return textContent(parseHtmlDocument(`<p>${value.replace(/</g, "&lt;")}</p>`).document.body as unknown as AnyNode);
 }
 
-/** Pixels from `width="120"`, `120px` or a style. A percentage depends on the page, so it is not one. */
+/** The text of a Letter page with one inch margins, which is what 100% of the width means on paper. */
+const PAGE_WIDTH_PX = 624;
+const PIXELS: Record<string, number> = { "": 1, px: 1, in: 96, cm: 96 / 2.54, mm: 96 / 25.4, pt: 96 / 72, "%": PAGE_WIDTH_PX / 100 };
+
+/** A picture's size in pixels from `width="45%"`, `height=3cm` or a style. */
 export function imageSize(attrs: Record<string, string>): { widthPx?: number; heightPx?: number } {
   const out: { widthPx?: number; heightPx?: number } = {};
   for (const side of ["width", "height"] as const) {
-    const styled = new RegExp(`(?:^|;)\\s*${side}\\s*:\\s*([\\d.]+)px`, "i").exec(attrs["style"] ?? "")?.[1];
-    const plain = /^\s*([\d.]+)(?:px)?\s*$/.exec(attrs[side] ?? "")?.[1];
-    const px = Number(styled ?? plain);
-    if (px > 0 && Number.isFinite(px)) out[side === "width" ? "widthPx" : "heightPx"] = px;
+    const styled = new RegExp(`(?:^|;)\\s*${side}\\s*:\\s*([^;]+)`, "i").exec(attrs["style"] ?? "")?.[1];
+    const m = /^\s*(\d+(?:\.\d+)?|\.\d+)\s*(px|in|cm|mm|pt|%|)\s*$/i.exec(styled ?? attrs[side] ?? "");
+    // A share of the height has nothing to be a share of.
+    if (!m || (side === "height" && m[2] === "%")) continue;
+    const px = Math.round(Number(m[1]) * PIXELS[m[2]!.toLowerCase()]!);
+    if (px > 0) out[side === "width" ? "widthPx" : "heightPx"] = px;
   }
   return out;
 }
@@ -166,7 +172,8 @@ export function resolveInline(nodes: AnyNode[], report: InlineReport): AnyNode[]
     if (depth === 0) return false;
     unwind(depth + 1);
     const frame = stack.pop()!;
-    add(...wrap(frame, report));
+    // Bold inside bold is bold. Building it anyway made a tree as deep as the file had tags.
+    add(...(stack.some((f) => f.name === frame.name) ? frame.children : wrap(frame, report)));
     return true;
   };
 

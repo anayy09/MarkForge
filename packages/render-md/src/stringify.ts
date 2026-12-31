@@ -85,11 +85,11 @@ export function stringify(tree: AnyNode, opts: Required<MarkdownRenderOptions>):
     const alone = isSpace(info.before.slice(-1)) && isSpace(info.after.slice(0, 1));
     return alone && opts.flavor !== "commonmark" && !node["title"] && isBareLink(label, String(node["url"]))
       ? label
-      : plainParentheses(defaultHandlers.link(node as never, parent as never, state, info as never), String(node["url"]));
+      : plainAddress(defaultHandlers.link(node as never, parent as never, state, info as never), String(node["url"]));
   };
   handlers["link"].peek = () => "[";
   handlers["image"] = (node, parent, state, info) =>
-    plainParentheses(defaultHandlers.image(node as never, parent as never, state, info as never), String(node["url"]));
+    plainAddress(defaultHandlers.image(node as never, parent as never, state, info as never), String(node["url"]));
   handlers["image"].peek = () => "!";
   handlers["inlineMath"]!.peek = () => "$";
   handlers["raw"]!.peek = () => "<";
@@ -186,10 +186,21 @@ function mark(delimiters: string[], tag: string, preferred: string): Handler {
   return handler;
 }
 
-/** Undoes the escaping of `(` in an address such as `/wiki/Ada_(name)`, which pairs up and needs none. */
-function plainParentheses(link: string, url: string): string {
-  if (!/^[^()\s\\<]*(?:\([^()\s\\<]*\)[^()\s\\<]*)+$/.test(url)) return link;
-  return link.replace(`](${url.replace(/[()]/g, "\\$&")}`, () => `](${url}`);
+/**
+ * Undoes the escapes an address does not need: `&` between parameters, `_`, and `(` where it pairs
+ * up, as in `/wiki/Ada_(name)`.
+ */
+function plainAddress(link: string, url: string): string {
+  if (!/^[^()\s\\<]*(?:\([^()\s\\<]*\)[^()\s\\<]*)*$/.test(url) || /&(?:#|[a-z]\w*;)/i.test(url)) return link;
+  const start = link.lastIndexOf("](") + 2;
+  const written = link.slice(start);
+  let end = 0;
+  for (const char of url) {
+    if (written[end] === "\\" && char !== "\\") end++;
+    if (!written.startsWith(char, end)) return link;
+    end += char.length;
+  }
+  return link.slice(0, start) + url + written.slice(end);
 }
 
 /** Whether an address written as plain text is read as a link to that address. */
@@ -236,9 +247,11 @@ function markEscapes(escaped: string, value: string): string {
  * block. Every block gets at least a few tries, so ordinary text never notices. Text made of
  * nothing but `*` and `[` keeps more backslashes than it needs, which is still correct.
  */
-const ESCAPE_BUDGET = 400_000;
+const ESCAPE_BUDGET = 300_000;
 const BLOCK_BUDGET = 60_000;
 const TRIES = 4;
+/** What starting the parser costs, in characters. It is most of the time for a short line. */
+const PARSE_COST = 200;
 
 /** Drops every escape that makes no difference to how the block parses. */
 function settleEscapes(value: string, wrap: (block: string) => string, notes: string, budget: { left: number }): string {
@@ -248,14 +261,19 @@ function settleEscapes(value: string, wrap: (block: string) => string, notes: st
   const build = (dropped: ReadonlySet<number>): string =>
     parts.reduce((text, part, i) => text + (i === 0 || dropped.has(i - 1) ? "" : "\\") + part, "");
   const shape = (dropped: ReadonlySet<number>): string => {
-    budget.left -= value.length;
+    budget.left -= value.length + PARSE_COST;
     return fingerprint(parseMdast(wrap(build(dropped)) + suffix, { frontMatter: false }).tree);
   };
   // Beyond this even a few tries are slow, and nobody wrote the paragraph.
   if (value.length > 100_000) return build(new Set());
   const meant = shape(new Set());
-  const checks = Math.max(TRIES, Math.floor(Math.min(BLOCK_BUDGET, Math.max(0, budget.left)) / value.length));
-  return build(largestSafeSet(parts.length - 1, (dropped) => shape(dropped) === meant, { checks, kindOf: (i) => parts[i + 1]![0] ?? "" }));
+  const checks = Math.max(TRIES, Math.floor(Math.min(BLOCK_BUDGET, Math.max(0, budget.left)) / (value.length + PARSE_COST)));
+  return build(largestSafeSet(parts.length - 1, (dropped) => shape(dropped) === meant, {
+    checks,
+    kindOf: (i) => parts[i + 1]![0] ?? "",
+    // One escaped dollar of two is right and looks like a slip.
+    whole: "$",
+  }));
 }
 
 /**

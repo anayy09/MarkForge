@@ -11,7 +11,7 @@
 export function largestSafeSet(
   count: number,
   safe: (chosen: ReadonlySet<number>) => boolean,
-  options: { checks?: number; kindOf?: (i: number) => string } = {},
+  options: { checks?: number; kindOf?: (i: number) => string; /** Kinds made together or not at all. */ whole?: string } = {},
 ): Set<number> {
   const chosen = new Set<number>();
   let checks = options.checks ?? 200;
@@ -33,7 +33,7 @@ export function largestSafeSet(
   if (all(left)) return chosen;
   const { kindOf } = options;
   if (kindOf) for (const kind of new Set(left.map(kindOf))) all(left.filter((i) => kindOf(i) === kind));
-  left = left.filter((i) => !chosen.has(i));
+  left = left.filter((i) => !chosen.has(i) && !(kindOf && options.whole?.includes(kindOf(i))));
   for (let before = -1; chosen.size > before && left.length > 0; left = left.filter((i) => !chosen.has(i))) {
     before = chosen.size;
     halve(left);

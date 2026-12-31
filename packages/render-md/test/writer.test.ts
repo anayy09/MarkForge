@@ -31,7 +31,7 @@ describe("escaping", () => {
     ["1. not a list", "1\\. not a list"],
     ["# not a heading", "\\# not a heading"],
     ["List<String>", "List\\<String>"],
-    ["$x$", "$x\\$"],
+    ["$x$", "\\$x\\$"],
     ["[a](b)", "[a]\\(b)"],
     ["&copy;", "\\&copy;"],
   ])("keeps the one that matters in %j", (value, expected) => {
@@ -106,6 +106,8 @@ describe("blocks", () => {
   it("separates a picture from its caption", () => {
     const figure: AnyNode = { type: "figure", children: [p({ type: "image", url: "a.png", alt: "A" }), { type: "caption", for: "figure", numberLabel: "Figure 1", children: [t("A cat")] }] };
     expect(write([figure])).toBe("![A](a.png)\n\nFigure 1: A cat\n");
+    const described = "![Figure 1: A cat](a.png)\n";
+    expect(renderMarkdown(parseMarkdown(described).document).markdown).toBe(described);
   });
 
   it("keeps blocks apart in a tight item when they would run together", () => {
@@ -167,6 +169,69 @@ describe("what Word has and Markdown does not", () => {
   it("links a cross-reference to its heading, or keeps its words", () => {
     const to = (targetKey: string, targetId?: string): AnyNode => ({ type: "crossReference", kind: "heading", targetKey, ...(targetId ? { targetId } : {}), children: [t("see")] });
     expect(write([p(to("_Ref1", "n1"), t(" "), to("setup"), t(" "), to("_Ref9")), h(1, "My Setup", "n1"), h(1, "Setup")])).toMatch(/^\[see\]\(#my-setup\) \[see\]\(#setup\) see\n/);
+  });
+});
+
+describe("tables written as HTML", () => {
+  const spanning = (...children: AnyNode[]): AnyNode => table([tableRow([tableCell([t("head")], { colSpan: 2, isHeader: true })]), tableRow([tableCell(children), tableCell([t("b")])])], { headerRowCount: 1 });
+  const note: AnyNode = { type: "footnoteDefinition", identifier: "1", label: "1", children: [p(t("The note"))] };
+  const content = [t("see"), { type: "footnoteReference", identifier: "1", label: "1" }, t(" and "), { type: "inlineMath", value: "x^2" }];
+
+  it("keep their footnotes and equations", () => {
+    const { markdown, diagnostics } = renderMarkdown(documentOf(spanning(...content), note));
+    expect(markdown).toContain("<td>\n\nsee[^1] and $x^2$\n\n</td>");
+    expect(diagnostics.lossy()).toEqual([]);
+    const back = parseMarkdown(markdown);
+    expect(back.diagnostics.lossy()).toEqual([]);
+    const cell = ((back.document.body as unknown as AnyNode).children![0]!.children![1]!.children![0]!.children ?? []).map((c) => c.type);
+    expect(cell).toEqual(["text", "footnoteReference", "text", "inlineMath"]);
+    expect(renderMarkdown(back.document).markdown).toBe(markdown);
+  });
+
+  it("do so inside a list item and in a list of definitions", () => {
+    const list: AnyNode = { type: "list", ordered: false, spread: false, children: [{ type: "listItem", spread: false, children: [p(t("a")), spanning(...content)] }] };
+    const terms: AnyNode = { type: "descriptionList", children: [{ type: "descriptionTerm", children: [t("T")] }, { type: "descriptionDetails", children: [p(...content)] }] };
+    const back = JSON.stringify(parseMarkdown(write([list, terms, note])).document.body);
+    expect(back.match(/"type":"footnoteReference"/g)).toHaveLength(2);
+    expect(back.match(/"type":"inlineMath"/g)).toHaveLength(2);
+  });
+});
+
+describe("links", () => {
+  const link = (url: string, label = "go"): AnyNode => ({ type: "link", url, children: [t(label)] });
+
+  it("keep their address as it is", () => {
+    expect(write([p(link("https://x.org/?a=1&b=2_c&copy=3"), t(" "), link("/wiki/Ada_(name)"))])).toBe("[go](https://x.org/?a=1&b=2_c&copy=3) [go](/wiki/Ada_(name))\n");
+    expect(write([p(link("a b.md"))])).toBe("[go](<a b.md>)\n");
+  });
+
+  it("are not made of a word that only starts like an address", () => {
+    expect(write([p(t("WWW. The WWW.COM era"))])).toBe("WWW. The WWW.COM era\n");
+  });
+
+  it("become their words when the address could run something, with a notice", () => {
+    const nodes = [p(link("file:///c:/x.exe"), t(" "), link("\\\\host\\share"), t(" "), link("#a"))];
+    expect(write(nodes)).toBe("go go [go](#a)\n");
+    expect(codes(nodes)).toEqual(["MF-RENDER-0010"]);
+  });
+
+  it("are not marked as inserted when a reference has no target", () => {
+    const reference: AnyNode = { type: "crossReference", kind: "heading", targetKey: "_Ref1", children: [t("Figure 1")] };
+    expect(write([p(t("See "), reference)], { revisionMode: "showAll" })).toBe("See Figure 1\n");
+  });
+});
+
+describe("hostile text", () => {
+  // Each took from seventeen seconds to a minute.
+  it.each([
+    ["stars and links", Array.from({ length: 200 }, (_, i) => `*w${i}* and [x](y)`).join(" ")],
+    ["backslashes", "\\".repeat(8000)],
+    ["type names", Array.from({ length: 300 }, (_, i) => `List<String> ${i}`).join(" ")],
+  ])("%s are written in reasonable time, and correctly", (_name, value) => {
+    const started = performance.now();
+    const markdown = write([p(t(value))]);
+    expect(performance.now() - started).toBeLessThan(5000);
+    expect(((parseMarkdown(markdown).document.body as unknown as AnyNode).children![0]!.children ?? []).map((c) => c["value"]).join("")).toBe(value);
   });
 });
 

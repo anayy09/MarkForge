@@ -36,7 +36,7 @@ function pad(text: string, width: number, align: Align): string {
 }
 
 /** Width in terminal cells: East Asian text and emoji take two, marks and joiners none. */
-export function displayWidth(text: string): number {
+function displayWidth(text: string): number {
   let width = 0;
   for (const char of text) {
     if (/[\p{Mn}\p{Me}\p{Cf}\ufe0f]/u.test(char)) continue;

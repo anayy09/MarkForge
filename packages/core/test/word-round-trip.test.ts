@@ -30,6 +30,7 @@ const DIFFERENT: Record<string, string> = {
   quote_code: "a quotation holding nothing but code is code with a wider margin",
   html_table: "a table with a header row is written as pipes",
   math_us: "spaces in an equation mean nothing",
+  units_and_formulas: "a subscript with nothing in front of it is written with an empty base",
   toc: "the contents are written out",
   table_align: "left is where a cell is anyway, so Word does not say it",
   num_paras: "two typed numbers in a row are a list to a person, and to us",

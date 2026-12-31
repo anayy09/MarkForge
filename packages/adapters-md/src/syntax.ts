@@ -15,7 +15,7 @@ import { frontmatterFromMarkdown } from "mdast-util-frontmatter";
 import { frontmatter } from "micromark-extension-frontmatter";
 import type { AnyNode } from "@markforge/ir";
 
-export interface MdastParse {
+interface MdastParse {
   tree: AnyNode;
   /** Lines (from 1) holding an opening `$$`, `\[` or `\begin{...}` that nothing closes. */
   unclosedMath: number[];
@@ -25,7 +25,7 @@ export interface MdastParse {
 export function parseMdast(source: string, options: { frontMatter?: boolean } = {}): MdastParse {
   const unclosed = new Set<number>();
   const useFrontMatter = options.frontMatter !== false;
-  const tree = fromMarkdown(source, {
+  const tree = stackChecked(() => fromMarkdown(source, {
     extensions: [
       gfm({ singleTilde: false }),
       ...(useFrontMatter ? [frontmatter(["yaml", "toml"])] : []),
@@ -36,9 +36,36 @@ export function parseMdast(source: string, options: { frontMatter?: boolean } = 
       ...(useFrontMatter ? [frontmatterFromMarkdown(["yaml", "toml"])] : []),
       dialectFromMarkdown() as unknown as ReturnType<typeof frontmatterFromMarkdown>,
     ],
-  });
+  }));
+  refuseDeepNesting(tree as unknown as AnyNode);
   pairMarkers(tree as unknown as AnyNode, source);
   return { tree: tree as unknown as AnyNode, unclosedMath: [...unclosed].sort((a, b) => a - b) };
+}
+
+/** Far beyond any document, and well within what every step after this one can recurse into. */
+const MAX_DEPTH = 200;
+
+const tooDeep = (): Error => new Error(
+  `This Markdown has quotes, lists or formatting inside each other more than ${MAX_DEPTH} levels deep, so it was not read. Check the file for a long run of ">" or "*" characters.`,
+);
+
+/** The parser itself gives up at some thousands of levels. */
+function stackChecked<T>(parse: () => T): T {
+  try {
+    return parse();
+  // degradation: rethrows
+  } catch (error) {
+    throw error instanceof RangeError ? tooDeep() : error;
+  }
+}
+
+/** Stops with a sentence where the next step would stop with "Maximum call stack size exceeded". */
+function refuseDeepNesting(tree: AnyNode): void {
+  let level = [tree];
+  for (let depth = 0; level.length > 0; depth++) {
+    if (depth > MAX_DEPTH) throw tooDeep();
+    level = level.flatMap((n) => n.children ?? []);
+  }
 }
 
 /**
@@ -160,7 +187,7 @@ export function blockMathEnd(src: string, at: number): number | "unclosed" | und
  * The end offset of maths inside a sentence, or `undefined` when the character is just itself.
  *
  * For a single dollar: the next character is not a space, the one before is not a letter or
- * digit, and the next dollar follows a non-space and is not followed by a digit.
+ * digit (unless the maths is a subscript, a superscript or a command), and the next dollar follows a non-space and is not followed by a digit.
  */
 export function inlineMathEnd(src: string, at: number): number | undefined {
   if (src[at] === "\\") {
@@ -195,7 +222,8 @@ export function inlineMathEnd(src: string, at: number): number | undefined {
   if (end === -1 || end === at + 1 || src[end + 1] === "$") return undefined;
   const content = src.slice(at + 1, end);
   const after = src[end + 1] ?? "";
-  if (/[A-Za-z0-9]/.test(before) || /\s/.test(content[0]!) || /\s/.test(content.at(-1)!) || /\d/.test(after)) return undefined;
+  // `H$_2$O` and `cm$^{-3}$` attach to a letter. A price never starts like that.
+  if ((/[A-Za-z0-9]/.test(before) && !/^[\^_\\]/.test(content)) || /\s/.test(content[0]!) || /\s/.test(content.at(-1)!) || /\d/.test(after)) return undefined;
   if (BLANK_LINE.test(content) || content.includes("`") || content.includes("](")) return undefined;
   // `$HOME/$PATH`, and "$5 of the 10$": shell variables and money that happen to fit the rule.
   if (/[/:,;-]$/.test(content) && /[A-Za-z_]/.test(after)) return undefined;

@@ -79,6 +79,10 @@ interface Context {
   inline: InlineReport;
   htmlBlocks: number;
   inCell: boolean;
+  /** Labels of references that no definition gives an address for. */
+  noAddress: Set<string>;
+  /** Pandoc citations such as `[@smith2020]`, as written. */
+  citations: string[];
 }
 
 export function parseMarkdown(
@@ -91,6 +95,11 @@ export function parseMarkdown(
   if (options.cleanAssistantText) text = cleanAssistantText(text);
 
   let parsed = parseMdast(text);
+  const visible = hideComments(text, parsed.tree);
+  if (visible.hidden > 0) {
+    text = visible.text;
+    parsed = parseMdast(text);
+  }
   const doc = emptyDocument();
   const first = parsed.tree.children?.[0];
   if (first?.type === "yaml" || first?.type === "toml") {
@@ -124,9 +133,11 @@ export function parseMarkdown(
     diagnostics,
     positions: new Map(),
     definitions: new Map(),
-    inline: { comments: 0, unpaired: [], dropped: [] },
+    inline: { comments: visible.hidden, unpaired: [], dropped: [] },
     htmlBlocks: 0,
     inCell: false,
+    noAddress: new Set(),
+    citations: [],
   };
   visit(parsed.tree, (n) => {
     // The first definition of a label is the one that counts, as in every Markdown renderer.
@@ -151,6 +162,33 @@ export function parseMarkdown(
   return { document: doc, diagnostics };
 }
 
+/** Stands in for hidden text, so that every offset stays what it was. A noncharacter, never in a file. */
+const HIDDEN = "\ufdd1";
+
+/** Blanks Obsidian's `%%comments%%`, which its reader never sees. Those in code are code. */
+function hideComments(source: string, tree: AnyNode): { text: string; hidden: number } {
+  if (!/%%[\s\S]*%%/.test(source)) return { text: source, hidden: 0 };
+  const marks: number[] = [];
+  visit(tree, (n) => {
+    const at = n["position"] as { start: Position; end: Position } | undefined;
+    if (n.type !== "text" || !at) return;
+    for (let i = source.indexOf("%%", at.start.offset); i !== -1 && i < at.end.offset; i = source.indexOf("%%", i + 2)) marks.push(i);
+  });
+  let text = "";
+  let last = 0;
+  let hidden = 0;
+  for (let i = 0; i + 1 < marks.length; i++) {
+    const [open, close] = [marks[i]!, marks[i + 1]!];
+    // "100%% and 50%%" is a typo for two percentages. A comment starts on its own.
+    if (open < last || /[^\s(>*_]/.test(source[open - 1] ?? " ")) continue;
+    text += source.slice(last, open) + source.slice(open, close + 2).replace(/\S/g, HIDDEN);
+    last = close + 2;
+    hidden++;
+    i++;
+  }
+  return { text: text + source.slice(last), hidden };
+}
+
 function finish(doc: MarkForgeDocument, sourceId: string, positions: Map<AnyNode, Position>): void {
   assignIds(doc.body as unknown as AnyNode);
   if (typeof doc.body.id === "string") doc.id = doc.body.id;
@@ -171,7 +209,21 @@ function convertFlow(nodes: AnyNode[], ctx: Context): AnyNode[] {
     for (const c of converted) appendBlock(out, c);
     i = node.type === "html" ? end : i;
   }
-  return out;
+  return captionFigures(out);
+}
+
+const FIGURE_LABEL = /^(?:figure|fig\.?)\s*\d+(?:[.-]\d+)*/i;
+
+/** `![Figure 2: Yield](a.png)` on its own is a figure, and its description is the caption. */
+function captionFigures(blocks: AnyNode[]): AnyNode[] {
+  return blocks.map((block, i) => {
+    const only = block.type === "paragraph" && block.children?.length === 1 ? block.children[0]! : undefined;
+    const label = only?.type === "image" ? FIGURE_LABEL.exec(String(only["alt"] ?? ""))?.[0].toLowerCase() : undefined;
+    // Many authors write the caption out as well, above or below. One is enough.
+    const written = (other: AnyNode | undefined): boolean => other?.type === "paragraph" && textContent(other).trim().toLowerCase().startsWith(label!);
+    if (!only || label === undefined || written(blocks[i - 1]) || written(blocks[i + 1])) return block;
+    return { type: "figure", children: [block, { type: "caption", for: "figure", children: [{ type: "text", value: only["alt"] }] }] };
+  });
 }
 
 /** Joins a definition written after a blank line to its term, and runs of definitions to each other. */
@@ -298,6 +350,7 @@ function convertParagraph(children: AnyNode[]): AnyNode[] {
     return [{ type: "tableOfContents", marker: String(only["value"]).trim() }];
   }
 
+  children = keepLabelledLines(children);
   const text = children.filter((c) => c.type === "text").map((c) => String(c["value"])).join("\0");
   if (!/\\(?:newpage|pagebreak|clearpage)|\n:[ \t]/.test(text)) return [{ type: "paragraph", children }];
 
@@ -360,6 +413,54 @@ function splitLines(children: AnyNode[]): AnyNode[][] {
 const joinLines = (lines: AnyNode[][]): AnyNode[] =>
   mergeText(lines.flatMap((line, i): AnyNode[] => (i === 0 ? line : [{ type: "text", value: "\n" }, ...line])));
 
+/** `a.`, `(b)`, `iv.`, `C)` and `(2)`, as what they could be counting. `i.` is a letter and a number. */
+function labelsOf(line: string): { style: string; value: number }[] {
+  const m = /^\s*(\(?)([A-Za-z]{1,6}|\d{1,3})([.)])\s+\S/.exec(line);
+  if (!m || (m[1] === "(" && m[3] !== ")") || (/\d/.test(m[2]!) && m[1] !== "(")) return [];
+  const word = m[2]!;
+  if (/\d/.test(word)) return [{ style: "(1)", value: Number(word) }];
+  if (word !== word.toLowerCase() && word !== word.toUpperCase()) return [];
+  const style = `${m[1]}${word === word.toLowerCase() ? "a" : "A"}${m[3]}`;
+  const letters = word.toLowerCase();
+  const out = letters.length === 1 ? [{ style, value: letters.charCodeAt(0) - 96 }] : [];
+  if (/^(?=.)(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})$/.test(letters)) {
+    const digits = [...letters].map((c) => ({ i: 1, v: 5, x: 10, l: 50, c: 100 })[c]!);
+    out.push({ style: `${style} roman`, value: digits.reduce((sum, d, i) => sum + (d < (digits[i + 1] ?? 0) ? -d : d), 0) });
+  }
+  return out;
+}
+
+/**
+ * Keeps the line of each answer or clause in a paragraph whose lines are labelled in order.
+ *
+ * Markdown has no lettered lists, so it joins `A) 10 m` and `B) 25 m` into one line. Nobody who
+ * types them under each other means that.
+ */
+function keepLabelledLines(children: AnyNode[]): AnyNode[] {
+  if (!children.some((c) => c.type === "text" && String(c["value"]).includes("\n"))) return children;
+  const lines: { broken: boolean; nodes: AnyNode[] }[] = [{ broken: false, nodes: [] }];
+  for (const child of children) {
+    if (child.type === "break") lines.push({ broken: true, nodes: [] });
+    else if (child.type !== "text") lines.at(-1)!.nodes.push(child);
+    else {
+      String(child["value"]).split("\n").forEach((value, i) => {
+        if (i > 0) lines.push({ broken: false, nodes: [] });
+        if (value !== "") lines.at(-1)!.nodes.push({ ...child, value });
+      });
+    }
+  }
+  const texts = lines.map((l) => textContent({ type: "paragraph", children: l.nodes }));
+  const labels = texts.map(labelsOf);
+  const known = new Set(labels.flat().map((l) => `${l.style} ${l.value}`));
+  const counted = labels.map((own) => own.some((l) => known.has(`${l.style} ${l.value - 1}`) || known.has(`${l.style} ${l.value + 1}`)));
+  if (!counted.includes(true)) return children;
+  return mergeText(lines.flatMap((line, i): AnyNode[] => {
+    if (i === 0) return line.nodes;
+    const breaks = line.broken || (counted[i]! && !ALERT.test(texts[i - 1]!));
+    return [breaks ? { type: "break" } : { type: "text", value: "\n" }, ...line.nodes];
+  }));
+}
+
 /** Turns the line endings left in text into breaks. HTML has none left: its reader reads them as spaces. */
 function breakLines(node: AnyNode): void {
   if (!node.children) return;
@@ -408,13 +509,65 @@ function convertInline(parent: AnyNode, ctx: Context): AnyNode[] {
     for (const c of converted) record(child, c, ctx);
     return converted;
   });
-  return resolveInline(children, ctx.inline);
+  return resolveInline(sizeImages(children), ctx.inline);
+}
+
+/** A picture whose file name has spaces in it. CommonMark wants those written `<like this.png>`. */
+const SPACED_IMAGE = /!\[([^\[\]\n]*)\]\(([^()<>\n"]*\s[^()<>\n"]*\.(?:png|jpe?g|gif|svg|webp|bmp|tiff?|emf|wmf))(?:\s+"([^"\n]*)")?\)/gi;
+/** Pandoc attributes: `{width=50%}`, `{#fig:one .wide height=3cm}`. */
+const ATTRIBUTES = /^\{((?:\s*(?:[#.][\w:.-]+|[\w-]+=(?:"[^"\n]*"|[^\s"}]+)))+)\s*\}/;
+
+/** Obsidian writes a picture's width after its description: `![Plan|300](a.png)`. */
+function obsidianSize(alt: string): Record<string, unknown> {
+  const m = /^(.*)\|(\d{1,4})(?:x(\d{1,4}))?$/.exec(alt);
+  return m ? { alt: m[1], ...imageSize({ width: m[2]!, ...(m[3] ? { height: m[3] } : {}) }) } : { alt };
+}
+
+function sizeImages(nodes: AnyNode[]): AnyNode[] {
+  const out: AnyNode[] = [];
+  for (const node of nodes) {
+    const image = out.at(-1);
+    const attributes = image?.type === "image" && node.type === "text" ? ATTRIBUTES.exec(String(node["value"])) : null;
+    if (!image || !attributes) {
+      out.push(node);
+      continue;
+    }
+    const attrs = Object.fromEntries([...attributes[1]!.matchAll(/([\w-]+)=(?:"([^"]*)"|([^\s"]+))/g)].map((m) => [m[1]!.toLowerCase(), m[2] ?? m[3] ?? ""]));
+    Object.assign(image, imageSize(attrs));
+    const rest = String(node["value"]).slice(attributes[0].length);
+    if (rest !== "") out.push({ ...node, value: rest });
+  }
+  return out;
+}
+
+/** Text, minus what is hidden, with the pictures CommonMark did not recognise. Notes what it could not resolve. */
+function convertText(node: AnyNode, ctx: Context): AnyNode[] {
+  const value = String(node["value"] ?? "").replace(new RegExp(`(?:${HIDDEN}+\\s*)+`, "g"), "");
+  const at = node["position"] as { start: Position; end: Position } | undefined;
+  // The parser forgets where text was when it finds an e-mail address in it.
+  const source = at ? ctx.source.slice(at.start.offset, at.end.offset) : value;
+  if (!source.includes("[")) return [{ type: "text", value }];
+
+  for (const m of source.matchAll(/(?<![\w\])\\!])!?\[[^\[\]\n]+\]\[([^\[\]\n]+)\]/g)) if (!/^\d+$/.test(m[1]!)) ctx.noAddress.add(m[1]!);
+  for (const m of source.matchAll(/(?<!\\)\[[^\[\]\n]*(?<![\w.])-?@[\w][\w:.#$%&+?<>~/-]*[^\[\]\n]*\]/g)) ctx.citations.push(m[0]);
+
+  const out: AnyNode[] = [];
+  let last = 0;
+  for (const m of value.matchAll(SPACED_IMAGE)) {
+    // Escaped, it is not in the source, or not without a backslash in front.
+    if (!source.replaceAll(`\\${m[0]}`, "").includes(m[0])) continue;
+    out.push({ type: "text", value: value.slice(last, m.index) }, { type: "image", url: m[2]!.trim(), alt: m[1]!, ...(m[3] ? { title: m[3] } : {}) });
+    last = m.index + m[0].length;
+  }
+  return [...out, { type: "text", value: value.slice(last) }].filter((n) => n.type !== "text" || n["value"] !== "" || value === "");
 }
 
 function convertPhrase(node: AnyNode, ctx: Context): AnyNode[] {
   const titled = (from: AnyNode): Record<string, unknown> => (from["title"] ? { title: from["title"] } : {});
   switch (node.type) {
-    case "text": case "inlineCode":
+    case "text":
+      return convertText(node, ctx);
+    case "inlineCode":
       return [{ type: node.type, value: node["value"] ?? "" }];
     case "break":
       return [{ type: "break" }];
@@ -432,7 +585,7 @@ function convertPhrase(node: AnyNode, ctx: Context): AnyNode[] {
     case "link":
       return [{ type: "link", url: node["url"] ?? "", ...titled(node), children: convertInline(node, ctx) }];
     case "image":
-      return [{ type: "image", url: node["url"] ?? "", alt: node["alt"] ?? "", ...titled(node) }];
+      return [{ type: "image", url: node["url"] ?? "", ...obsidianSize(String(node["alt"] ?? "")), ...titled(node) }];
     case "linkReference": {
       const target = ctx.definitions.get(String(node["identifier"]));
       if (!target) return convertInline(node, ctx);
@@ -504,13 +657,16 @@ const SLOTS = /^\s*(?:\ue000\d+\ue001\s*)+$/;
 function convertHtml(parts: AnyNode[], ctx: Context): AnyNode[] {
   const slots: AnyNode[][] = [];
   const fill = (nodes: AnyNode[]): string => slot(slots.push(nodes) - 1);
+  /** Kept for the way out below. Converting a part again would double the work at every level of nesting. */
+  const converted = new Map<AnyNode, AnyNode[]>();
   const images: HtmlToken[] = [];
   let html = "";
   let visible = false;
 
   for (const part of parts) {
     if (part.type !== "html") {
-      html += fill(convertFlow([part], ctx));
+      converted.set(part, convertFlow([part], ctx));
+      html += fill(converted.get(part)!);
       visible = true;
       continue;
     }
@@ -567,7 +723,7 @@ function convertHtml(parts: AnyNode[], ctx: Context): AnyNode[] {
   const blocks = adopt(root, slots, filled);
   if (filled.size !== slots.length) {
     // The HTML has no place for a block where the author put one. Keep everything, in order.
-    if (parts.length > 1) return parts.flatMap((part) => (part.type === "html" ? convertHtml([part], ctx) : convertFlow([part], ctx)));
+    if (parts.length > 1) return parts.flatMap((part) => converted.get(part) ?? convertHtml([part], ctx));
     slots.forEach((nodes, i) => {
       if (!filled.has(i)) blocks.push(...nodes);
     });
@@ -764,12 +920,13 @@ function report(ctx: Context, unclosedMath: number[]): void {
   if (inline.comments > 0) {
     diagnostics.info(DiagnosticCode.MD_HTML_UNSUPPORTED, `Left out ${inline.comments} hidden HTML comment(s). They are not part of what a reader sees.`);
   }
-  const missing = new Set<string>();
-  for (const m of ctx.source.replace(/```[\s\S]*?```|`[^`\n]*`/g, "").matchAll(/(?<![\w\])\\!])!?\[[^\[\]\n]+\]\[([^\[\]\n]+)\]/g)) {
-    const label = m[1]!;
-    if (!/^\d+$/.test(label) && !ctx.definitions.has(label.toLowerCase().replace(/\s+/g, " ").trim())) missing.add(label);
+  if (ctx.citations.length > 0) {
+    diagnostics.info(
+      DiagnosticCode.MD_UNRESOLVED_REFERENCE,
+      `Kept ${ctx.citations.length} citation(s) as written, such as ${ctx.citations[0]}. References are not looked up, so replace them with the text you want to see.`,
+    );
   }
-  for (const label of missing) {
+  for (const label of ctx.noAddress) {
     diagnostics.info(
       DiagnosticCode.MD_UNRESOLVED_REFERENCE,
       `A link or picture refers to [${label}], but the file gives no address for it, so it was kept as text.`,
@@ -805,4 +962,4 @@ function attachProvenance(doc: MarkForgeDocument, sourceId: string, positions: M
 
 export { cleanAssistantText } from "./clean.js";
 export { decodeText } from "./encoding.js";
-export { parseMdast, type MdastParse } from "./syntax.js";
+export { parseMdast } from "./syntax.js";

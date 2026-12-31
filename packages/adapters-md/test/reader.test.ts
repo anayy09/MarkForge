@@ -214,6 +214,86 @@ describe("blocks other tools write as text", () => {
   });
 });
 
+describe("units and formulas next to a letter", () => {
+  it("are maths, and money still is not", () => {
+    expect(shape("H$_2$O at 5 cm$^{-3}$, the 5$^{th}$, 3$\\times$ as much, costs US$5 or C$7 and 5$ to 6$.")).toEqual([
+      'paragraph["H" inlineMath(value=_2) "O at 5 cm" inlineMath(value=^{-3}) ", the 5" inlineMath(value=^{th}) ", 3" inlineMath(value=\\times) " as much, costs US$5 or C$7 and 5$ to 6$."]',
+    ]);
+  });
+});
+
+describe("answers and clauses", () => {
+  it("keep a line each when their labels count up", () => {
+    expect(shape("How far?\nA) 10 m\nB) **25** m\nC) 50 m")).toEqual(['paragraph["How far?" break "A) 10 m" break "B) " strong["25"] " m" break "C) 50 m"]']);
+    expect(shape("a. provide\nb. comply:\ni. one; and\nii. two\nc. report\nmonthly")).toEqual([
+      'paragraph["a. provide" break "b. comply:" break "i. one; and" break "ii. two" break "c. report monthly"]',
+    ]);
+    expect(shape("(1) x\n(2) y")).toEqual(['paragraph["(1) x" break "(2) y"]']);
+  });
+
+  it("are not found in wrapped prose", () => {
+    expect(shape("This is what\nI. Newton wrote to\nA. Pope about.")).toEqual(['paragraph["This is what I. Newton wrote to A. Pope about."]']);
+    expect(shape("> [!NOTE]\n> a. x\n> b. y")).toEqual(['admonition(kind=note)[paragraph["a. x" break "b. y"]]']);
+  });
+});
+
+describe("pictures", () => {
+  it("take a size in any unit, from a tag or Pandoc's braces", () => {
+    expect(shape('<img src="a.png" width="45%"> ![b](b.png){width=50%} ![c](c.png){#fig:c .wide height="2in"}, ![d](d.png){width=2.54cm} {x}')).toEqual([
+      'paragraph[image(url=a.png,widthPx=281) " " image(url=b.png,widthPx=312) " " image(url=c.png,alt=c,heightPx=192) ", " image(url=d.png,alt=d,widthPx=96) " {x}"]'.replace("url=b.png,", "url=b.png,alt=b,"),
+    ]);
+    expect(shape("![Plan|300](a.png)")).toEqual(["paragraph[image(url=a.png,alt=Plan,widthPx=300)]"]);
+  });
+
+  it("may have spaces in their file name", () => {
+    expect(shape('See ![my plan](my plan v2.PNG "T"){width=96px} and \\![x](y z.png) and [doc](a b.md).')).toEqual([
+      'paragraph["See " image(url=my plan v2.PNG,title=T,alt=my plan,widthPx=96) " and ![x](y z.png) and [doc](a b.md)."]',
+    ]);
+  });
+
+  it("described as a figure get a caption, once", () => {
+    expect(shape("![Figure 2: Yield](a.png)")).toEqual(['figure[paragraph[image(url=a.png,alt=Figure 2: Yield)] caption["Figure 2: Yield"]]']);
+    expect(shape("![Fig. 3](a.png)\n\nFig. 3: written out")).toHaveLength(2);
+    expect(shape("![Fig. 3](a.png)\n\nFig. 3: written out")[0]).toMatch(/^paragraph/);
+    expect(shape("![Figurine](a.png)")[0]).toMatch(/^paragraph/);
+  });
+});
+
+describe("what only some tools know", () => {
+  it("counts citations nobody looks up", () => {
+    const { codes, doc } = read("As shown [@smith2020; @doe] and [see @lee, p. 3], mail [me@x.org] and `[@code]`.");
+    expect(codes).toEqual(["MF-MD-0015"]);
+    expect(doc.diagnostics[0]!.message).toContain("2 citation(s)");
+  });
+
+  it("leaves Obsidian comments out", () => {
+    const { shape: got, codes } = read("Second %%hidden *x*%% item\n\n%%\n\n# Draft\n\n%%\n\nEnd `%%a%%`, 100%% and 50%%.");
+    expect(got).toEqual(['paragraph["Second item"]', 'paragraph["End " inlineCode(value=%%a%%) ", 100%% and 50%%."]']);
+    expect(codes).toEqual(["MF-MD-0017"]);
+  });
+
+  it("does not take code or maths for a reference", () => {
+    expect(read("~~~\n[a][b]\n~~~\n\n$[x][y]$ and \\[p][q]").codes).toEqual([]);
+  });
+});
+
+describe("nesting", () => {
+  it("does not double the work at each level", () => {
+    const depth = 16;
+    const quote = (n: number): string => "> ".repeat(n);
+    const down = Array.from({ length: depth }, (_, i) => `${quote(i)}<h2>\n${quote(i)}\n`).join("");
+    const up = Array.from({ length: depth }, (_, i) => `${quote(depth - 1 - i)}\n${quote(depth - 1 - i)}</h2>\n`).join("");
+    const started = performance.now();
+    expect(JSON.stringify(shape(`${down}${quote(depth)}x\n${up}`))).toContain("x");
+    expect(performance.now() - started).toBeLessThan(3000);
+  });
+
+  it("is refused in words when nothing could follow it", () => {
+    expect(() => parseMarkdown(`${">".repeat(9000)} x`)).toThrow(/levels deep/);
+    expect(shape(`${"<b><i>".repeat(3000)}x${"</i></b>".repeat(3000)}`)).toEqual(['paragraph[strong[emphasis["x"]]]']);
+  });
+});
+
 describe("line endings", () => {
   it("are breaks when asked for, inside marks and quotes too", () => {
     const source = "Roses\n**are\nred**\n\n> Jane\n> Leeds\n\n- a\n  b";
@@ -256,6 +336,14 @@ describe("cleaning up an assistant's answer", () => {
   it("closes bold before a letter and drops citation markers", () => {
     expect(clean("**Note:**text and **\"quoted\"**word【12†source】.")).toEqual(['paragraph[strong["Note:"] "text and " strong["\\"quoted\\""] "word."]']);
     expect(clean("Fact :contentReference[oaicite:0]{index=0}. More [cite: 1, 2].")).toEqual(['paragraph["Fact. More."]']);
+  });
+
+  it("puts bullets under their numbered item", () => {
+    const list = (source: string): string => clean(source).join();
+    expect(list("1. One\n  - a\n    - deep\n2. Two\n  - b")).toBe(
+      'list[listItem[paragraph["One"] list[listItem[paragraph["a"] list[listItem[paragraph["deep"]]]]]] listItem[paragraph["Two"] list[listItem[paragraph["b"]]]]]',
+    );
+    expect(list("- a\n  - b")).toBe(shape("- a\n  - b").join());
   });
 
   it("does not touch code", () => {

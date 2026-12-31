@@ -207,5 +207,9 @@
   "quote_math": "> before\n>\n> $$\n> x^2\n> $$\n>\n> after\n",
   "table_blank_header": "| | |\n|---|---|\n| Signature | Date |\n| Name | Title |\n",
   "table_long_address": "| a | b |\n|---|---|\n| <https://example.com/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/end> | x |\n",
-  "quote_after_table": "| a |\n|---|\n| 1 |\n\n> quoted\n"
+  "quote_after_table": "| a |\n|---|\n| 1 |\n\n> quoted\n",
+  "units_and_formulas": "Water is H$_2$O at 5 cm$^{-3}$ and costs $5.\n",
+  "lettered_answers": "How far?\nA) 10 m\nB) 25 m\nC) 50 m\n",
+  "merged_table_note_and_equation": "<table>\n<tr><th colspan=\"2\">Head</th></tr>\n<tr><td>\n\nseen[^t] and $x^2$\n\n</td><td>b</td></tr>\n</table>\n\n[^t]: The note.\n",
+  "address_with_parameters": "[go](https://x.org/?a=1&b=2_c) and [Ada](https://x.org/wiki/Ada_(name))\n"
 }

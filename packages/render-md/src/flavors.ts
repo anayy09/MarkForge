@@ -70,8 +70,6 @@ export const FLAVORS: Record<string, FlavorPreset> = {
   },
 };
 
-export type FlavorId = keyof typeof FLAVORS;
-
 /** Resolves a flavour id, throwing rather than silently falling back. */
 export function resolveFlavor(id: string | undefined): FlavorPreset {
   const preset = FLAVORS[id ?? "gfm"];

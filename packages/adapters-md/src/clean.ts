@@ -14,15 +14,14 @@ const MARKERS = [
 ];
 
 /**
- * Removes citation markers, and makes `**Note:**text` bold.
+ * Removes citation markers, nests bullets, and makes `**Note:**text` bold.
  *
  * CommonMark does not close bold between a colon or a quote and a letter, so assistants' bold
  * labels arrive as literal asterisks. The HTML tag says the same thing without that rule.
  */
 export function cleanAssistantText(source: string): string {
   let fence: string | undefined;
-  return source
-    .split("\n")
+  return nestBullets(source.split("\n"))
     .map((line) => {
       const mark = /^[ \t>]*(?:[-+*]\s+|\d+[.)]\s+)?(`{3,}|~{3,})/.exec(line)?.[1];
       if (mark !== undefined) {
@@ -35,6 +34,30 @@ export function cleanAssistantText(source: string): string {
       return line.split(/(`+[^`]*`+)/).map((part, i) => (i % 2 === 1 ? part : cleanProse(part))).join("");
     })
     .join("\n");
+}
+
+/**
+ * Moves bullets under the numbered item above them.
+ *
+ * Assistants indent them by two spaces. An item starting `1. ` needs three, so the bullets came
+ * out as a list of their own and the next number started again.
+ */
+function nestBullets(lines: string[]): string[] {
+  /** Where the text of the numbered item starts, and how far its bullets have to move. */
+  let item = 0;
+  let shift = 0;
+  return lines.map((line) => {
+    if (line.trim() === "") return line;
+    const number = /^\d{1,9}[.)] +(?=\S)/.exec(line);
+    const indent = /^ */.exec(line)![0].length;
+    if (number || indent === 0) {
+      item = number ? number[0].length : 0;
+      shift = 0;
+      return line;
+    }
+    if (shift === 0 && indent < item && /^ *[-+*] /.test(line)) shift = item - indent;
+    return " ".repeat(shift) + line;
+  });
 }
 
 function cleanProse(text: string): string {

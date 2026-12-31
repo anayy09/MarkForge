@@ -20,7 +20,7 @@ import {
   type AnyNode,
   type MarkForgeDocument,
 } from "@markforge/ir";
-import { renderHtmlFragment } from "@markforge/render-html";
+import { isAllowedLink, renderHtmlFragment } from "@markforge/render-html";
 import { resolveFlavor, type FlavorPreset } from "./flavors.js";
 import { canTouch, stringify } from "./stringify.js";
 
@@ -141,8 +141,8 @@ function headingsOf(body: AnyNode): HeadingTarget[] {
 /** What is reported once with a count. `true` means the reader of the Markdown misses something. */
 const COUNTED = {
   pageBreak: [false, DiagnosticCode.RENDER_CONSTRUCT_DROPPED, (n: number) => `Left out ${n} page or column break(s): Markdown has no pages.`],
-  comment: [true, DiagnosticCode.DOCX_COMMENT_OMITTED, (n: number) => `Left out ${n} reviewer comment(s). Turn on "comments" to keep them.`],
-  deletion: [true, DiagnosticCode.RENDER_CONSTRUCT_DROPPED, (n: number) => `Left out ${n} piece(s) of text marked as deleted in tracked changes. Choose to show all changes to keep them.`],
+  comment: [true, DiagnosticCode.DOCX_COMMENT_OMITTED, (n: number) => `Left out ${n} reviewer comment(s). The text they were attached to is unchanged.`],
+  deletion: [true, DiagnosticCode.RENDER_CONSTRUCT_DROPPED, (n: number) => `Left out ${n} piece(s) of text marked as deleted in tracked changes.`],
   smallCaps: [true, DiagnosticCode.RENDER_CONSTRUCT_DROPPED, (n: number) => `Wrote ${n} piece(s) of small capitals as ordinary text: Markdown has no small capitals.`],
   headingNumber: [true, DiagnosticCode.RENDER_CONSTRUCT_DROPPED, (n: number) => `Left out the automatic numbers of ${n} heading(s), such as 3.2: Markdown does not number headings.`],
   textBox: [false, DiagnosticCode.RENDER_CONSTRUCT_DROPPED, (n: number) => `Wrote ${n} text box(es) as quotes, at the place where they are anchored.`],
@@ -151,6 +151,7 @@ const COUNTED = {
   footnote: [true, DiagnosticCode.RENDER_CONSTRUCT_DROPPED, (n: number) => `Wrote ${n} footnote reference(s) as "(note 1)" with the notes as paragraphs: this Markdown flavour has no footnotes.`],
   math: [true, DiagnosticCode.RENDER_EQUATION_AS_TEXT, (n: number) => `Wrote ${n} equation(s) as code: this Markdown flavour has no equations.`],
   strikethrough: [false, DiagnosticCode.RENDER_CONSTRUCT_DROPPED, (n: number) => `Wrote ${n} struck-out piece(s) of text with an HTML tag: this Markdown flavour has no strikethrough.`],
+  blockedLink: [true, DiagnosticCode.RENDER_LINK_BLOCKED, (n: number) => `Turned ${n} link(s) into plain text because the address is not a web, mail or phone address or a place next to the document, so opening it could run a program or open a file on the reader's computer.`],
   equationText: [true, DiagnosticCode.RENDER_EQUATION_AS_TEXT, (n: number) => `Wrote ${n} equation(s) as plain text because they could not be converted. Check them against the original.`],
 } as const satisfies Record<string, readonly [boolean, string, (n: number) => string]>;
 type Counted = keyof typeof COUNTED;
@@ -312,8 +313,14 @@ function block(node: AnyNode, ctx: Context): AnyNode[] {
       return inside();
 
     // The picture and its caption are separate paragraphs. They used to share one, on one line.
-    case "figure": case "captionedFigure":
-      return inside();
+    case "figure": case "captionedFigure": {
+      const content = inside();
+      const [first, caption] = content;
+      const picture = first?.type === "paragraph" && first.children?.length === 1 ? first.children[0]! : undefined;
+      // A picture described as "Figure 2: ..." gets that as its caption when it is read.
+      const repeats = content.length === 2 && picture?.type === "image" && /^fig/i.test(String(picture["alt"])) && textContent(caption!) === picture["alt"];
+      return repeats ? [first!] : content;
+    }
 
     case "caption": {
       const content = phrasing(children, ctx);
@@ -460,7 +467,7 @@ function table(node: AnyNode, ctx: Context): AnyNode {
     diagnostics.degraded(
       DiagnosticCode.RENDER_TABLE_SPANS_FLATTENED,
       "table",
-      `A table has ${reasons}, which a Markdown table cannot show, so it was flattened. Set tables to "auto" to keep it as HTML.`,
+      `A table has ${reasons}, which a Markdown table cannot show, so it was flattened. Written as HTML it would keep them.`,
       at(node),
     );
   }
@@ -498,32 +505,51 @@ function cellContent(children: AnyNode[], ctx: Context): AnyNode[] {
   return lines.filter((l) => l.length > 0).flatMap((l, i): AnyNode[] => (i === 0 ? l : [{ type: "break" }, ...l]));
 }
 
-/** Writes a construct with the HTML writer, whose output our own HTML reader takes back. */
+/**
+ * Writes a construct with the HTML writer, whose output our own HTML reader takes back.
+ *
+ * A cell with an equation or a footnote is written as Markdown between blank lines, which is how
+ * GitHub lets Markdown into HTML. As HTML the note would lose its text and the equation its form.
+ */
 function html(node: AnyNode, ctx: Context): AnyNode {
-  const { html: source, diagnostics } = renderHtmlFragment([forHtml(node, ctx)], { headingIds: false });
+  const cells: string[] = [];
+  const { html: source, diagnostics } = renderHtmlFragment([forHtml(node, ctx, cells)], { headingIds: false });
   ctx.diagnostics.merge(diagnostics);
   // An HTML block ends at a blank line, and code in a cell may well have one.
-  return { type: "html", value: source.trim().replace(/\n((?:[ \t]*\n)+)/g, (_, blank: string) => `\n${"&#10;".repeat(blank.split("\n").length - 1)}`) };
+  const block = source.trim().replace(/\n((?:[ \t]*\n)+)/g, (_, blank: string) => `\n${"&#10;".repeat(blank.split("\n").length - 1)}`);
+  return { type: "html", value: block.replace(/\s*\ufdd2(\d+)\ufdd2\s*/g, (_, i: string) => `\n\n${cells[Number(i)]!}\n\n`) };
 }
 
+const HOLDS_CONTENT = new Set(["tableCell", "descriptionTerm", "descriptionDetails"]);
+const needsMarkdown = (node: AnyNode): boolean =>
+  ["footnoteReference", "math", "inlineMath", "equationBlock"].includes(node.type) || (node.children ?? []).some(needsMarkdown);
+
 /** Applies to a subtree the choices the HTML writer does not know about. */
-function forHtml(node: AnyNode, ctx: Context): AnyNode {
+function forHtml(node: AnyNode, ctx: Context, cells: string[]): AnyNode {
+  if (HOLDS_CONTENT.has(node.type) && needsMarkdown(node)) {
+    const written = stringify({ type: "root", children: blocks(node.children ?? [], ctx) }, ctx.opts).trim();
+    return { ...node, children: [{ type: "text", value: `\ufdd2${cells.push(written) - 1}\ufdd2` }] };
+  }
   const children = (node.children ?? []).flatMap((child): AnyNode[] => {
     switch (child.type) {
-      case "comment": tally(ctx, "comment"); return (forHtml(child, ctx).children ?? []);
-      case "insertion": return forHtml(child, ctx).children ?? [];
+      case "comment": tally(ctx, "comment"); return (forHtml(child, ctx, cells).children ?? []);
+      case "insertion": return forHtml(child, ctx, cells).children ?? [];
       case "deletion":
-        if (ctx.opts.revisionMode === "showAll") return [{ ...forHtml(child, ctx), type: "delete" }];
+        if (ctx.opts.revisionMode === "showAll") return [{ ...forHtml(child, ctx, cells), type: "delete" }];
         tally(ctx, "deletion");
         return [];
       case "pageBreak": case "columnBreak": tally(ctx, "pageBreak"); return [];
-      case "crossReference": return [forHtml(crossReference(child, ctx), ctx)];
+      case "crossReference": return crossReference(child, ctx).map((c) => forHtml(c, ctx, cells));
+      case "link":
+        if (isAllowedLink(String(child["url"] ?? ""))) return [forHtml(child, ctx, cells)];
+        tally(ctx, "blockedLink");
+        return forHtml(child, ctx, cells).children ?? [];
       case "image": {
         const url = imageUrl(child, ctx);
         return url === undefined ? phrase(child, ctx) : [{ ...child, url }];
       }
       case "unknown": return phrase(child, ctx);
-      default: return [forHtml(child, ctx)];
+      default: return [forHtml(child, ctx, cells)];
     }
   });
   return node.children ? { ...node, children } : node;
@@ -566,10 +592,14 @@ function phrase(node: AnyNode, ctx: Context): AnyNode[] {
 
     case "link": {
       const children = inside();
+      if (!isAllowedLink(String(node["url"] ?? ""))) {
+        tally(ctx, "blockedLink");
+        return children;
+      }
       return tidy(children).length === 0 ? [] : [{ type: "link", url: node["url"] ?? "", title: node["title"] ?? null, children }];
     }
     case "crossReference":
-      return phrase(crossReference(node, ctx), ctx);
+      return crossReference(node, ctx).flatMap((c) => phrase(c, ctx));
     case "linkReference": case "imageReference":
       return [{ ...node, ...(node.children ? { children: inside() } : {}) }];
     case "image":
@@ -650,12 +680,11 @@ function phrase(node: AnyNode, ctx: Context): AnyNode[] {
 }
 
 /** A cross-reference as a link to its heading, or as its words when it points at none we have. */
-function crossReference(node: AnyNode, ctx: Context): AnyNode {
+function crossReference(node: AnyNode, ctx: Context): AnyNode[] {
   const key = String(node["targetKey"] ?? "");
   const target = ctx.headings.find((h) => (node["targetId"] !== undefined && h.node.id === node["targetId"]) || h.slug === key);
   const children = (node.children ?? []).length > 0 ? node.children! : [text(String(node["label"] ?? (target ? textContent(target.node) : "")))];
-  if (target) return { type: "link", url: `#${target.slug}`, children };
-  return { type: "insertion", children };
+  return target ? [{ type: "link", url: `#${target.slug}`, children }] : children;
 }
 
 /** The letters and numbers of a Word or MathML equation, for when it has no TeX. */
