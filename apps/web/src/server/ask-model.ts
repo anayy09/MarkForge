@@ -17,7 +17,7 @@ const address = (): string => (process.env["MODEL_API_BASE_URL"]?.trim() || "htt
 export const isModelSetUp = (): boolean => key() !== undefined;
 
 class ModelError extends Error {
-  constructor(readonly status: number) {
+  constructor(readonly status: number, readonly waitMs = 0) {
     super(`the model answered with ${status}`);
   }
 }
@@ -39,14 +39,18 @@ export function agentCaller(signal: AbortSignal, send: typeof fetch = fetch): Ag
         }),
         signal: AbortSignal.any([signal, AbortSignal.timeout(TIME_LIMIT_MS)]),
       });
-      if (!response.ok) throw new ModelError(response.status);
+      if (!response.ok) throw new ModelError(response.status, response.status === 429 ? Math.min(Math.max(Number(response.headers.get("retry-after")) || 12, 1), 30) * 1000 : 0);
       const answer = (await response.json()) as { choices?: { message?: { content?: string } }[] };
       // An answer cut off in the middle is no JSON, and the next model gets the question.
       return JSON.parse(answer.choices?.[0]?.message?.content ?? "");
     },
-    after: (e) => {
+    after: async (e) => {
       if (signal.aborted) return "stop";
-      if (e instanceof SyntaxError) return "next";
+      // A model that needed all its time once will need it again.
+      if (e instanceof SyntaxError || (e instanceof Error && e.name === "TimeoutError")) return "next";
+      // The service counts by the minute, so a moment later there is room again.
+      if (e instanceof ModelError && e.waitMs > 0) await new Promise((done) => setTimeout(done, e.waitMs));
+      if (signal.aborted) return "stop";
       if (e instanceof ModelError && e.status < 500 && e.status !== 429) return e.status === 401 || e.status === 403 ? "stop" : "next";
       return "again";
     },

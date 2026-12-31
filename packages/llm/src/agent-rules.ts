@@ -9,9 +9,11 @@
 export interface AgentCaller {
   prompts: { find: AgentPrompt; review: AgentPrompt; harm: AgentPrompt };
   ask(request: AgentRequest): Promise<unknown>;
-  /** What to do about a failure: try the same model once more, go on to the next, or give up. */
-  after(error: unknown): "again" | "next" | "stop";
+  /** What to do about a failure: try the same model again, at most twice, go on to the next, or give up. It may take its time to answer. */
+  after(error: unknown): Next | Promise<Next>;
 }
+
+type Next = "again" | "next" | "stop";
 
 export interface AgentPrompt {
   system: string;
@@ -209,20 +211,20 @@ async function findHarm(caller: AgentCaller, statements: string, models: readonl
 }
 
 /**
- * One more try where the connection failed, then the next model. Which model answered is part of the
+ * Two more tries where the connection failed or the service was busy, then the next model. Which model answered is part of the
  * answer. This is the one place that tries again (`client.ts` says why the client never does): there
  * is no deterministic result to fall back to, and a person looks at every line.
  */
 async function firstThatAnswers(caller: AgentCaller, models: readonly AgentModel[], request: (model: AgentModel) => AgentRequest): Promise<{ value: unknown; model: string }> {
   let last: unknown;
   for (const model of models) {
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < 3; attempt++) {
       try {
         return { value: await caller.ask(request(model)), model: model.name };
         // degradation: rethrows, after the last model
       } catch (e) {
         last = e;
-        const next = caller.after(e);
+        const next = await caller.after(e);
         if (next === "stop") throw e;
         if (next === "next") break;
       }

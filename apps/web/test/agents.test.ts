@@ -30,10 +30,10 @@ describe("asking the model", () => {
     expect(asked.map((a) => [a.user.includes("CONTRIBUTING.md"), a.user.includes("package.json"), a.user.includes("Build with `make`.")])).toEqual([[true, false, true], [false, true, true]]);
   });
 
-  it("tries once more, then goes to the next model, and says which one answered", async () => {
+  it("tries again twice, then goes to the next model, and says which one answered", async () => {
     const asked: { model: string; user: string }[] = [];
-    const { model } = await findRules(caller([new Down(), new Down(), items("a")], asked), { files: [files[0]!] }, [{ name: "one" }, { name: "two" }]);
-    expect(asked.map((a) => a.model)).toEqual(["one", "one", "two"]);
+    const { model } = await findRules(caller([new Down(), new Down(), new Down(), items("a")], asked), { files: [files[0]!] }, [{ name: "one" }, { name: "two" }]);
+    expect(asked.map((a) => a.model)).toEqual(["one", "one", "one", "two"]);
     expect(model).toBe("two");
   });
 
