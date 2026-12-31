@@ -81,8 +81,8 @@ const onlyNotes = (el: HtmlElement): boolean =>
 export function targetOf(href: string): string {
   try {
     return decodeURIComponent(href.slice(1));
+    // degradation: benign: a stray `%` means the address was never encoded.
   } catch {
-    // degradation: benign. A stray `%` means the address was never encoded.
     return href.slice(1);
   }
 }

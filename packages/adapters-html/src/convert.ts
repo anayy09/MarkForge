@@ -17,7 +17,7 @@ const MAX_COLSPAN = 1000;
 const MAX_ROWSPAN = 65534;
 /** Word's own limit. A wider table is nearly always `colspan="100"` meaning "all of it". */
 const WORD_COLUMNS = 63;
-const MAX_CELLS = 200_000;
+const MAX_CELLS = 100_000;
 
 const BLOCKS = new Set([
   "address", "article", "aside", "blockquote", "body", "center", "dd", "details", "dialog", "div", "dl", "dt",
@@ -424,8 +424,8 @@ class Walker {
     if (!this.base || url.startsWith("#") || /^[a-z][a-z0-9+.-]*:/i.test(url)) return url;
     try {
       return new URL(url, this.base).href;
+      // degradation: benign: a base that is itself relative leaves the address as written.
     } catch {
-      // degradation: benign. A base that is itself relative leaves the address as written.
       return url;
     }
   }

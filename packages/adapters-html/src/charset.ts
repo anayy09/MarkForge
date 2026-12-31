@@ -21,12 +21,12 @@ export function decodeHtml(bytes: Uint8Array, diagnostics: DiagnosticBag): strin
   if (label !== undefined && !/^utf-?(?:8|16)/.test(label)) {
     try {
       return new TextDecoder(label).decode(bytes);
-    } catch {
-      // degradation: reported. An unknown name falls through to the detection below.
-    }
+      // degradation: benign: a name nobody knows falls through to the detection below.
+    } catch {}
   }
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    // degradation: emits MF-INPUT-0001
   } catch {
     diagnostics.info(
       DiagnosticCode.INPUT_ENCODING_ASSUMED,
