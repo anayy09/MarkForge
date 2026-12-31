@@ -62,8 +62,18 @@ export function decodeEntities(s: string): string {
   });
 }
 
+/**
+ * Escapes text for an XML part, and drops the characters XML 1.0 has no spelling for.
+ *
+ * They cannot be escaped either: a reference such as `&#27;` is as illegal as the raw byte, and
+ * one of them anywhere makes Word refuse the whole file. Pasted terminal output carries them.
+ */
 export function encodeEntities(s: string): string {
   return s
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, "")
+    // Half of a surrogate pair is not a character and has no UTF-8 form.
+    .replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, "\ufffd")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
