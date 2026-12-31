@@ -46,6 +46,15 @@ export const UNIT_CATEGORIES = [
   "antiPattern",
   "dependency",
   "environmentVariable",
+  // One line each for an agent, found by a model or in the settings and settled by a person.
+  "task",
+  "layout",
+  "rule",
+  "testing",
+  "style",
+  "setup",
+  "pullRequest",
+  "reading",
 ] as const;
 export type UnitCategory = (typeof UNIT_CATEGORIES)[number];
 
@@ -60,6 +69,8 @@ export interface UnitSource {
   order: number;
   /** Repo-relative path, carried so a conflict report can name a file a human knows. */
   path: string;
+  /** The exact words, where they were asked for. */
+  quote?: string;
 }
 
 export interface ContextUnit {
@@ -88,6 +99,8 @@ export interface ContextUnit {
   entityKey?: string;
   /** The value bound to `entityKey`, for the same reason. */
   entityValue?: string;
+  /** Its place in a list a person has settled. Goes before the place in the source. */
+  rank?: number;
 }
 
 /**
@@ -227,6 +240,7 @@ export function compareUnits(
   const ca = categoryOrder(a);
   const cb = categoryOrder(b);
   if (ca !== cb) return ca - cb;
+  if (a.rank !== undefined && b.rank !== undefined && a.rank !== b.rank) return a.rank - b.rank;
   const oa = sourceOrderOf(a);
   const ob = sourceOrderOf(b);
   if (oa.path !== ob.path) return oa.path < ob.path ? -1 : 1;

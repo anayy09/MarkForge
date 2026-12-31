@@ -8,8 +8,8 @@
   "tier": "stub",
   "verifiedAgainst": {
     "url": "https://agents.md/",
-    "date": "2026-07-31",
-    "note": "THIS PROFILE HAS NO VENDOR AND THEREFORE NOTHING TO VERIFY AGAINST — the field is filled because the schema requires it, and filling it honestly means saying so here. AGENT_CONTEXT.md is our filename, not anyone's convention. The profile exists because docs/SPEC.md section 10.9 asks for a generic fallback, and it is a copy of the AGENTS.md base with a neutral name for a tool that reads no published convention and must be pointed at a file explicitly. If you are choosing between this and agents-md, choose agents-md: it is the same content under a name something will actually find."
+    "date": "2026-12-31",
+    "note": "This profile has no vendor, so there is nothing to check it against. The field is filled because the schema requires it. AGENT_CONTEXT.md is our own name and no tool looks for it. It is the AGENTS.md profile under a neutral name, for a tool that has to be told which file to read. Choose agents-md if you can."
   },
   "outputs": [
     { "path": "AGENT_CONTEXT.md", "role": "primary" },
@@ -22,6 +22,6 @@
     "maxDepth": 1
   },
   "vendorFields": {
-    "stubNote": "Schema-valid and shipped, but ungated: no traceability gate and no fixture test."
+    "stubNote": "Ships without a traceability gate or a fixture test."
   }
 }

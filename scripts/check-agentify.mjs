@@ -62,7 +62,7 @@ const fail = (m) => {
   console.log(`  FAIL  ${m}`);
 };
 
-const FIRST_CLASS = ["agents-md", "claude-md", "claude-skills", "claude-commands", "mcp-manifest"];
+const FIRST_CLASS = ["agents-md", "claude-md", "claude-skills", "claude-commands"];
 // `loadRegistry` is not on the package index: it needs node:fs and ajv, and the index has to
 // bundle for a browser (see packages/agentify/src/registry-node.ts).
 const { loadRegistry } = await import(new URL("../packages/agentify/dist/registry-node.js", import.meta.url).href);
@@ -962,7 +962,7 @@ passes.
 
 ## Targets
 
-Five first-class targets, compiled from the five-document clean set.
+The gated targets, compiled from the five-document clean set.
 
 | Target | Tier | Output | Tokens | Traceability |
 | --- | --- | --- | --- | --- |

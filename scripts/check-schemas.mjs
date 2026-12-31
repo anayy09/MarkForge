@@ -158,7 +158,7 @@ if (compiled.config) {
     html: { stylesheet: "./themes/technical.css", singleFile: false },
     inference: { headings: true, lists: true, tables: true, ambiguityMargin: 0.15 },
     llm: { enabled: false, baseUrl: "https://api.ai.it.ufl.edu/v1", apiKeyEnv: "MODEL_API_KEY", models: { fast: "gpt-oss-120b", strong: "nemotron-3-super-120b-a12b", vision: "gemma-4-31b-it" }, cache: { dir: ".markforge/llm-cache", mode: "readWrite" }, budget: { maxTokens: 200000 }, maxRepairs: 2 },
-    agentify: { targets: ["agents-md", "claude-md", "claude-skills", "mcp-manifest"], registry: "./targets", outDir: ".", conflicts: "report", traceability: { required: 1.0 } },
+    agentify: { targets: ["agents-md", "claude-md", "claude-skills"], registry: "./targets", outDir: ".", conflicts: "report", traceability: { required: 1.0 } },
     fidelity: { baseline: "./fidelity/baselines.json", tolerance: 0.005 },
   };
   if (compiled.config(example)) ok("config: SPEC.md section 7 example validates");

@@ -9,8 +9,8 @@
   "docsUrl": "https://agentskills.io/specification",
   "verifiedAgainst": {
     "url": "https://agentskills.io/specification",
-    "date": "2026-07-31",
-    "note": "Normative Agent Skills spec, reached from anthropics/skills spec/agent-skills-spec.md which now redirects there. `name` and `description` are both REQUIRED: name max 64 chars, lowercase alphanumeric and hyphens only, no leading/trailing hyphen, no consecutive hyphens, and it MUST match the parent directory name; description max 1024 chars. Layout is <skill-name>/SKILL.md plus optional scripts/, references/, assets/. Note the disagreement with https://code.claude.com/docs/en/skills (verified the same day), which lists `name` as optional and `description` as merely recommended, and caps description+when_to_use at 1536 characters combined. This profile emits the stricter intersection, so output satisfies both."
+    "date": "2026-12-31",
+    "note": "`name` and `description` are both required. `name` is at most 64 characters, lowercase letters, digits and single hyphens, with no hyphen at either end, and it must match the folder name. `description` is at most 1024 characters. Keep SKILL.md under 500 lines and 5000 tokens. Claude Code (https://code.claude.com/docs/en/skills, read the same day) makes every field optional and cuts `description` plus `when_to_use` at 1536 characters in its list. This profile keeps to the stricter of the two. Who reads .claude/skills: Claude Code and GitHub Copilot, which also reads .github/skills and .agents/skills (https://docs.github.com/en/copilot/concepts/agents/about-agent-skills). Codex reads .agents/skills (https://learn.chatgpt.com/docs/build-skills) and Devin reads .devin/skills and .agents/skills (https://docs.devin.ai/desktop/devin-local/customizations), so for those two the folder has to be copied. Since 0.176.0 Codex lists only names and locations unless told otherwise, so there the name has to say what the skill is for."
   },
   "outputs": [
     { "path": ".claude/skills/{slug}/SKILL.md", "role": "primary" },
@@ -136,7 +136,7 @@
   },
   "vendorFields": {
     "partitionBy": "documentRole",
-    "partitionNote": "One skill package per document role that produced units. Roles are the topical partition the corpus already carries, and a skill is selected by its description, so a per-role skill is the unit of selection a reader would expect. Slugs are the kebab-cased role name, which the spec requires to match the parent directory.",
-    "progressiveDisclosure": "The spec's three levels — metadata (~100 tokens, always loaded), SKILL.md body (<5000 tokens, loaded on activation), references/ (on demand) — are what primaryTokens and secondaryTokens mean for this kind. The mapping is the spec's, not ours."
+    "partitionNote": "One skill for each document role that produced units, because the roles are how the documents are already divided by topic. The folder is the role name in kebab case, which the specification requires `name` to match.",
+    "progressiveDisclosure": "The specification has three levels: name and description (about 100 tokens, always loaded), the SKILL.md body (under 5000 tokens, loaded when the skill is used) and references/ (when needed). primaryTokens and secondaryTokens are the last two."
   }
 }

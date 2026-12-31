@@ -10,8 +10,8 @@
   "docsUrl": "https://aider.chat/docs/usage/conventions.html",
   "verifiedAgainst": {
     "url": "https://aider.chat/docs/usage/conventions.html",
-    "date": "2026-07-31",
-    "note": "Verified: the documented filename is CONVENTIONS.md, and it is not auto-discovered — it is loaded either by the `aider --read CONVENTIONS.md` flag or by a `read: CONVENTIONS.md` key in .aider.conf.yml, which also accepts a list. That non-discovery is the material difference from every other target here: emitting the file is not sufficient, so the profile records the config line a user still has to add."
+    "date": "2026-12-31",
+    "note": "The file is CONVENTIONS.md and Aider does not find it by itself. Load it with `aider --read CONVENTIONS.md` or `/read CONVENTIONS.md`, or put `read: CONVENTIONS.md` in .aider.conf.yml, which also takes a list. Writing the file is therefore not enough, and the setting is recorded below."
   },
   "outputs": [
     { "path": "CONVENTIONS.md", "role": "primary" }
@@ -23,6 +23,6 @@
     "loadFlag": "aider --read CONVENTIONS.md",
     "configKey": "read",
     "configFile": ".aider.conf.yml",
-    "stubNote": "Schema-valid and shipped, but ungated: no traceability gate and no fixture test."
+    "stubNote": "Ships without a traceability gate or a fixture test."
   }
 }

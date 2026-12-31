@@ -7,11 +7,11 @@
   "kind": "flatMarkdown",
   "tier": "stub",
   "vendor": "GitHub",
-  "docsUrl": "https://docs.github.com/en/copilot/how-tos/configure-custom-instructions/add-repository-instructions",
+  "docsUrl": "https://docs.github.com/en/copilot/how-tos/copilot-on-github/customize-copilot/add-custom-instructions/add-repository-instructions",
   "verifiedAgainst": {
-    "url": "https://docs.github.com/en/copilot/how-tos/configure-custom-instructions/add-repository-instructions",
-    "date": "2026-07-31",
-    "note": "Verified: repository-wide instructions are .github/copilot-instructions.md. Path-specific instructions are NAME.instructions.md files within or below .github/instructions, carrying a required `applyTo` front-matter field with glob syntax. Also verified, and relevant to ADR-0013's base choice: Copilot reads AGENTS.md anywhere in the repository with nearest-in-tree precedence, plus CLAUDE.md and GEMINI.md at the root — so the AGENTS.md base really is read natively here."
+    "url": "https://docs.github.com/en/copilot/how-tos/copilot-on-github/customize-copilot/add-custom-instructions/add-repository-instructions",
+    "date": "2026-12-31",
+    "note": "The page moved and the paths did not. Instructions for the whole repository go in .github/copilot-instructions.md. Instructions for some paths go in NAME.instructions.md files in or below .github/instructions, with an `applyTo` pattern in the front matter. `excludeAgent` can keep such a file from `code-review` or `cloud-agent`. Copilot also reads AGENTS.md anywhere in the repository, the nearest one first, or a single CLAUDE.md or GEMINI.md in the root."
   },
   "outputs": [
     { "path": ".github/copilot-instructions.md", "role": "primary" },
@@ -21,6 +21,7 @@
   "imports": { "supported": false },
   "vendorFields": {
     "pathScopedFrontMatterField": "applyTo",
-    "stubNote": "Schema-valid and shipped, but ungated: no traceability gate and no fixture test. The secondary path is only correct if each file carries an applyTo glob, which the corpus gives no basis for."
+    "excludeAgentField": "excludeAgent",
+    "stubNote": "Ships without a traceability gate or a fixture test. The second path is only right when the file has an `applyTo` pattern, and the documents give none."
   }
 }

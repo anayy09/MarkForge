@@ -63,7 +63,7 @@ const unit = (over: Partial<Parameters<typeof makeUnit>[0]> = {}): ContextUnit =
 describe("the target registry (SPEC §10.9, ADR-0013)", () => {
   it("resolves every shipped profile against the schema", () => {
     const ids = registry.ids();
-    expect(ids.length).toBe(12);
+    expect(ids.length).toBe(11);
     for (const id of ids) expect(() => registry.get(id)).not.toThrow();
   });
 
@@ -373,7 +373,7 @@ describe("conflicts (SPEC §10.4)", () => {
 describe("budget and assembly (SPEC §10.5)", () => {
   it("reports a category the target routes nowhere instead of dropping it silently", () => {
     const diagnostics = bag();
-    const profile = registry.get("mcp-manifest");
+    const profile = registry.get("claude-commands");
     const plan = planBudget([unit({ category: "convention", text: "Sort imports by path." })], profile, diagnostics);
     expect(plan.unrouted).toHaveLength(1);
     expect(diagnostics.lossy().some((d) => d.code === "MF-AGENT-0007")).toBe(true);

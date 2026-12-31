@@ -564,7 +564,7 @@ jobs:
           unset MODEL_API_KEY
           rm -rf /tmp/agentify-out
           node packages/cli/dist/index.js agentify fixtures/agentify/clean \
-            --targets agents-md,claude-md,claude-skills,claude-commands,mcp-manifest \
+            --targets agents-md,claude-md,claude-skills,claude-commands \
             --out-dir /tmp/agentify-out \
             --manifest /tmp/agentify-out/.markforge/provenance.json
           test -f /tmp/agentify-out/CLAUDE.md \

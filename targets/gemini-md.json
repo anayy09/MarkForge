@@ -2,16 +2,16 @@
   "$schema": "../packages/agentify/schema/target.v0.schema.json",
   "id": "gemini-md",
   "targetVersion": "0.1.0",
-  "displayName": "GEMINI.md (Gemini CLI)",
+  "displayName": "GEMINI.md (Gemini CLI and Antigravity)",
   "extends": "agents-md",
   "kind": "flatMarkdown",
   "tier": "stub",
   "vendor": "Google",
-  "docsUrl": "https://google-gemini.github.io/gemini-cli/docs/cli/gemini-md.html",
+  "docsUrl": "https://geminicli.com/docs/cli/gemini-md/",
   "verifiedAgainst": {
-    "url": "https://google-gemini.github.io/gemini-cli/docs/cli/gemini-md.html",
-    "date": "2026-07-31",
-    "note": "Verified: default context filename is GEMINI.md, overridable via the `context.fileName` key in settings.json which accepts a name or a list of names. Imports use `@file.md` syntax with relative or absolute paths, .md files only. Context files are hierarchical — the CLI concatenates all found files rather than letting the nearest win. No front matter is documented, so frontMatter.supported stays false."
+    "url": "https://geminicli.com/docs/cli/gemini-md/",
+    "date": "2026-12-31",
+    "note": "Gemini CLI stopped serving free, Google AI Pro and Ultra accounts on 18 June 2026, and Antigravity took its place. Gemini Code Assist Standard and Enterprise licences and paid API keys still work (https://developers.googleblog.com/en/an-important-update-transitioning-gemini-cli-to-antigravity-cli/). The default file is GEMINI.md, `context.fileName` changes it, files from several folders are read together, and `@file.md` includes another file. Antigravity (https://antigravity.google/docs/rules.md) reads GEMINI.md and AGENTS.md without front matter, and .agents/rules/*.md, where `trigger` is required. It cuts a file at 24,000 bytes. There `@filename` only points to a file, so what does not fit is an ordinary link, which means the same in both."
   },
   "outputs": [
     { "path": "GEMINI.md", "role": "primary" },
@@ -20,12 +20,12 @@
   "frontMatter": { "supported": false },
   "imports": {
     "supported": true,
-    "syntax": "@{path}",
+    "syntax": "[{title}]({path})",
     "maxDepth": 1
   },
   "vendorFields": {
     "filenameSetting": "context.fileName",
-    "importsMarkdownOnly": true,
-    "stubNote": "Schema-valid and shipped, but ungated: no traceability gate and no fixture test."
+    "importSyntax": "@{path}",
+    "stubNote": "Ships without a traceability gate or a fixture test."
   }
 }

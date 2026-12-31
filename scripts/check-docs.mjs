@@ -106,11 +106,12 @@ for (const loop of ["docx → md → docx", "md → pdf → md", "md → md"]) {
 }
 ok("SPEC.md section 9.5 covers all three required round trips");
 
-// --- 4. Context unit categories: docs/SPEC.md section 10 lists ten. They must agree across
+// --- 4. Context unit categories: docs/SPEC.md section 10 lists them. They must agree across
 // SPEC.md and the target registry schema.
 const categories = [
   "constraint", "invariant", "convention", "command", "entity",
   "glossaryTerm", "decision", "antiPattern", "dependency", "environmentVariable",
+  "task", "layout", "rule", "testing", "style", "setup", "pullRequest", "reading",
 ];
 const missingCatSpec = categories.filter((c) => !spec.includes(c));
 if (missingCatSpec.length) fail(`SPEC.md missing unit categories: ${missingCatSpec.join(", ")}`);
@@ -608,11 +609,10 @@ else ok(`all ${PACKAGES.length} packages are private and Apache-2.0 licensed`);
  */
 const NPX_WRONG = /npx\s+(?:-y\s+|--yes\s+)?markforge\b/;
 const npxOffenders = [];
-/** Every place a user could read a command from: docs, the root README, the Action, the manifest. */
+/** Every place a user could read a command from: docs, the root README, the Action. */
 const commandBearing = [
   "README.md",
   "action.yml",
-  "targets/mcp-manifest.json",
   ...Object.keys(allDocs).map((n) => `docs/${n}`),
 ];
 for (const file of commandBearing) {

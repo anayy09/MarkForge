@@ -202,7 +202,7 @@ rather than silently resolving them, fits the result to a token budget, and emit
 context files.
 
 Every sentence in the output must trace to a source unit. Unsupported content is dropped and
-logged, and the gate has no bypass flag. Twelve target profiles ship in [`targets/`](targets/),
+logged, and the gate has no bypass flag. Eleven target profiles ship in [`targets/`](targets/),
 covering Claude Code, Codex, Gemini CLI, Copilot, Cursor, Windsurf, Cline, Aider, and a generic
 fallback. Profiles are data, not code — see [docs/TARGETS.md](docs/TARGETS.md).
 

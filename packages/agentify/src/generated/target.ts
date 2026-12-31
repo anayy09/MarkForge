@@ -14,7 +14,7 @@
  */
 export interface AgentTargetProfile {
   /**
-   * Stable profile id, e.g. agents-md, claude-md, claude-skills, mcp-manifest.
+   * Stable profile id, e.g. agents-md, claude-md, claude-skills.
    */
   id: string;
   targetVersion: string;
@@ -26,9 +26,9 @@ export interface AgentTargetProfile {
   /**
    * Assembly semantics. scopedRuleSet targets (Cursor .mdc) partition units by glob rather than budgeting one file.
    */
-  kind: "flatMarkdown" | "scopedRuleSet" | "skillPackage" | "commandSet" | "manifest";
+  kind: "flatMarkdown" | "scopedRuleSet" | "skillPackage" | "commandSet";
   /**
-   * firstClass: gated AND checked against something outside this repository — a vendor-documented filename or a normative specification. authored: gated, but the content model is ours because no vendor guidance exists, so the gate measures our own expectation. stub: schema-valid and ungated. The middle tier was added 2026-08-01 (OPEN_QUESTIONS §7ai): claude-commands and mcp-manifest had been labelled firstClass alongside three targets checked against external sources, and §7n said so in prose while the schema kept calling them the same thing.
+   * firstClass: gated AND checked against something outside this repository — a vendor-documented filename or a normative specification. authored: gated, but the content model is ours because no vendor guidance exists, so the gate measures our own expectation. stub: schema-valid and ungated. The middle tier was added 2026-08-01 (OPEN_QUESTIONS §7ai): claude-commands had been labelled firstClass alongside targets checked against external sources.
    */
   tier?: "firstClass" | "authored" | "stub";
   vendor?: string;
@@ -50,7 +50,7 @@ export interface AgentTargetProfile {
        * Repo-relative output path. May contain {slug} for scopedRuleSet and skillPackage targets.
        */
       path: string;
-      role: "primary" | "secondary" | "manifest" | "asset";
+      role: "primary" | "secondary" | "asset";
       /**
        * Optional expression over the unit set, e.g. 'hasCategory(command)'. Absent means always emitted.
        */
@@ -61,7 +61,7 @@ export interface AgentTargetProfile {
        * Repo-relative output path. May contain {slug} for scopedRuleSet and skillPackage targets.
        */
       path: string;
-      role: "primary" | "secondary" | "manifest" | "asset";
+      role: "primary" | "secondary" | "asset";
       /**
        * Optional expression over the unit set, e.g. 'hasCategory(command)'. Absent means always emitted.
        */
@@ -136,6 +136,14 @@ export interface AgentTargetProfile {
         | "antiPattern"
         | "dependency"
         | "environmentVariable"
+        | "task"
+        | "layout"
+        | "rule"
+        | "testing"
+        | "style"
+        | "setup"
+        | "pullRequest"
+        | "reading"
       ),
       ...(
         | "constraint"
@@ -148,6 +156,14 @@ export interface AgentTargetProfile {
         | "antiPattern"
         | "dependency"
         | "environmentVariable"
+        | "task"
+        | "layout"
+        | "rule"
+        | "testing"
+        | "style"
+        | "setup"
+        | "pullRequest"
+        | "reading"
       )[]
     ];
     categoryWeight?: number;

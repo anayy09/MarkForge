@@ -1201,7 +1201,9 @@ disagreement is logged either way. Never LLM-only (brief §6.2).
 interface ContextUnit {
   id: string;                      // content-addressed, §2.7 scheme
   category: "constraint" | "invariant" | "convention" | "command" | "entity"
-          | "glossaryTerm" | "decision" | "antiPattern" | "dependency" | "environmentVariable";
+          | "glossaryTerm" | "decision" | "antiPattern" | "dependency" | "environmentVariable"
+          // Lines for an agent, found by a model or in the settings and settled by a person:
+          | "task" | "layout" | "rule" | "testing" | "style" | "setup" | "pullRequest" | "reading";
   text: string;                    // atomic, self-contained, imperative where applicable
   rationale?: string;              // required when category === "decision" (brief §6.1)
   sources: Array<{ sourceId: SourceId; nodeIds: NodeId[]; locator: Locator }>;
@@ -1305,9 +1307,9 @@ remains the final tiebreak, so the order is still total and still independent of
 
 `AGENTS.md` is the **base** target and other flat-Markdown targets are declarative deltas on
 it (ADR-0013). This is not a stylistic preference: `AGENTS.md` moved to the Linux
-Foundation's Agentic AI Foundation and is read natively by Codex, Cursor, Copilot, Gemini
-CLI, Aider, and Windsurf, so treating nine targets as peers would mean maintaining nine
-near-identical profiles (`PRIOR_ART.md` — verified 2026-07-29).
+Foundation's Agentic AI Foundation and is read by Codex, Cursor (now Grok Build), Copilot,
+Gemini CLI, Windsurf (now Devin Desktop) and Claude Code, so treating nine targets as peers would mean maintaining nine
+near-identical profiles (checked again on 2026-12-31, `docs/TARGETS.md`).
 
 A target profile declares: output paths, token budget, front-matter support and schema,
 import/link support, section template, tone, and vendor-specific fields such as Cursor's
@@ -1318,7 +1320,9 @@ cannot be represented at all.
 
 Confirmed priorities for Phase 4: `agents-md` and `claude-md` as first-class and fully
 tested, plus the brief §6.3 stretch emitters promoted to planned — `claude-skills`
-(`SKILL.md` packages), `claude-commands` (slash-command definitions), and `mcp-manifest`.
+(`SKILL.md` packages) and `claude-commands` (slash-command definitions). A third, `mcp-manifest`,
+was removed on 2026-12-31: it wrote the project's settings into a `.mcp.json` for a server that
+does not need them.
 Cursor and Copilot profiles are expressed in the registry schema and shipped as stubs
 without a fidelity gate until requested; the schema must nonetheless prove it can express
 Cursor's glob-scoped front matter, since that is the one target with genuinely different

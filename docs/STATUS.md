@@ -487,6 +487,9 @@ today's number would only stop it getting worse without implying it is acceptabl
 
 ### What "first-class" does and does not mean here
 
+Updated 2026-12-31: `mcp-manifest` has been removed, so four targets are gated and only `claude-commands` has
+contents of our own design. The paragraph below is the record from before.
+
 Five targets are first-class per ADR-0013 and all five pass the gate. Three of them —
 `agents-md`, `claude-md`, `claude-skills` — are checked against something outside this
 repository: two vendor-documented filenames and, for skills, a normative specification whose
