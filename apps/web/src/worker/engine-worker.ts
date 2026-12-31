@@ -92,7 +92,7 @@ async function convert(
     path: request.path,
     images: { resolve: pictureResolver(request) },
     ...(request.to === "pdf" && assets
-      ? { pdf: { render: await pdfRenderer(assets, progress) } }
+      ? { pdf: { render: await pdfRenderer(assets, progress), ...(request.design ? { design: request.design } : {}) } }
       : {}),
   };
   const result = request.document

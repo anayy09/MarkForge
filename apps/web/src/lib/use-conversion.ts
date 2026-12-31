@@ -8,6 +8,7 @@ import type { ConvertRequest, ConvertResponse, Progress } from "@/lib/engine-pro
 import {
   htmlOverrides,
   markdownOverrides,
+  pdfDesign,
   wordOptions,
   type FlavorData,
   type Format,
@@ -73,6 +74,7 @@ export function requestFor(
     path: source.path,
     pictures: source.pictures,
     remotePictures,
+    ...(to === "pdf" ? { design: pdfDesign(settings.docx, region) } : {}),
     ...(source.document
       ? { document: source.document, documentDiagnostics: source.documentDiagnostics ?? [] }
       : {}),

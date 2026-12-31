@@ -99,10 +99,6 @@ const WORKER_POLICY = "default-src 'none'; script-src 'self' 'unsafe-eval'; conn
  * the resulting IIFEs into `public/markforge/a/`, which a worker loads with importScripts. Next
  * never resolves the engine's dependency graph, so there is nothing here to get wrong.
  *
- * `@markforge/fidelity` IS imported normally, and that is safe rather than inconsistent: its
- * only dependency is `@markforge/ir`, which reaches `@noble/hashes` and `ajv` and no Markdown
- * parser at all. The hazard above lives in the parsing path, and fidelity is not on it.
- *
  * ## Nor is the reader behind /api/read
  *
  * It runs in a process of its own, which starts from a file on disk, so `scripts/build-read-worker.mjs`
@@ -128,6 +124,14 @@ const nextConfig: NextConfig = {
   },
 
   poweredByHeader: false,
+
+  // Where the two tools used to be. People have these addresses saved.
+  async redirects() {
+    return [
+      { source: "/forge", destination: "/", permanent: true },
+      { source: "/compile", destination: "/agents", permanent: true },
+    ];
+  },
 
   async headers() {
     return [

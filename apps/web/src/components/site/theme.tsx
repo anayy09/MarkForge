@@ -1,82 +1,53 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Monitor, MoonStars, Sun } from "@phosphor-icons/react";
-import { cn } from "@/lib/cn";
-
-export type ThemeChoice = "system" | "light" | "dark";
+import { MoonStars, Sun } from "@phosphor-icons/react";
+import { IconButton } from "@/components/ui/button";
 
 const STORAGE_KEY = "markforge-theme";
 
+const BAR = { light: "#eaf0fa", dark: "#171717" } as const;
+
 /**
- * Applied before first paint by `themeScript` below and again on every change here, so the
- * two must agree. Kept as one exported function for that reason.
+ * Runs before React, inline in <head>, so that the page never paints in the wrong theme first.
+ *
+ * Everyone starts in light. Dark is only for those who chose it here, with the button, and what
+ * the browser or the system prefers is never asked.
  */
-export function resolveTheme(choice: ThemeChoice): "light" | "dark" {
-  if (choice !== "system") return choice;
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+export const themeScript = `(function(){var d=false;try{
+d=localStorage.getItem(${JSON.stringify(STORAGE_KEY)})==="dark";
+}catch(e){}document.documentElement.setAttribute("data-theme",d?"dark":"light");})();`;
+
+/** The bar of a phone's browser, which takes its colour from the page. */
+function colourBar(theme: "light" | "dark"): void {
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", BAR[theme]);
+  document.querySelector('meta[name="color-scheme"]')?.setAttribute("content", theme);
 }
 
-/**
- * Runs before React hydrates, inline in <head>.
- *
- * Without it the page paints in light, then flips, and on a dark-mode machine that flash is
- * the first thing the user sees. Stringified rather than imported because it has to execute
- * before any bundle loads.
- */
-export const themeScript = `(function(){try{
-var c=localStorage.getItem(${JSON.stringify(STORAGE_KEY)})||"system";
-var d=c==="dark"||(c==="system"&&matchMedia("(prefers-color-scheme: dark)").matches);
-document.documentElement.setAttribute("data-theme",d?"dark":"light");
-}catch(e){document.documentElement.setAttribute("data-theme","light");}})();`;
-
-const ORDER: ThemeChoice[] = ["system", "light", "dark"];
-const LABEL: Record<ThemeChoice, string> = {
-  system: "Match the system",
-  light: "Light",
-  dark: "Dark",
-};
-const ICON = { system: Monitor, light: Sun, dark: MoonStars } as const;
-
 export function ThemeToggle() {
-  const [choice, setChoice] = useState<ThemeChoice>("system");
-  const [ready, setReady] = useState(false);
-
+  /** Null until the page knows, so the button never shows the wrong picture. */
+  const [isDark, setIsDark] = useState<boolean | null>(null);
   useEffect(() => {
-    const stored = localStorage.getItem(STORAGE_KEY) as ThemeChoice | null;
-    if (stored && ORDER.includes(stored)) setChoice(stored);
-    setReady(true);
+    const theme = document.documentElement.dataset["theme"] === "dark" ? "dark" : "light";
+    setIsDark(theme === "dark");
+    colourBar(theme);
   }, []);
 
-  useEffect(() => {
-    if (!ready) return;
-    localStorage.setItem(STORAGE_KEY, choice);
-    document.documentElement.setAttribute("data-theme", resolveTheme(choice));
-
-    // A system choice has to keep tracking the system, not just read it once.
-    if (choice !== "system") return;
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const sync = () => document.documentElement.setAttribute("data-theme", resolveTheme("system"));
-    mq.addEventListener("change", sync);
-    return () => mq.removeEventListener("change", sync);
-  }, [choice, ready]);
-
-  const next = ORDER[(ORDER.indexOf(choice) + 1) % ORDER.length] ?? "system";
-  const Icon = ICON[choice];
+  const change = () => {
+    const next = isDark ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", next);
+    setIsDark(next === "dark");
+    colourBar(next);
+    try {
+      localStorage.setItem(STORAGE_KEY, next);
+    } catch {
+      // Storage is switched off. The choice holds until the page is closed.
+    }
+  };
 
   return (
-    <button
-      type="button"
-      onClick={() => setChoice(next)}
-      title={`Theme: ${LABEL[choice]}. Switch to ${LABEL[next].toLowerCase()}.`}
-      aria-label={`Theme: ${LABEL[choice]}. Switch to ${LABEL[next].toLowerCase()}.`}
-      className={cn(
-        "grid h-8 w-8 place-items-center rounded-chip text-ink-muted",
-        "transition-colors hover:bg-sunken hover:text-ink active:translate-y-px",
-      )}
-    >
-      {/* Invisible until the stored choice is known, so the icon never shows the wrong state. */}
-      <Icon size={17} className={ready ? "opacity-100" : "opacity-0"} />
-    </button>
+    <IconButton label={isDark ? "Use the light theme" : "Use the dark theme"} onClick={change}>
+      {isDark === null ? null : isDark ? <Sun size={20} /> : <MoonStars size={20} />}
+    </IconButton>
   );
 }

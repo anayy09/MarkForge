@@ -1,54 +1,55 @@
+"use client";
+
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { ThemeToggle } from "@/components/site/theme";
-import { REPO_URL } from "@/lib/links";
+import { cn } from "@/lib/cn";
 
-/**
- * One line at every width above `sm`, 56px tall. Four items and a toggle fit without
- * condensing, so there is no hamburger and no second row.
- */
+const PAGES = [
+  { href: "/", label: "Converter" },
+  { href: "/agents", label: "AI agent files", short: "Agents" },
+  { href: "/help", label: "Help" },
+];
+
+/** Said by the logo, for the converter, which is on the same page and would not hear a link. */
+export const HOME_EVENT = "markforge:home";
+
 export function SiteNav() {
-  return (
-    <header className="sticky top-0 z-30 rule-b bg-paper/85 backdrop-blur-md">
-      <nav className="mx-auto flex h-14 max-w-[1400px] items-center gap-2 px-5 sm:gap-6 lg:px-8">
-        <Link href="/" className="flex items-baseline">
-          <span className="display text-[19px] leading-none text-ink">MarkForge</span>
-        </Link>
+  const path = usePathname();
+  const home = () => {
+    if (path === "/") window.dispatchEvent(new Event(HOME_EVENT));
+  };
 
-        <div className="ml-auto flex items-center gap-1">
-          <NavLink href="/forge">Convert</NavLink>
-          <NavLink href="/compile">Compile</NavLink>
-          <NavLink href={REPO_URL} external>
-            Source
-          </NavLink>
-          <div className="ml-1 h-5 w-px bg-rule" />
-          <ThemeToggle />
-        </div>
+  return (
+    <header className="relative z-20 flex h-[76px] shrink-0 items-center gap-1 px-4 sm:px-7 max-sm:h-16">
+      <Link href="/" onClick={home} className="mr-1 flex min-h-11 items-center text-[20px] font-extrabold tracking-tight sm:mr-4">
+        MarkForge
+      </Link>
+      <nav aria-label="Pages" className="flex items-center">
+        {PAGES.map((p) => (
+          <Link
+            key={p.href}
+            href={p.href}
+            aria-current={path === p.href ? "page" : undefined}
+            className={cn(
+              "flex min-h-11 items-center rounded-full px-2.5 text-[15px] transition-colors sm:px-4 sm:text-base",
+              path === p.href ? "bg-sheet font-semibold text-ink max-sm:hidden" : "font-medium text-muted hover:text-ink",
+            )}
+          >
+            {p.short ? (
+              <>
+                <span className="sm:hidden">{p.short}</span>
+                <span className="max-sm:hidden">{p.label}</span>
+              </>
+            ) : (
+              p.label
+            )}
+          </Link>
+        ))}
       </nav>
+      <div className="ml-auto">
+        <ThemeToggle />
+      </div>
     </header>
-  );
-}
-
-function NavLink({
-  href,
-  children,
-  external = false,
-}: {
-  href: string;
-  children: React.ReactNode;
-  external?: boolean;
-}) {
-  const className =
-    "rounded-chip px-2.5 py-1.5 text-[13px] text-ink-muted transition-colors hover:bg-sunken hover:text-ink";
-  if (external) {
-    return (
-      <a href={href} target="_blank" rel="noreferrer noopener" className={className}>
-        {children}
-      </a>
-    );
-  }
-  return (
-    <Link href={href} className={className}>
-      {children}
-    </Link>
   );
 }

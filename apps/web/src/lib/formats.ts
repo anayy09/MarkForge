@@ -1,5 +1,9 @@
 import type { BrowserInputFormat } from "@markforge/browser";
 
+import type { BrowserConvertOptions } from "@markforge/browser";
+
+type PdfDesign = NonNullable<NonNullable<BrowserConvertOptions["pdf"]>["design"]>;
+
 export type Format = "md" | "docx" | "html" | "pptx" | "xlsx" | "pdf";
 export type OutputFormat = "md" | "docx" | "html" | "pdf";
 
@@ -25,7 +29,7 @@ export const FORMATS: Record<Format, FormatInfo> = {
     text: false, read: "browser",
   },
   html: {
-    id: "html", label: "HTML", ext: "html", mime: "text/html; charset=utf-8",
+    id: "html", label: "Web page", ext: "html", mime: "text/html; charset=utf-8",
     text: true, read: "browser",
   },
   pdf: {
@@ -266,6 +270,20 @@ export function wordOptions(
     ...(current.header.trim() ? { header: current.header.trim() } : {}),
     ...(current.footer.trim() ? { footer: current.footer.trim() } : {}),
     ...(current.revisionMode !== "clean" ? { revisionMode: current.revisionMode } : {}),
+  };
+}
+
+/** The same choices for a PDF, so that both look alike. A Word template cannot be applied to one. */
+export function pdfDesign(current: WordSettings, region: PageSize): PdfDesign {
+  const { look, page, header, footer, tableOfContents, titleBlock } = wordOptions(current, region, false) as PdfDesign;
+  return {
+    ...(look ? { look } : {}),
+    ...(page ? { page } : {}),
+    ...(header ? { header } : {}),
+    ...(footer ? { footer } : {}),
+    ...(tableOfContents ? { tableOfContents } : {}),
+    ...(titleBlock === undefined ? {} : { titleBlock }),
+    pageNumbers: current.pageNumbers,
   };
 }
 

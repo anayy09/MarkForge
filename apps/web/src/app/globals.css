@@ -1,156 +1,136 @@
 @import "tailwindcss";
 
-/*
- * Theme is an attribute on <html>, set before paint by the script in layout.tsx. Tailwind's
- * default `dark:` variant keys off `prefers-color-scheme`, which cannot express "the user
- * chose light on a dark machine", so it is replaced rather than supplemented.
- */
+/* The theme is an attribute on <html>, set before the first paint by the script in layout.tsx. */
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 /*
- * ## The palette, and why it is this one
+ * Every colour on the site. White sheets on a pale blue desk, and in the dark lighter greys on charcoal.
  *
- * Ink on paper, with a single ink-blue accent. Every colour on the site is below; a
- * component that needs a colour not in this list is a component that needs a different
- * design, not a new hex value.
+ * Blue is for the one thing to do next. In the dark nothing else is blue, except a trace of it at the
+ * top of the page: `--glow` is its strength.
  *
- * The previous palette was warm stone with a burnt-orange accent, which is the default
- * Tailwind neutral ramp plus the default "not blue" accent, and it read as such. This one is
- * cooler and darker in the ink, closer to a printed page than to a UI kit, and the accent is
- * the blue of a pen rather than of a highlight.
- *
- * **The accent cannot be red or orange, and that is a constraint rather than a preference.**
- * Diagnostic severity is real state this product exists to communicate: `info` carries no
- * colour, `warning` reuses the accent, and `error` adds a hue. If the accent were warm, a
- * warning and an error would be told apart by saturation alone. Blue against red keeps the
- * two legible for the same reason a proof mark is a different colour from the text.
+ * Measured, light and dark: text on a sheet 16.4 and 12.8 to 1, muted text on the darkest it stands on
+ * 5.4 and 5.4, the main button 7.0 and 4.8, a switch that is off 3.4 and 4.5.
  */
 :root {
-  --paper: #faf9f7;
-  --surface: #ffffff;
-  --sunken: #f2f1ed;
-  /*
-   * Three text weights, and all three pass WCAG AA against --paper. `faint` is the one that
-   * needs watching: it exists to recede, and the temptation is to take it to a grey that
-   * looks like restraint and reads as unreadable.
-   *   ink 16.8:1   ink-muted 8.1:1   ink-faint 4.6:1
-   */
-  --ink: #14131a;
-  --ink-muted: #4a4857;
-  --ink-faint: #6e6b7b;
-  --rule: #e3e1dc;
-  --rule-strong: #cecbc4;
-  --accent: #1b3fa0;
-  --accent-ink: #ffffff;
-  --accent-wash: color-mix(in oklab, #1b3fa0 7%, transparent);
+  --desk: #eaf0fa;
+  --sheet: #ffffff;
+  --track: #e6edf8;
+  --ink: #17202e;
+  --muted: #526077;
+  --edge: #d5dfee;
+  --control: #7f8da3;
+  --action: #1a56b0;
+  --fill: #1a56b0;
+  --on-fill: #ffffff;
+  --picked: #ffffff;
+  --good: #176b41;
+  --warn: #8a4f00;
+  --warn-wash: #ffefd2;
   --danger: #a4232c;
-  --danger-wash: color-mix(in oklab, #a4232c 8%, transparent);
-  --shadow-tint: 20 19 26;
-
+  --danger-wash: #fdebec;
+  --veil: rgb(23 45 90 / 0.28);
+  --raised: 0 1px 2px rgb(23 45 90 / 0.06), 0 12px 32px rgb(23 45 90 / 0.1);
+  --floating: 0 2px 6px rgb(23 45 90 / 0.1), 0 20px 50px rgb(23 45 90 / 0.2);
   color-scheme: light;
 }
 
 [data-theme="dark"] {
-  --paper: #16151a;
-  --surface: #1e1d24;
-  --sunken: #100f13;
-  /* The same three steps against the dark --paper: 16.9:1, 7.7:1, 4.9:1. */
-  --ink: #f7f6f4;
-  --ink-muted: #a8a5b3;
-  --ink-faint: #83808f;
-  --rule: #33313c;
-  --rule-strong: #4a4854;
-  /*
-   * The accent lifts rather than inverting. #1b3fa0 on a dark ground is 1.6:1 and
-   * effectively invisible, so dark mode takes the same hue at a much higher lightness and
-   * flips the text that sits on it. Both directions are measured: 8.9:1 as a text colour,
-   * 12.4:1 for --accent-ink on an --accent button.
-   */
-  --accent: #93b0ff;
-  --accent-ink: #10121c;
-  --accent-wash: color-mix(in oklab, #93b0ff 13%, transparent);
-  --danger: #f08a8a;
-  --danger-wash: color-mix(in oklab, #f08a8a 13%, transparent);
-  --shadow-tint: 0 0 0;
-
+  --desk: #171717;
+  --sheet: #262626;
+  --track: #363636;
+  --ink: #ececec;
+  --muted: #adadad;
+  --edge: #404040;
+  --control: #8c8c8c;
+  --action: #ffffff;
+  --fill: #2b6ce6;
+  --on-fill: #ffffff;
+  --picked: #4a4a4a;
+  --good: #7ddcaa;
+  --warn: #ffcf86;
+  --warn-wash: #43351b;
+  --danger: #ffa3a3;
+  --danger-wash: #482325;
+  --veil: rgb(0 0 0 / 0.6);
+  --raised: inset 0 0 0 1px rgb(255 255 255 / 0.06), 0 10px 28px rgb(0 0 0 / 0.22);
+  --floating: inset 0 0 0 1px rgb(255 255 255 / 0.1), 0 18px 46px rgb(0 0 0 / 0.5);
+  --glow: 13%;
   color-scheme: dark;
 }
 
 @theme inline {
-  --color-paper: var(--paper);
-  --color-surface: var(--surface);
-  --color-sunken: var(--sunken);
+  --color-desk: var(--desk);
+  --color-sheet: var(--sheet);
+  --color-track: var(--track);
   --color-ink: var(--ink);
-  --color-ink-muted: var(--ink-muted);
-  --color-ink-faint: var(--ink-faint);
-  --color-rule: var(--rule);
-  --color-rule-strong: var(--rule-strong);
-  --color-accent: var(--accent);
-  --color-accent-ink: var(--accent-ink);
-  --color-accent-wash: var(--accent-wash);
+  --color-muted: var(--muted);
+  --color-edge: var(--edge);
+  --color-control: var(--control);
+  --color-action: var(--action);
+  --color-fill: var(--fill);
+  --color-on-fill: var(--on-fill);
+  --color-picked: var(--picked);
+  --color-good: var(--good);
+  --color-warn: var(--warn);
+  --color-warn-wash: var(--warn-wash);
   --color-danger: var(--danger);
   --color-danger-wash: var(--danger-wash);
+  --color-veil: var(--veil);
 
-  --font-sans: var(--font-geist-sans);
+  --font-sans: var(--font-figtree);
   --font-mono: var(--font-geist-mono);
-  /*
-   * The display face is Libertinus Serif, which is the face `@markforge/render-pdf` ships
-   * and typesets with. That is the whole reason it is here: the headline of a document tool
-   * is set in the tool's own type, so the site is an artefact of the thing it describes
-   * rather than a page about it. `fonts/LibertinusSerif-*.otf` at the repo root is the same
-   * file `prepare-assets.mjs` copies for the PDF renderer.
-   *
-   * Loaded Regular and Italic only, no Bold. Display type at 48px and up takes its weight
-   * from size, and a bold serif at that scale reads as shouting. Emphasis inside a headline
-   * is the italic of the same family, never a second family.
-   */
-  --font-display: var(--font-libertinus);
 
-  /*
-   * The shape rule, in two values. Panels and buttons take `panel`, chips and inputs take
-   * `chip`, and nothing on the site takes anything else. Written here so the rule is a
-   * token rather than a convention someone has to remember.
-   */
-  --radius-panel: 4px;
-  --radius-chip: 2px;
+  --shadow-raised: var(--raised);
+  --shadow-floating: var(--floating);
 }
 
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;
+    background: var(--desk);
   }
 
   body {
-    background-color: var(--paper);
+    background-color: var(--desk);
     color: var(--ink);
     font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
-    font-feature-settings: "cv11";
+    font-size: 16px;
+    line-height: 1.45;
     -webkit-font-smoothing: antialiased;
+    overflow-x: clip;
   }
 
-  /* Every number on this site is monospaced, and tabular so columns of them line up. */
-  code,
-  kbd,
-  pre,
-  samp,
-  .tnum {
-    font-variant-numeric: tabular-nums;
+  [data-theme="dark"] body {
+    background-image: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--fill) var(--glow), transparent) 0,
+      color-mix(in srgb, var(--fill) calc(var(--glow) * 0.72), transparent) 90px,
+      color-mix(in srgb, var(--fill) calc(var(--glow) * 0.42), transparent) 200px,
+      color-mix(in srgb, var(--fill) calc(var(--glow) * 0.2), transparent) 310px,
+      color-mix(in srgb, var(--fill) calc(var(--glow) * 0.06), transparent) 410px,
+      transparent 500px
+    );
+    background-repeat: no-repeat;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: default;
   }
 
   ::selection {
-    background: var(--accent-wash);
+    background: color-mix(in srgb, var(--fill) 28%, transparent);
   }
 
   :focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--action);
     outline-offset: 2px;
-    border-radius: var(--radius-chip);
   }
 
-  /*
-   * Reduced motion collapses everything to instant rather than to fast. A 0.01ms duration
-   * still fires transitionend, so components that wait on it do not hang.
-   */
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
@@ -160,55 +140,58 @@
       transition-duration: 0.01ms !important;
       scroll-behavior: auto !important;
     }
+
+    ::view-transition-group(*),
+    ::view-transition-old(*),
+    ::view-transition-new(*) {
+      animation: none !important;
+    }
   }
 }
 
 @layer components {
-  /*
-   * The display setting, as one class rather than four utilities repeated at every call site.
-   *
-   * `line-height: 1.05` with a `padding-bottom` reserve: Libertinus has deep descenders and
-   * the italic ones are deeper still, so a headline containing a `g` or a `y` in italic
-   * clips against a tight line box. The reserve lives on the class rather than being
-   * remembered at each usage.
-   */
-  .display {
-    font-family: var(--font-display), ui-serif, Georgia, serif;
-    font-weight: 400;
+  .headline {
+    font-weight: 800;
+    letter-spacing: -0.035em;
     line-height: 1.05;
-    letter-spacing: -0.015em;
-    padding-bottom: 0.08em;
+    text-wrap: balance;
   }
 
-  /* A hairline that reads as a rule rather than as a border on a box. */
-  .rule-t {
-    border-top: 1px solid var(--rule);
-  }
-  .rule-b {
-    border-bottom: 1px solid var(--rule);
-  }
-
-  /*
-   * A traced sentence in a compiled file.
-   *
-   * The underline is the affordance. Every sentence in a generated file came from a source
-   * document, and this makes that visible before anyone clicks rather than after. Drawn with
-   * `text-decoration` rather than a border so it follows the text across line wraps.
-   */
+  /* A sentence of a generated file that leads to the document it came from. */
   .traced {
-    text-decoration: underline;
-    text-decoration-color: var(--accent-wash);
-    text-decoration-thickness: 2px;
-    text-underline-offset: 3px;
+    border-radius: 6px;
     cursor: pointer;
     transition: background-color 120ms ease;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
   }
-  .traced:hover {
-    background: var(--accent-wash);
-    text-decoration-color: var(--accent);
-  }
+  .traced:hover,
   .traced[data-selected="true"] {
-    background: var(--accent-wash);
-    text-decoration-color: var(--accent);
+    background: var(--track);
+    box-shadow: 0 0 0 4px var(--track);
   }
+
+  .rise {
+    animation: rise 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+/* The box that is pasted into becomes the sheet beside the result. */
+.moves-text {
+  view-transition-name: text;
+}
+.moves-page {
+  view-transition-name: page;
+}
+::view-transition-group(text),
+::view-transition-group(page) {
+  animation-duration: 420ms;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
 }

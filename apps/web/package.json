@@ -13,19 +13,19 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@fontsource-variable/figtree": "^6.0.0",
     "@markforge/adapters-pdf": "workspace:*",
     "@markforge/core": "workspace:*",
     "@markforge/infer": "workspace:*",
     "@markforge/ir": "workspace:*",
     "@myriaddreamin/typst.ts": "0.7.0",
     "@phosphor-icons/react": "^2.1.10",
+    "docx-preview": "^0.4.1",
+    "fflate": "^0.8.4",
     "geist": "^1.4.2",
-    "motion": "^12.23.12",
     "next": "^15.5.31",
     "react": "^19.1.1",
-    "react-dom": "^19.1.1",
-    "docx-preview": "^0.4.1",
-    "fflate": "^0.8.4"
+    "react-dom": "^19.1.1"
   },
   "devDependencies": {
     "@markforge/browser": "workspace:*",
