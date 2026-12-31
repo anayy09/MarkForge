@@ -17,6 +17,7 @@ generated files keep their do-not-edit banner, and that no build output is commi
 | `add-salient-annotations.mjs` | none | One-shot migration that added `x-salient` to the IR schema |
 | `check-fixtures.mjs` | none | Every fixture has a licence line, and every licence line has a fixture |
 | `build-messy-fixtures.mjs` | none | Generates the deliberately defective DOCX corpus (`docs/CORPUS.md` §2.3, §2.15) |
+| `author-word-fixtures.py` | Windows, Word | Writes `fixtures/word/*.docx` with real Word and removes the names from them |
 | `build-scanned-fixtures.mjs` | none | Rasterises `fixtures/md/scanned-source.md` into scanned PDFs with no text layer (`docs/CORPUS.md` §2.7) |
 | `build-corpus-fixtures.mjs` | built packages | Authors `docs/CORPUS.md` §2.2 (footnotes, endnotes, OMML equations), §2.5's DOCX half (merged, nested, and block-content cells), and §2.12 (tracked changes from two authors). Building it found the adapter never reads `footnotes.xml` |
 | `build-agentify-corpus.mjs` | built packages | Authors the three agentify source sets and their answer keys, and gates the near-duplicate pairs (`docs/CORPUS.md` §2.14) |
