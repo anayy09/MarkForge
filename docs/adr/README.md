@@ -33,6 +33,7 @@ behalf and is open to reversal at review.
 | [0020](0020-dedup-embedding-shortlist-model-decides.md) | The embedding shortlists near-duplicates; a model decides | Accepted |
 | [0021](0021-markdown-flavor-presets.md) | Markdown flavour presets are built, as data, and gated on distinctness | Accepted |
 | [0022](0022-resource-bytes-in-the-ir.md) | The IR carries resource bytes, because a description of an image is not an image | Accepted |
+| [0023](0023-equations-are-tex-with-word-markup-alongside.md) | Equations are TeX in the document, with Word's markup kept alongside | Accepted |
 
 ## Records that deviate from the brief
 
