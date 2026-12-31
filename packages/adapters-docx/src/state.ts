@@ -14,6 +14,7 @@ import {
   OpcPackage,
   Part,
   attr,
+  childElements,
   childNamed,
   childrenNamed,
   descendantsNamed,
@@ -57,6 +58,7 @@ export class ParseState {
   readonly counter: ListCounter;
   readonly characterStyles = new Map<string, CharacterStyle>();
   private readonly tableStyles = new Map<string, XmlElement>();
+  private readonly paragraphStyles = new Map<string, XmlElement>();
   readonly defaultParagraphStyle: string | undefined;
   /** The whole document is set in a typewriter face, so the face says nothing about code. */
   bodyIsMonospace = false;
@@ -76,6 +78,9 @@ export class ParseState {
 
   readonly comments = new Map<string, CommentRecord>();
   readonly anchoredComments = new Set<string>();
+
+  /** Set while reading what the output will leave out, so that nothing in it is reported. */
+  muted = false;
 
   /** Fields still open. A table of contents spans dozens of paragraphs. */
   fields: OpenField[] = [];
@@ -108,6 +113,7 @@ export class ParseState {
         });
       }
       if (type === "table") this.tableStyles.set(id, style);
+      if (type === "paragraph") this.paragraphStyles.set(id, style);
       if (type === "paragraph" && /^(1|true|on)$/.test(attr(style, "default") ?? "")) fallback ??= id;
     }
     this.defaultParagraphStyle = fallback;
@@ -126,6 +132,50 @@ export class ParseState {
     }
     const next = this.sections[this.sections.indexOf(section) + 1];
     return (next ? val(childNamed(next, "type")) : undefined) ?? "nextPage";
+  }
+
+  /** The paragraph properties of a style and of those it is based on, nearest first. */
+  stylePPrs(styleId: string | undefined): (XmlElement | undefined)[] {
+    const out: (XmlElement | undefined)[] = [];
+    const seen = new Set<string>();
+    for (let id = styleId; id !== undefined && !seen.has(id); ) {
+      seen.add(id);
+      const style = this.paragraphStyles.get(id);
+      if (!style) break;
+      out.push(childNamed(style, "pPr"));
+      id = val(childNamed(style, "basedOn"));
+    }
+    return out;
+  }
+
+  /**
+   * True when any edge of the table is drawn. "No Border" leaves the style that draws them in
+   * place and overrides it, edge by edge, on the table or on each of its cells.
+   */
+  drawsLines(tbl: XmlElement): boolean {
+    const edges = (borders: XmlElement | undefined): XmlElement[] => (borders ? childElements(borders) : []);
+    const drawn = (edge: XmlElement): boolean => !/^(none|nil)?$/.test(val(edge) ?? "");
+    const cells = descendantsNamed(tbl, "tc").map((tc) => edges(descendantsNamed(tc, "tcBorders")[0]));
+    if (cells.some((c) => c.some(drawn))) return true;
+    if (cells.length > 0 && cells.every((c) => ["top", "bottom"].every((side) => c.some((e) => e.local === side)))) return false;
+
+    const decided = new Set<string>();
+    const tblPr = childNamed(tbl, "tblPr");
+    const seen = new Set<string>();
+    let properties = tblPr;
+    let id = val(tblPr ? childNamed(tblPr, "tblStyle") : undefined);
+    for (;;) {
+      for (const edge of edges(properties ? childNamed(properties, "tblBorders") : undefined)) {
+        if (decided.has(edge.local)) continue;
+        decided.add(edge.local);
+        if (drawn(edge)) return true;
+      }
+      const style = id === undefined || seen.has(id) ? undefined : this.tableStyles.get(id);
+      if (!style) return false;
+      seen.add(id!);
+      properties = childNamed(style, "tblPr");
+      id = val(childNamed(style, "basedOn"));
+    }
   }
 
   /** True when a table style gives the first row a look of its own. */
@@ -219,6 +269,7 @@ export class ParseState {
     message: (n: number) => string,
     key = "",
   ): void {
+    if (this.muted) return;
     const id = `${code}/${construct}/${key}`;
     const known = this.tallies.get(id);
     if (known) known.count += 1;

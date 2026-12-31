@@ -121,7 +121,7 @@ export function parseDocx(bytes: Uint8Array, options: DocxParseOptions = {}): Do
       "The document has no theme, so fonts it names only as \"heading\" or \"body\" are unknown. This is usual for files made by a program and does not change the text.",
     );
   }
-  const numbering = parseNumbering(pkg.xml(Part.NUMBERING), (id) => (Object.hasOwn(styles, id) ? styles[id]?.evidence?.numbering?.numId : undefined));
+  const numbering = parseNumbering(pkg.xml(Part.NUMBERING), (id) => styles[id]?.evidence?.numbering?.numId);
   const cascade = {
     styles,
     docDefaults: parseDocDefaults(stylesXml),
@@ -136,7 +136,9 @@ export function parseDocx(bytes: Uint8Array, options: DocxParseOptions = {}): Do
   state.bodyIsMonospace = isMonospace(bodyFont.evidence.font?.family);
 
   // Before the body: a comment wraps the text it is on as that text is read.
+  state.muted = true;
   loadComments(state);
+  state.muted = false;
   const blocks = parseBlocks(body, state, "/w:document/w:body");
   const frontMatter = restoreFrontMatter(blocks, state);
   if (frontMatter) blocks.unshift(frontMatter);
@@ -147,7 +149,9 @@ export function parseDocx(bytes: Uint8Array, options: DocxParseOptions = {}): Do
   reportNumbering(state);
   reportUndefinedStyles(state);
   doc.body = rootOf(blocks);
+  state.muted = true;
   doc.furniture = parseFurniture(state, body);
+  state.muted = false;
   doc.metadata = parseMetadata(pkg);
   doc.resources = state.resources as MarkForgeDocument["resources"];
   state.reportTallies();
@@ -162,6 +166,11 @@ export function parseDocx(bytes: Uint8Array, options: DocxParseOptions = {}): Do
   // exist, they are keyed by id. Doing it this way avoids a second traversal per
   // node and keeps id assignment strictly bottom-up.
   materializeSideTables(doc, state);
+
+  // A paragraph that became part of a table is no longer there to point at.
+  for (const { node, name, text } of state.pendingTargets) {
+    if (node.type === "crossReference" && state.bookmarks.get(name)?.id === undefined) become(node, { type: "text", value: text });
+  }
 
   if (options.normalize !== false) {
     const result = normalize(root, doc.sidecar);
@@ -265,7 +274,9 @@ function parseNotes(state: ParseState): AnyNode[] {
     }
   }
 
-  state.citedNotes.forEach((identifier, i) => {
+  // By index, because a note can cite another, which joins the end of the list as it is read.
+  for (let i = 0; i < state.citedNotes.length; i += 1) {
+    const identifier = state.citedNotes[i]!;
     const note = notes.get(identifier);
     const locator = note ? `/${note.part}/w:${note.kind}[@w:id='${identifier.slice(2)}']` : undefined;
     const children = note ? state.inPart(note.part, () => parseBlocks(note.el, state, locator!)) : [];
@@ -279,7 +290,7 @@ function parseNotes(state: ParseState): AnyNode[] {
     };
     if (locator !== undefined) state.locators.set(node, locator);
     out.push(node);
-  });
+  }
 
   const uncited = [...notes].filter(([id, n]) => !state.citedNotes.includes(id) && textOf(n.el).trim() !== "").length;
   if (uncited > 0) {

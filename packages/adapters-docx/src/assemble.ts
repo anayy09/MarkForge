@@ -1,6 +1,7 @@
 /** Rebuilds lists, quotes, alerts and code blocks from a flat row of paragraphs. */
 import { textContent, type AnyNode } from "@markforge/ir";
-import type { ListItemInfo, ListNumber } from "@markforge/ooxml";
+import { DEEPEST_LEVEL, type ListItemInfo, type ListNumber } from "@markforge/ooxml";
+import type { TabRow } from "./tabs.js";
 
 export interface Block {
   /**
@@ -25,7 +26,13 @@ export interface Block {
   callout?: { kind: string; isLabel: boolean };
   /** A bookmark marks this line as the first of a new code block. */
   startsCode?: true;
+  /** A tab stands between words of this line. */
+  tabbed?: true;
+  tabRow?: TabRow;
 }
+
+/** Lists or quotes inside one another. Word has nine levels, and a deeper tree is not a document. */
+const DEEPEST = DEEPEST_LEVEL + 1;
 
 /** Two edges this close, in points, are the same edge to a reader. */
 const CLOSE = 3;
@@ -52,7 +59,8 @@ interface Placement {
 
 const nothing = (): Container[] => [];
 
-export function assemble(blocks: Block[]): AnyNode[] {
+/** `onTooDeep` hears of each block put at the deepest level although it asked for a deeper one. */
+export function assemble(blocks: Block[], onTooDeep: () => void = () => undefined): AnyNode[] {
   const root: AnyNode[] = [];
   const stack: Container[] = [];
   let waiting: Block[] = [];
@@ -72,7 +80,7 @@ export function assemble(blocks: Block[]): AnyNode[] {
       continue;
     }
 
-    const place = placeBlock(block, stack, separated);
+    const place = placeBlock(block, stack, separated, onTooDeep);
     separated = false;
     // In a list or a quote that goes on, a blank line is only spacing. Anywhere else it stays
     // for normalisation, which records it as spacing on the next block.
@@ -107,11 +115,11 @@ export function assemble(blocks: Block[]): AnyNode[] {
   return root;
 }
 
-function placeBlock(block: Block, stack: Container[], separated: boolean): Placement {
+function placeBlock(block: Block, stack: Container[], separated: boolean, onTooDeep: () => void): Placement {
   if (block.follows) return { keep: stack.length, open: nothing };
-  if (block.list) return placeItem(block, block.list, stack);
+  if (block.list) return placeItem(block, block.list, stack, onTooDeep);
   if (block.callout) return placeCallout(block, block.callout, stack, separated);
-  if (block.quote) return placeQuote(block, block.quote, stack, separated);
+  if (block.quote) return placeQuote(block, block.quote, stack, separated, onTooDeep);
 
   // A plain paragraph may take its indent from a style such as List Continue. A heading, a
   // table or a code style that happens to be indented says nothing about a list above it.
@@ -127,7 +135,7 @@ function placeBlock(block: Block, stack: Container[], separated: boolean): Place
   return { keep, open: nothing };
 }
 
-function placeItem(block: Block, item: NonNullable<Block["list"]>, stack: Container[]): Placement {
+function placeItem(block: Block, item: NonNullable<Block["list"]>, stack: Container[], onTooDeep: () => void): Placement {
   const { info, number } = item;
   // Quotes and alerts around the list first: they hold it by style, or by a marker that stands
   // no further left than their own text.
@@ -172,7 +180,10 @@ function placeItem(block: Block, item: NonNullable<Block["list"]>, stack: Contai
       if (counts || level) return { keep: i, sibling: open, open: () => newItem(node) };
     }
     const deeper = info.level > other.level || (indented && (!related || bullets));
-    if (deeper) return { keep: i + 1, open: newList };
+    if (!deeper) continue;
+    if (stack.length < DEEPEST) return { keep: i + 1, open: newList };
+    onTooDeep();
+    return { keep: i, sibling: open, open: () => newItem(node) };
   }
 
   if (block.quote && !stack.slice(0, floor).some((c) => c.type === "quote")) {
@@ -195,7 +206,7 @@ function insideItems(block: Block, stack: Container[]): number {
   return keep;
 }
 
-function placeQuote(block: Block, quote: NonNullable<Block["quote"]>, stack: Container[], separated: boolean): Placement {
+function placeQuote(block: Block, quote: NonNullable<Block["quote"]>, stack: Container[], separated: boolean, onTooDeep: () => void): Placement {
   const own = quote.indent;
   // The second paragraph of a list item in a quote is in the quote's style, at the item's edge.
   for (let i = stack.length - 1; i > 0 && block.indentIsDirect; i -= 1) {
@@ -205,7 +216,9 @@ function placeQuote(block: Block, quote: NonNullable<Block["quote"]>, stack: Con
   const outer = insideItems(block, stack);
   const edge = stack[outer - 1]?.indent ?? 0;
   // The same style further right is a quote within a quote.
-  const depth = own >= 10 ? Math.max(1, Math.round((block.indent - edge) / own)) : 1;
+  const asked = own >= 10 ? Math.max(1, Math.round((block.indent - edge) / own)) : 1;
+  const depth = Math.min(DEEPEST, asked);
+  if (asked > depth) onTooDeep();
   let keep = outer;
   while (!separated && keep < stack.length && stack[keep]!.quote === quote.style && keep - outer < depth) keep += 1;
   const missing = depth - (keep - outer);

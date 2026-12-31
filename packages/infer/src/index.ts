@@ -27,7 +27,14 @@ import {
   type MarkForgeDocument,
   type StyleEvidence,
 } from "@markforge/ir";
-import { inferCaptionsAndDefinitions, inferTableHeaders, inferTypedLists, resolveCrossReferences } from "./structure.js";
+import {
+  followHeadings,
+  headingAddresses,
+  inferCaptionsAndDefinitions,
+  inferTableHeaders,
+  inferTypedLists,
+  resolveCrossReferences,
+} from "./structure.js";
 
 const INFERRER = { kind: "rule" as const, name: "@markforge/infer", version: "0.1.0" };
 
@@ -198,14 +205,15 @@ export function inferHeadings(
     const level = Number.parseInt(best.interpretation.replace("heading", ""), 10);
     if (!Number.isFinite(level)) return;
 
-    decisions.push({
+    const decision: Decision = {
       nodeId: n.id,
       question: "Is this paragraph a heading, and at what level?",
       candidates,
       chosen: best.interpretation,
       decidedBy: best.reasons[0] ?? "score",
       ambiguous: isAmbiguous,
-    });
+    };
+    decisions.push(decision);
 
     if (isAmbiguous) {
       // Recorded for a possible tie-break *before* the promotion below mutates the node,
@@ -232,12 +240,13 @@ export function inferHeadings(
     unwrapEvidenceMarks(n);
     changed++;
     if (evidence.outlineLevel === undefined && best.score < 1 && !DECLARED.test(evidence.sourceStyleName ?? evidence.sourceStyleId ?? "")) {
-      guesses.push({ node: n, sizePt: evidence.font?.sizePt ?? bodySize, ambiguous: isAmbiguous });
+      guesses.push({ node: n, sizePt: evidence.font?.sizePt ?? bodySize, ambiguous: isAmbiguous, decision });
     }
   });
 
   settleGuessedLevels(doc, guesses);
-  for (const { node, ambiguous: close } of guesses) {
+  for (const { node, ambiguous: close, decision } of guesses) {
+    Object.assign(decision, atLevel(decision, Number(node["resolvedLevel"])));
     if (!close) continue;
     // Reported, not hidden: this is the guess most likely to be wrong, and the reader can tell.
     const text = textOf(node);
@@ -273,6 +282,19 @@ interface Guess {
   node: AnyNode;
   sizePt: number;
   ambiguous: boolean;
+  decision: Decision;
+}
+
+/**
+ * A decision for a heading, naming the level the heading ended up at. The scorer names one from a
+ * single paragraph, and the level depends on all of them. The candidates are copied, because a
+ * tie-breaker is still going to be asked about the original ones.
+ */
+function atLevel<T extends { candidates: Candidate[]; chosen: string }>(decision: T, level: number): Pick<T, "candidates" | "chosen"> {
+  const { chosen, candidates } = decision;
+  if (!chosen.startsWith("heading")) return { chosen, candidates };
+  const named = `heading${level}`;
+  return { chosen: named, candidates: candidates.map((c) => (c.interpretation === chosen ? { ...c, interpretation: named } : c)) };
 }
 
 /**
@@ -519,6 +541,7 @@ export async function resolveAmbiguities(
   const decisions: Decision[] = [];
   let applied = 0;
   let changed = 0;
+  const addresses = headingAddresses(doc);
 
   for (const decision of ambiguous) {
     let answer: TiebreakAnswer | undefined;
@@ -548,22 +571,22 @@ export async function resolveAmbiguities(
     }
 
     applied++;
+    const applies = applyChoice(decision, answer.chosen);
     decisions.push({
       nodeId: decision.nodeId,
       question: decision.question,
-      candidates: decision.candidates,
-      chosen: answer.chosen,
+      ...atLevel({ candidates: decision.candidates, chosen: answer.chosen }, Number(decision.node["resolvedLevel"])),
       decidedBy: answer.decidedBy,
       ambiguous: true,
     });
 
     const words = decision.text.length > 60 ? `${decision.text.slice(0, 57)}...` : decision.text;
-    if (applyChoice(decision, answer.chosen)) {
+    if (applies) {
       changed++;
       const [now, before] = answer.chosen === "paragraph" ? ["ordinary text", "a heading"] : ["a heading", "ordinary text"];
       diagnostics.info(
         DiagnosticCode.LLM_TIEBREAK_APPLIED,
-        `"${words}" is now ${now}, decided by ${answer.decidedBy} Without --llm it is ${before}.`,
+        `"${words}" is now ${now}, decided by ${answer.decidedBy} Without a model it is ${before}.`,
         { nodeId: decision.nodeId },
       );
     } else {
@@ -581,6 +604,7 @@ export async function resolveAmbiguities(
     if (existing) doc.provenance[decision.nodeId] = { ...existing, producedBy: answer.producedBy };
   }
 
+  if (changed > 0) followHeadings(doc, addresses);
   return { decisions, diagnostics, applied, changed };
 }
 
@@ -643,12 +667,14 @@ function textOf(node: AnyNode): string {
  */
 export function inferAll(doc: MarkForgeDocument, options: InferOptions = {}): InferResult {
   const opts = { ...DEFAULT_INFER_OPTIONS, ...options };
+  const addresses = headingAddresses(doc);
   const result = inferHeadings(doc, options);
   let structural = 0;
   if (opts.lists) structural += inferTypedLists(doc, result.diagnostics).changed;
   structural += inferCaptionsAndDefinitions(doc).changed;
   if (opts.tables) structural += inferTableHeaders(doc).changed;
   structural += resolveCrossReferences(doc, result.diagnostics).changed;
+  structural += followHeadings(doc, addresses).changed;
   if (structural > 0) {
     // A reference that became plain words now sits beside other words.
     normalize(doc.body as unknown as AnyNode, doc.sidecar);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { assignIds, emptyDocument, selectType, textContent, validateDocument, type AnyNode, type MarkForgeDocument, type StyleEvidence } from "@markforge/ir";
-import { inferAll } from "../src/index.js";
+import { inferAll, resolveAmbiguities } from "../src/index.js";
 
 const text = (value: string): AnyNode => ({ type: "text", value });
 const para = (...kids: (AnyNode | string)[]): AnyNode => ({ type: "paragraph", children: kids.map((k) => (typeof k === "string" ? text(k) : k)) });
@@ -42,6 +42,28 @@ describe("lists typed by hand", () => {
     expect(lists(doc)[0]!.children!.map((i) => i.children![0]!.children)).toMatchObject([[{ type: "text", value: "One" }], [{ type: "strong" }]]);
   });
 
+  it("lets an item start with code, a link or an equation", () => {
+    const doc = docOf([para("1. Install"), para("2. ", { type: "inlineCode", value: "npm i" }), para("3. ", { type: "link", url: "https://e.com", children: [text("read")] }), para("4. ", { type: "inlineMath", value: "x" })]);
+    inferAll(doc);
+    expect(kinds(doc)).toEqual(["list"]);
+    expect(lists(doc)[0]!.children!.map((i) => i.children![0]!.children![0]!.type)).toEqual(["text", "inlineCode", "link", "inlineMath"]);
+  });
+
+  it("warns once when labels the text may refer to become plain numbers", () => {
+    const codes = (...items: string[]): unknown[] => {
+      const { diagnostics } = inferAll(docOf(items.map((i) => para(i))));
+      return diagnostics.all().filter((d) => d.lossy).map((d) => [d.code, /\(starting at (.*)\) are/.exec(d.message)?.[1]]);
+    };
+    expect(codes("(a) one", "(b) two", "x", "(1) three", "(2) four")).toEqual([["MF-DOCX-0084", '"(a)", "(1)"']]);
+    expect(codes("1. one", "2. two", "x", "1) three", "2) four")).toEqual([]);
+  });
+
+  it("does not take a check mark for a checkbox", () => {
+    const doc = docOf([para("\u2705 shipped"), para("\u2705 tested")]);
+    inferAll(doc);
+    expect(kinds(doc)).toEqual(["paragraph", "paragraph"]);
+  });
+
   it("leaves escaped markers in a Markdown source alone", () => {
     const doc = docOf([para("- a"), para("- b")], false);
     inferAll(doc);
@@ -81,6 +103,26 @@ describe("guessed headings", () => {
     const doc = sized([["Report", 18, true], [prose, 11], ["Scope", 12, true], [prose, 11], ["Method", 12, true], [prose, 11]]);
     inferAll(doc);
     expect(levels(doc)).toEqual([["Report", 1], ["Scope", 2], ["Method", 2]]);
+  });
+
+  it("explains the level a heading ends up at", () => {
+    const doc = sized([["Report", 18, true], [prose, 11], ["Scope", 12, true], [prose, 11]]);
+    const { decisions, ambiguous } = inferAll(doc);
+    expect(decisions.map((d) => d.chosen)).toEqual(["heading1", "heading2"]);
+    expect(decisions.every((d) => d.candidates.some((c) => c.interpretation === d.chosen))).toBe(true);
+    // A tie-breaker is still asked the question the scorer had.
+    expect(ambiguous[0]!.candidates.map((c) => c.interpretation)).toContain(ambiguous[0]!.chosenByRule);
+  });
+
+  it("keeps links on the heading they were made for when another appears above it", async () => {
+    const heading: AnyNode = { type: "heading", depth: 1, resolvedLevel: 1, children: [text("Overview")] };
+    const link: AnyNode = { type: "link", url: "#overview", children: [text("go")] };
+    const doc = docOf([para("Overview"), para(prose), heading, para(link)], (_, i) => ({ origin: "directFormatting", font: { sizePt: i === 0 ? 13 : 11, weight: i === 0 ? 700 : 400 } }));
+    const { ambiguous } = inferAll(doc, { ambiguityMargin: 1 });
+    expect(levels(doc)).toHaveLength(2);
+    expect(link["url"]).toBe("#overview-1");
+    await resolveAmbiguities(doc, ambiguous, async () => ({ chosen: "paragraph", decidedBy: "test.", producedBy: { kind: "model", model: "m", promptVersion: "1" } }));
+    expect(link["url"]).toBe("#overview");
   });
 
   it("does not take a price or a long lead-in for a heading", () => {

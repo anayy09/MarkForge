@@ -40,7 +40,7 @@ type Marker =
   | { family: "number"; readings: { style: string; value: number }[]; length: number };
 
 function markerOf(text: string): Marker | undefined {
-  const task = /^\s*([\u2610\u2611\u2612\u2705])\s*/.exec(text);
+  const task = /^\s*([\u2610\u2611\u2612])\s*/.exec(text);
   if (task) return { family: "task", checked: task[1] !== "\u2610", length: task[0].length };
   const bullet = /^\s*[\u2022\u25e6\u25aa\u25ab\u2023\u2043\u25cf\u25cb\u25a0\u25a1\u00b7\u2013*-]\s+(?=\S)/.exec(text);
   if (bullet) return { family: "bullet", length: bullet[0].length };
@@ -83,7 +83,7 @@ function continues(previous: Marker, next: Marker): Marker | undefined {
 export function inferTypedLists(doc: MarkForgeDocument, diagnostics: DiagnosticBag): PassResult {
   let lists = 0;
   let items = 0;
-  let relabelled = false;
+  const relabelled: string[] = [];
 
   rewriteChildren(doc.body as unknown as AnyNode, (kids) => {
     const markers = kids.map((k) => (k.type === "paragraph" && evidenceOf(doc, k) ? markerOf(leadingText(k)) : undefined));
@@ -107,7 +107,8 @@ export function inferTypedLists(doc: MarkForgeDocument, diagnostics: DiagnosticB
       if (last!.family === "number") {
         const reading = last!.readings[0]!;
         list["start"] = reading.value - (end - i - 1);
-        if (!reading.style.startsWith("1")) relabelled = true;
+        // `1.` and `1)` are Markdown's own. Any other label is one the text may refer to.
+        if (!/^1[.)]$/.test(reading.style)) relabelled.push(leadingText(kids[i]!).trim().split(/\s/)[0]!);
       }
       for (let k = i; k < end; k += 1) {
         const marker = markers[k]!;
@@ -127,14 +128,27 @@ export function inferTypedLists(doc: MarkForgeDocument, diagnostics: DiagnosticB
   if (lists > 0) {
     diagnostics.info(
       DiagnosticCode.INFER_LIST_KIND_FROM_NUMBERING,
-      `${lists === 1 ? "A list" : `${lists} lists`} with typed bullets or numbers became ${lists === 1 ? "a real list" : "real lists"} (${items} items).` +
-        (relabelled ? " Letters and Roman numerals are now ordinary numbers." : ""),
+      `${lists === 1 ? "A list" : `${lists} lists`} with typed bullets or numbers became ${lists === 1 ? "a real list" : "real lists"} (${items} items).`,
+    );
+  }
+  if (relabelled.length > 0) {
+    const shown = [...new Set(relabelled)].slice(0, 3).map((l) => `"${l}"`).join(", ");
+    diagnostics.degraded(
+      DiagnosticCode.DOCX_NUMBERING_AS_LIST,
+      "paragraph",
+      `Items labelled by hand (starting at ${shown}) are now numbered 1, 2, 3, because Markdown has no other numbering. Check any text that refers to an item by its label.`,
     );
   }
   return { changed: items };
 }
 
-/** The text a paragraph starts with, up to the first thing that is not text. */
+/** Marks and review wrappers, which text can start inside of. */
+const SEE_THROUGH = new Set(["paragraph", "strong", "emphasis", "underline", "highlight", "delete", "smallCaps", "insertion", "comment"]);
+
+/**
+ * The text a paragraph starts with. Whatever comes first that is not text (code, a link, an
+ * equation) counts as one character: an item may well begin with it.
+ */
 function leadingText(paragraph: AnyNode): string {
   let out = "";
   const walk = (n: AnyNode): boolean => {
@@ -142,8 +156,9 @@ function leadingText(paragraph: AnyNode): string {
       out += String(n["value"]);
       return true;
     }
-    if (n.type !== "paragraph" && !["strong", "emphasis", "underline", "highlight"].includes(n.type)) return false;
-    return (n.children ?? []).every(walk);
+    if (SEE_THROUGH.has(n.type)) return (n.children ?? []).every(walk);
+    out += "\ufffc";
+    return false;
   };
   walk(paragraph);
   return out;
@@ -154,6 +169,7 @@ function dropLeading(paragraph: AnyNode, count: number): void {
   let left = count;
   const walk = (n: AnyNode): void => {
     if (left <= 0) return;
+    if (n.type !== "text" && !SEE_THROUGH.has(n.type)) return;
     if (n.type === "text") {
       const value = String(n["value"]);
       n["value"] = value.slice(left);
@@ -162,7 +178,7 @@ function dropLeading(paragraph: AnyNode, count: number): void {
     }
     for (const c of n.children ?? []) walk(c);
     // A marker in bold leaves an empty mark behind.
-    n.children = (n.children ?? []).filter((c) => !(c.type === "text" ? c["value"] === "" : Array.isArray(c.children) && c.children.length === 0));
+    n.children = (n.children ?? []).filter((c) => !(c.type === "text" ? c["value"] === "" : c.type !== "comment" && SEE_THROUGH.has(c.type) && c.children?.length === 0));
   };
   walk(paragraph);
   const first = paragraph.children?.[0];
@@ -322,4 +338,37 @@ export function resolveCrossReferences(doc: MarkForgeDocument, diagnostics: Diag
     );
   }
   return { changed: references.length };
+}
+
+/** The address each heading has now: the `#fragment` a viewer will make from its text. */
+export function headingAddresses(doc: MarkForgeDocument): Map<AnyNode, string> {
+  const out = new Map<AnyNode, string>();
+  const slug = createSlugger();
+  visit(doc.body as unknown as AnyNode, (n) => {
+    if (n.type === "heading") out.set(n, slug(textContent(n)));
+  });
+  return out;
+}
+
+/**
+ * Points links at the headings they pointed at before.
+ *
+ * Two headings called Overview are `#overview` and `#overview-1`, in order. A paragraph above
+ * them that turns out to be a third moves both along, and a link left alone would open the
+ * wrong one.
+ */
+export function followHeadings(doc: MarkForgeDocument, before: ReadonlyMap<AnyNode, string>): PassResult {
+  const after = headingAddresses(doc);
+  const moved = new Map<string, string | undefined>();
+  for (const [node, address] of before) if (after.get(node) !== address) moved.set(`#${address}`, after.get(node));
+  let changed = 0;
+  if (moved.size === 0) return { changed };
+  visit(doc.body as unknown as AnyNode, (n) => {
+    if (n.type !== "link" || !moved.has(String(n["url"]))) return;
+    const address = moved.get(String(n["url"]));
+    if (address === undefined) return;
+    n["url"] = `#${address}`;
+    changed += 1;
+  });
+  return { changed };
 }

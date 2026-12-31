@@ -10,6 +10,7 @@
 import { DiagnosticCode, tableCell as makeCell, type AnyNode, type StyleEvidence } from "@markforge/ir";
 import {
   attr,
+  DEEPEST_LEVEL,
   boolVal,
   childElements,
   childNamed,
@@ -19,6 +20,7 @@ import {
   readProperties,
   resolveListItem,
   resolveStyle,
+  table as lookup,
   textOf,
   val,
   type ListItemInfo,
@@ -32,6 +34,7 @@ import { paragraphPieces, reportMoved, reportPlaceholder } from "./inline.js";
 import { buildInline, dropWholeMarks, isBlank, textPieces, verbatim, type Piece } from "./pieces.js";
 import { isMonospace } from "./runs.js";
 import type { ParseState } from "./state.js";
+import { hasInnerTab, joinTabRows, tabRow } from "./tabs.js";
 
 /** Lower case with spaces, hyphens and underscores removed, so `HTML Preformatted` and `html-pre` compare. */
 const normalised = (name: string | undefined): string => (name ?? "").toLowerCase().replace(/[\s_-]+/g, "");
@@ -46,7 +49,23 @@ export interface ContainerContext {
 }
 
 export function parseBlocks(container: XmlElement, state: ParseState, path: string, context: ContainerContext = {}): AnyNode[] {
-  return assemble(readBlocks(childElements(container), state, path, context));
+  const read = readBlocks(childElements(container), state, path, context);
+  const { blocks, lines } = joinTabRows(read, (table, first) => {
+    state.evidence.set(table, { origin: "styleCascade" });
+    state.locators.set(table, state.locators.get(first) ?? path);
+  });
+  for (let i = 0; i < lines; i += 1) {
+    state.tally(DiagnosticCode.NORM_WHITESPACE_COLLAPSED, "w:tabs", false, (n) => `${n} lines set in columns with the Tab key were read as a table.`, "table");
+  }
+  for (const b of blocks) {
+    if (b.tabbed) {
+      state.tally(DiagnosticCode.NORM_WHITESPACE_COLLAPSED, "w:tab", false, (n) =>
+        `${n === 1 ? "One line has" : `${n} lines have`} tabs between words. Each tab became a space, so anything they lined up no longer is.`);
+    }
+  }
+  return assemble(blocks, () =>
+    state.tally(DiagnosticCode.RENDER_DEPTH_CLAMPED, "w:ind", false, (n) =>
+      `${n === 1 ? "A paragraph is" : `${n} paragraphs are`} nested more than nine levels deep and ${n === 1 ? "was" : "were"} kept at the ninth.`));
 }
 
 /** A paragraph whose end was deleted, or a drop cap: its content belongs to the next one. */
@@ -71,6 +90,16 @@ function readBlocks(elements: XmlElement[], state: ParseState, path: string, con
         return;
       }
       case "tbl": {
+        const layout = layoutCells(el, state);
+        if (layout) {
+          state.tally(DiagnosticCode.DOCX_TEXTBOX_FLATTENED, "w:tbl", false, (n) =>
+            `${n === 1 ? "A table without lines that only placed text side by side was" : `${n} tables without lines that only placed text side by side were`} taken apart. The columns now follow one another.`);
+          layout.forEach((tc, i) => {
+            const nodes = parseBlocks(tc, state, `${locator}/tc[${i}]`);
+            if (nodes.length > 0) out.push({ kind: "other", nodes, indent: 0, indentIsDirect: false });
+          });
+          return;
+        }
         const node = parseTable(el, state, locator);
         if (node === undefined) return;
         const tblPr = childNamed(el, "tblPr");
@@ -187,6 +216,11 @@ function describeParagraph(p: XmlElement, state: ParseState): Paragraph {
     state.undefinedStyles.add(named);
   }
   const { evidence } = resolved;
+  const asked = intVal(childNamed((pPr && childNamed(pPr, "numPr")) ?? p, "ilvl")) ?? 0;
+  if (asked > DEEPEST_LEVEL) {
+    state.tally(DiagnosticCode.RENDER_DEPTH_CLAMPED, "w:ilvl", false, (n) =>
+      `${n === 1 ? "A list item asks" : `${n} list items ask`} for a level Word does not have and ${n === 1 ? "was" : "were"} kept at the ninth, the deepest.`);
+  }
   const direct = readProperties(pPr, undefined);
   const styleOnly = styleId === undefined ? undefined : resolveStyle(state.cascade, { styleId }).evidence;
   const out: Paragraph = {
@@ -426,6 +460,12 @@ function paragraphBlocks(
       if (after.length === 0) out.push({ kind, nodes: [node], ...place });
     } else {
       push("paragraph", [node]);
+      if (!hasInnerTab(textPieces(inline).map((x) => x.value).join(""))) return;
+      const block = out.at(-1)!;
+      block.tabbed = true;
+      if (segments.length > 1 || after.length > 0 || heading || para.list || block.quote || block.callout || context.inCell === true) return;
+      const row = tabRow(children, [childNamed(p, "pPr"), ...state.stylePPrs(para.evidence.sourceStyleId)]);
+      if (row) block.tabRow = row;
     }
   });
 
@@ -437,7 +477,7 @@ function paragraphBlocks(
 }
 
 /** Bullets that are themselves a checkbox, as Pandoc writes task lists. */
-const CHECKBOX_BULLET: Record<string, boolean> = { "\u2610": false, "\u2611": true, "\u2612": true };
+const CHECKBOX_BULLET = lookup<boolean>({ "\u2610": false, "\u2611": true, "\u2612": true });
 
 function calloutOf(p: XmlElement, para: Paragraph, state: ParseState): NonNullable<Block["callout"]> {
   const kind = CALLOUT.exec(para.styleName)?.[1];
@@ -491,7 +531,7 @@ function takeCheckbox(paragraph: AnyNode): boolean | undefined {
     first = holder.children?.[0];
   }
   if (first?.type !== "text") return undefined;
-  const m = /^\s*([\u2610\u2611\u2612\u2705])[\s\u00a0]*/.exec(String(first["value"]));
+  const m = /^\s*([\u2610\u2611\u2612])[\s\u00a0]*/.exec(String(first["value"]));
   if (!m) return undefined;
   first["value"] = String(first["value"]).slice(m[0].length);
   return m[1] !== "\u2610";
@@ -532,6 +572,40 @@ function unwrapped(el: XmlElement, local: "tr" | "tc"): XmlElement[] {
   });
 }
 
+/** As many columns as a Word table can have. */
+const MOST_COLUMNS = 63;
+
+/** A count of columns the file states. A larger one would make a table as wide as it says. */
+function columnCount(el: XmlElement | undefined, least: number, state: ParseState): number {
+  const n = Math.max(least, intVal(el) ?? least);
+  if (n > MOST_COLUMNS) {
+    state.tally(DiagnosticCode.RENDER_TABLE_CLAMPED, "w:gridSpan", false, () =>
+      `A table cell claims to span more columns than a Word table can have. It was read as spanning ${MOST_COLUMNS}.`);
+  }
+  return Math.min(MOST_COLUMNS, n);
+}
+
+/**
+ * The cells of a table that only sets text side by side: one row, no line drawn anywhere, and
+ * a column of text in at least one cell. A CV with a narrow column beside a wide one is the usual
+ * case. As a table it would be one unreadable row.
+ */
+function layoutCells(tbl: XmlElement, state: ParseState): XmlElement[] | undefined {
+  const rows = unwrapped(tbl, "tr");
+  if (rows.length !== 1 || state.drawsLines(tbl)) return undefined;
+  const cells = unwrapped(rows[0]!, "tc");
+  const isColumn = (tc: XmlElement): boolean => {
+    const filled = childrenNamed(tc, "p").filter((p) => textOf(p).trim() !== "");
+    return filled.length > 1 || filled.some((p) => {
+      const pPr = childNamed(p, "pPr");
+      const styleId = val(pPr ? childNamed(pPr, "pStyle") : undefined);
+      const { evidence } = resolveStyle(state.cascade, { ...(styleId !== undefined ? { styleId } : {}), pPr });
+      return (evidence.outlineLevel ?? 9) <= 8 || evidence.numbering?.numId !== undefined || normalised(evidence.sourceStyleName) === "title";
+    });
+  };
+  return cells.some(isColumn) ? cells : undefined;
+}
+
 function parseTable(tbl: XmlElement, state: ParseState, locator: string): AnyNode | undefined {
   const rows: AnyNode[] = [];
   // vMerge continuation cells carry no content and extend the cell above.
@@ -554,14 +628,14 @@ function parseTable(tbl: XmlElement, state: ParseState, locator: string): AnyNod
     if (isHeader) headerRows += 1;
     let col = 0;
     const skip = (name: string): void => {
-      const n = intVal(trPr ? childNamed(trPr, name) : undefined) ?? 0;
-      for (let i = 0; i < Math.min(n, 63); i += 1) cells.push(makeCell([], { isHeader }));
+      const n = columnCount(trPr ? childNamed(trPr, name) : undefined, 0, state);
+      for (let i = 0; i < n; i += 1) cells.push(makeCell([], { isHeader }));
       col += n;
     };
     skip("gridBefore");
     for (const tc of unwrapped(tr, "tc")) {
       const tcPr = childNamed(tc, "tcPr");
-      const span = Math.max(1, intVal(tcPr ? childNamed(tcPr, "gridSpan") : undefined) ?? 1);
+      const span = columnCount(tcPr ? childNamed(tcPr, "gridSpan") : undefined, 1, state);
       const vMerge = tcPr ? childNamed(tcPr, "vMerge") : undefined;
       const merge = vMerge ? (val(vMerge) ?? "continue") : undefined;
       const anchor = merge === "continue" ? openMerge.get(col) : undefined;
@@ -592,13 +666,13 @@ function parseTable(tbl: XmlElement, state: ParseState, locator: string): AnyNod
 
   // Table Design > Header Row, on a style that has something to show for it, is the author
   // saying the first row is a heading. "Repeat Header Rows" is the other way to say it.
-  if (headerRows === 0 && styledHeaderRow(tbl, state)) {
+  const headerRow = headerRows === 0 ? styledHeaderRow(tbl, state) : undefined;
+  if (headerRow === true) {
     headerRows = 1;
     for (const cell of rows[0]!.children ?? []) cell["isHeader"] = true;
   }
 
   const node: AnyNode = { type: "table", children: rows };
-  if (headerRows > 0) node["headerRowCount"] = headerRows;
   const columns = Math.max(...rows.map((r) => (r.children ?? []).reduce((n, c) => n + Number(c["colSpan"] ?? 1), 0)));
   const align = Array.from({ length: columns }, (_, i) => {
     const seen = alignments.get(i);
@@ -606,6 +680,15 @@ function parseTable(tbl: XmlElement, state: ParseState, locator: string): AnyNod
     return only === "center" || only === "right" ? only : null;
   });
   if (align.some((a) => a !== null)) node["align"] = align;
+  // Switched off, it says the first row is not a heading. Markdown cannot say that, and would make
+  // it one, unless the heading is there and blank. A table with merged cells is written as HTML,
+  // which can do without.
+  const merged = rows.some((r) => (r.children ?? []).some((c) => Number(c["colSpan"] ?? 1) > 1 || Number(c["rowSpan"] ?? 1) > 1));
+  if (headerRow === false && !merged) {
+    rows.unshift({ type: "tableRow", children: Array.from({ length: columns }, () => makeCell([], { isHeader: true })) });
+    headerRows = 1;
+  }
+  if (headerRows > 0) node["headerRowCount"] = headerRows;
   state.evidence.set(node, { origin: "styleCascade" });
   state.locators.set(node, locator);
   return node;
@@ -617,11 +700,11 @@ function alignmentOf(p: XmlElement, state: ParseState): string {
   return resolveStyle(state.cascade, { ...(styleId !== undefined ? { styleId } : {}), pPr }).evidence.paragraph?.alignment ?? "left";
 }
 
-function styledHeaderRow(tbl: XmlElement, state: ParseState): boolean {
+/** Whether Header Row is on, or undefined when the table's style would look the same either way. */
+function styledHeaderRow(tbl: XmlElement, state: ParseState): boolean | undefined {
   const tblPr = childNamed(tbl, "tblPr");
   const look = tblPr ? childNamed(tblPr, "tblLook") : undefined;
-  if (!look) return false;
+  if (!look || !state.stylesFirstRow(val(tblPr ? childNamed(tblPr, "tblStyle") : undefined))) return undefined;
   const flag = attr(look, "firstRow");
-  const on = flag !== undefined ? /^(1|true|on)$/.test(flag) : (Number.parseInt(val(look) ?? "0", 16) & 0x20) !== 0;
-  return on && state.stylesFirstRow(val(tblPr ? childNamed(tblPr, "tblStyle") : undefined));
+  return flag !== undefined ? /^(1|true|on)$/.test(flag) : (Number.parseInt(val(look) ?? "0", 16) & 0x20) !== 0;
 }

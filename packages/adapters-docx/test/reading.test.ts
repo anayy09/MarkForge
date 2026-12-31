@@ -154,6 +154,23 @@ describe("lists", () => {
     expect(read(task(0, "todo") + task(1, "done")).shape).toBe('ul([ ](p("todo")) [x](p("done")))');
   });
 
+  it("does not take a check mark for a checkbox", () => {
+    expect(read(item("\u2705 shipped", "2")).shape).toBe('ul(li(p("\u2705 shipped")))');
+  });
+
+  it("stops nesting at nine levels, whatever the file asks for", () => {
+    const deep = Array.from({ length: 40 }, (_, i) => para(r("x"), `<w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr><w:ind w:left="${(i + 1) * 400}"/>`)).join("");
+    const out = read(deep + item("y", "1", 1_000_000_000));
+    expect(Math.max(...out.shape.split("li(").map((_, i, all) => (all.slice(0, i + 1).join("li(").match(/ul\(/g) ?? []).length))).toBe(9);
+    expect(out.codes.filter((c) => c === "MF-RENDER-0003")).toHaveLength(2);
+  });
+
+  it("does not make a table as wide as a cell claims to be", () => {
+    const out = read(`<w:tbl><w:tr><w:tc><w:tcPr><w:gridSpan w:val="1000000000"/></w:tcPr>${p("x")}</w:tc></w:tr></w:tbl>`);
+    expect(JSON.stringify(out.document.body)).toContain('"colSpan":63');
+    expect(out.codes).toContain("MF-RENDER-0011");
+  });
+
   it("reads numbered headings as headings and keeps Word's number beside them", () => {
     const h = (t: string, s: string, ilvl: number): string => p(t, { style: s, numId: "4", ilvl });
     const numbering = DEFAULT_NUMBERING.replace("<w:num w:numId=\"1\">", '<w:abstractNum w:abstractNumId="4"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1"/></w:lvl><w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1.%2"/></w:lvl></w:abstractNum><w:num w:numId="4"><w:abstractNumId w:val="4"/></w:num><w:num w:numId="1">');
@@ -212,12 +229,50 @@ describe("tables", () => {
     const table = (look: string): string => `<w:tbl><w:tblPr><w:tblStyle w:val="Grid4"/><w:tblLook w:firstRow="${look}"/></w:tblPr><w:tr>${cell("1")}</w:tr></w:tbl>`;
     const styles = withStyles(style("Grid4", "Grid Table 4", '<w:tblStylePr w:type="firstRow"><w:rPr><w:b/></w:rPr></w:tblStylePr>', "table"));
     expect(read(table("1"), { styles }).shape).toBe('table(tr(th("1")))');
-    expect(read(table("0"), { styles }).shape).toBe('table(tr(td("1")))');
+    expect(read(table("0"), { styles }).shape).toBe('table(tr(th()) tr(td("1")))');
   });
 
   it("reads column alignment from the cells below the header", () => {
     const { document } = read(`<w:tbl><w:tr>${cell("A", "center")}${cell("B")}</w:tr><w:tr>${cell("x")}${cell("1", "right")}</w:tr></w:tbl>`);
     expect((document.body.children[0] as unknown as { align: unknown }).align).toEqual([null, "right"]);
+  });
+});
+
+describe("text placed side by side", () => {
+  const line = (...fields: string[]): string => fields.map((f) => r(f)).join("<w:r><w:tab/></w:r>");
+  const stops = (...at: string[]): string => `<w:tabs>${at.map((s) => `<w:tab w:val="${s.split("@")[0]}" w:pos="${s.split("@")[1]}"/>`).join("")}</w:tabs>`;
+
+  it("reads lines that share their tab stops as a table", () => {
+    const tabs = stops("right@4000", "right@6000");
+    const out = read(p("Budget") + para(line("Staff", "10", "9"), tabs) + para(line("Travel", "2", "3"), tabs) + p("End"));
+    expect(out.shape).toBe('p("Budget") table(tr(td("Staff") td("10") td("9")) tr(td("Travel") td("2") td("3"))) p("End")');
+    expect(JSON.stringify(out.document.body)).toContain('"align":[null,"right","right"]');
+    expect(out.messages).toContain("2 lines set in columns with the Tab key");
+  });
+
+  it("counts the other lines with tabs, but not one after a typed marker", () => {
+    const right = stops("right@9000");
+    const out = read(para(line("Manager", "2019"), right) + para(line("Town", "UK"), right) + para(line("1.", "one")) + p("x"));
+    expect(out.shape).toBe('p("Manager 2019") p("Town UK") p("1. one") p("x")');
+    expect(out.messages).toContain("2 lines have tabs between words");
+  });
+
+  const layout = (border = ""): string =>
+    `<w:tbl><w:tblPr>${border}</w:tblPr><w:tr><w:tc>${p("Skills", { style: "Heading2" })}${p("Maps")}</w:tc><w:tc>${p("Annie", { style: "Heading1" })}${p("one", { numId: "2" })}</w:tc></w:tr></w:tbl>`;
+  it("takes apart a table without lines that only sets columns side by side", () => {
+    const out = read(layout());
+    expect(out.shape).toBe('h2("Skills") p("Maps") h1("Annie") ul(li(p("one")))');
+    expect(out.messages).toContain("only placed text side by side");
+    // "No Border" on a table that keeps the style it was inserted with.
+    const styles = withStyles(style("TableGrid", "Table Grid", '<w:tblPr><w:tblBorders><w:top w:val="single"/></w:tblBorders></w:tblPr>', "table"));
+    const styled = (edge: string): string => layout(`<w:tblStyle w:val="TableGrid"/><w:tblBorders><w:${edge} w:val="none"/></w:tblBorders>`);
+    expect(read(styled("top"), { styles }).shape).toBe(out.shape);
+    expect(read(styled("left"), { styles }).shape).toMatch(/^table/);
+  });
+
+  it("leaves a table alone when it has lines, more rows, or nothing but words", () => {
+    expect(read(layout('<w:tblBorders><w:top w:val="single"/></w:tblBorders>')).shape).toMatch(/^table/);
+    expect(read(`<w:tbl><w:tr><w:tc>${p("a")}</w:tc><w:tc>${p("b")}</w:tc></w:tr></w:tbl>`).shape).toMatch(/^table/);
   });
 });
 
@@ -256,6 +311,18 @@ describe("links, notes and generated text", () => {
       },
     });
     expect(out.shape).toBe('p("a" [^1] " b" [^2]) [^1]:(p("end")) [^2]:(p(a<https://right.example.com>("foot")))');
+  });
+
+  it("reads a note that only another note refers to", () => {
+    const notes = `<w:footnotes ${W}><w:footnote w:id="1"><w:p>${r("See ")}<w:r><w:footnoteReference w:id="2"/></w:r></w:p></w:footnote><w:footnote w:id="2">${p("deep")}</w:footnote></w:footnotes>`;
+    expect(read(para(`<w:r><w:footnoteReference w:id="1"/></w:r>`), { extra: { "word/footnotes.xml": notes } }).shape).toBe('p([^1]) [^1]:(p("See " [^2])) [^2]:(p("deep"))');
+  });
+
+  it("says page numbers were kept only when they are in the text", () => {
+    const footer = { rels: relationships(["rId1", "footer", "footer1.xml"]), extra: { "word/footer1.xml": `<w:ftr ${W}><w:p>${field("PAGE", r("1"))}</w:p></w:ftr>` } };
+    const section = `<w:sectPr><w:footerReference w:type="default" r:id="rId1"/></w:sectPr>`;
+    expect(read(p("x") + section, footer).codes).not.toContain("MF-DOCX-0082");
+    expect(read(para(field("PAGE", r("1"))) + section, footer).codes).toContain("MF-DOCX-0082");
   });
 
   it("reads a repeated citation back as the same note", () => {
@@ -332,18 +399,30 @@ describe("breaks, titles and equations", () => {
 
 describe("front matter kept by our writer", () => {
   const styles = withStyles(style("Title", "Title"), style("Author", "Author"));
+  const coreProps =
+    `<cp:coreProperties xmlns:cp="cp" xmlns:dc="dc"><dc:title>Q3: Results</dc:title><dc:creator>Ada; Grace</dc:creator></cp:coreProperties>`;
   const extra = {
     "docProps/custom.xml":
       `<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties" xmlns:vt="vt"><property name="MarkForgeFrontMatter"><vt:lpwstr>title: "Q3: Results"\nauthor: [Ada, Grace]\ntags: [x]</vt:lpwstr></property></Properties>`,
   };
 
   it("comes back whole while the title block still says the same", () => {
-    const { document } = read(p("Q3: Results", { style: "Title" }) + p("Ada, Grace", { style: "Author" }) + p("Body"), { styles, extra });
+    const { document } = read(p("Q3: Results", { style: "Title" }) + p("Ada, Grace", { style: "Author" }) + p("Body"), { styles, extra, coreProps });
     expect(document.body.children.map((n) => n.type)).toEqual(["yaml", "paragraph"]);
   });
 
-  it("gives way to an edited title", () => {
-    expect(read(p("Q4: Results", { style: "Title" }) + p("Body"), { styles, extra }).shape).toBe('h1("Q4: Results") p("Body")');
+  const title = (text: string): string => p(text, { style: "Title" });
+  const author = p("Ada, Grace", { style: "Author" });
+  it.each([
+    ["edited", title("Q4: Results") + author, 'h1("Q4: Results") p("Ada, Grace") p("Body")'],
+    // What is left is still in the front matter somewhere, which once counted as unchanged.
+    ["shortened", title("Results") + author, 'h1("Results") p("Ada, Grace") p("Body")'],
+    ["cut to its title", title("Q3: Results"), 'h1("Q3: Results") p("Body")'],
+    ["deleted", "", 'p("Body")'],
+  ])("gives way to the page when the title block was %s", (_, block, shape) => {
+    const out = read(block + p("Body"), { styles, extra, coreProps });
+    expect(out.shape).toBe(shape);
+    expect(out.messages).toContain("The title block was changed or removed in Word");
   });
 });
 

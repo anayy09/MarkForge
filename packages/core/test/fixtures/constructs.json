@@ -199,5 +199,13 @@
  "long_word": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n",
  "footnote_again_after_another": "A[^a] b[^b] c[^a].\n\n[^a]: one\n\n[^b]: two\n",
  "quote_opens_with_heading": "> ## H\n> text\n",
- "cjk_wrap": "中文第一行\n第二行\n"
+ "cjk_wrap": "中文第一行\n第二行\n",
+  "math_struck": "$a\\not\\subset b$ and $c\\neq d$\n",
+  "math_named_script": "$x_{\\min}+y^{\\max}$ holds.\n",
+  "check_mark": "- ✅ shipped\n- ✅ tested\n",
+  "front_matter_title": "---\ntitle: \"Q3: Results\"\nsubtitle: Second half\nauthor: [Ada, Grace]\ndate: 2025-02-01\ntags: [x]\n---\n\nBody.\n",
+  "quote_math": "> before\n>\n> $$\n> x^2\n> $$\n>\n> after\n",
+  "table_blank_header": "| | |\n|---|---|\n| Signature | Date |\n| Name | Title |\n",
+  "table_long_address": "| a | b |\n|---|---|\n| <https://example.com/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/end> | x |\n",
+  "quote_after_table": "| a |\n|---|\n| 1 |\n\n> quoted\n"
 }

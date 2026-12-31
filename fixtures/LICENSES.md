@@ -122,6 +122,8 @@ the rest of `../docs/CORPUS.md` §2. Their absence is a stated gap, not an overs
 | word/code.md | authored | Apache-2.0 | MarkForge | — | What a person would write for code.docx; the reader is compared with it |
 | word/contract.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. Legal numbering (1.1.1) on three levels, which Markdown can only show as nested lists |
 | word/contract.md | authored | Apache-2.0 | MarkForge | — | What a person would write for contract.docx; the reader is compared with it |
+| word/curriculum-vitae.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. A table with its borders switched off that only sets columns side by side, lines set with tab stops, clauses labelled by hand |
+| word/curriculum-vitae.md | authored | Apache-2.0 | MarkForge | — | What a person would write for curriculum-vitae.docx; the reader is compared with it |
 | word/equations.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. One equation in a sentence and one on its own line, as Word builds them |
 | word/equations.md | authored | Apache-2.0 | MarkForge | — | What a person would write for equations.docx; the reader is compared with it |
 | word/form.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. Checkbox controls in a list and a text control in a sentence |

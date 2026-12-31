@@ -377,6 +377,37 @@ def form(w):
     w.s.TypeParagraph()
 
 
+@case
+def curriculum_vitae(w):
+    t = w.table([["", ""]])
+    t.Borders.Enable = False
+    left, right = t.Cell(1, 1).Range, t.Cell(1, 2).Range
+    left.Text = "Skills\rPhotography\rDrawing"
+    left.Paragraphs(1).Style = "Heading 2"
+    right.Text = "Annie Case\rGraphic designer\rLogos\rPosters"
+    right.Paragraphs(1).Style = "Title"
+    w.list(w.d.Range(w.find("Logos").Start, w.find("Posters").End), BULLET)
+    w.s.EndKey(6)
+    w.p("Education", "Heading 1")
+    start = w.s.Start
+    for row in ("Course\tSchool\tMarks", "Design\tLeeds\t72", "Drawing\tHull\t64"):
+        w.p(row)
+    r = w.d.Range(start, w.s.Start - 1)
+    r.ParagraphFormat.TabStops.Add(200, 0)
+    r.ParagraphFormat.TabStops.Add(400, 2)
+    w.s.ParagraphFormat.Reset()
+    w.p("Conditions", "Heading 1")
+    for text in ("(a) Work from home", "(b) Send an invoice", "(c) "):
+        w.s.TypeText(text)
+        if text.endswith(" "):
+            at = w.s.Start
+            w.s.TypeText("npm start")
+            w.d.Range(at, w.s.Start).Font.Name = "Consolas"
+            w.s.Font.Reset()
+        w.s.TypeParagraph()
+    w.p("Clause (b) applies.")
+
+
 def scrub(source, target, names):
     """Copies a package without the names of whoever ran this."""
     with zipfile.ZipFile(source) as z, zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as out:
