@@ -9,7 +9,11 @@ import type { ReactNode } from "react";
  * What it communicates: sequence. Sections arrive in reading order, which is the order the
  * argument is built in. That is the whole justification, and it is why there is no hover
  * physics, no parallax, and no infinite loop anywhere else on the page. Under reduced motion
- * it renders the final state directly rather than a fast version of the animation.
+ * it goes to the final state at once.
+ *
+ * The start of the animation is the same for everyone and only its length differs. The server
+ * writes the start into the page and cannot know the visitor's setting, so choosing another
+ * start here made the first render disagree with the HTML it was meant to match.
  */
 export function Reveal({
   children,
@@ -24,10 +28,10 @@ export function Reveal({
   return (
     <motion.div
       className={className}
-      initial={reduce ? false : { opacity: 0, y: 14 }}
+      initial={{ opacity: 0, y: 14 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, amount: 0.15 }}
-      transition={{ duration: 0.5, delay, ease: [0.16, 1, 0.3, 1] }}
+      transition={reduce ? { duration: 0 } : { duration: 0.5, delay, ease: [0.16, 1, 0.3, 1] }}
     >
       {children}
     </motion.div>
