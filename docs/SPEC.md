@@ -656,7 +656,8 @@ policy existed — which is exactly the failure §1.3 forbids.
 
 **`fmt` edits the source, it does not rewrite it.** It tidies spacing, blank lines and table
 padding at known positions, parses the result again, and leaves out any edit that would change the
-document. The author's bullets, rules, numbering, wrapping and line endings stay. Markdown to
+document. The author's bullets, rules, numbering, wrapping and line endings stay. A setting that
+would need the file written anew, such as another flavour, is skipped and named. Markdown to
 Markdown through `convert` is the same operation unless an option asks for more (ADR-0006).
 
 **Idempotency proof obligation.** `fmt(fmt(x)) == fmt(x)` for all `x`, established by:
@@ -1038,14 +1039,14 @@ when `--json` is set, so piping is safe.
 
 | Command | Purpose |
 | --- | --- |
-| `convert <in...> -o <out>` | Any input → any output. `--to <fmt>`, `--explain`, `--emit-ir <path>`, `--report <path>`, `--md-flavor <name>`; for Word output `--look`, `--page-size`, `--landscape`, `--toc`, `--no-title-block`, `--page-numbers`, `--reference-doc`; for pictures `--images`, `--image-dir`, `--allow-remote-images`, `--allow-outside-images`. Prints a short account of what changed; `--verbose` lists all of it |
+| `convert <in...> -o <out>` | Any input → any output. `--to <fmt>`, `--explain`, `--emit-ir <path>`, `--report <path>`, `--md-flavor <name>`; for Word output `--look`, `--page-size`, `--landscape`, `--toc`, `--no-title-block`, `--page-numbers`, `--reference-doc`; for pictures `--images`, `--image-dir`, `--allow-remote-images`, `--allow-outside-images`; for reading Markdown `--keep-line-breaks`, `--tidy`; for Word revisions `--revisions`. Prints a short account of what changed; `--verbose` lists all of it |
 | `fmt [globs...]` | Tidies `.md` and `.markdown` files in place, and refuses anything else unless `--force-type` is given. `--check` (no writes, exit 3 if changes needed), `--write`, `--stdin` |
 | `agentify <sources...>` | The Agent Context Compiler (§10). `--targets`, `--budget`, `--dry-run`, `--explain-drops` |
 | `check [paths...]` | Validate IR/config/output, run the fidelity harness against baselines (`--fidelity <baselines>`, `--tolerance <n>`, `--md-flavor <name>`; exit 4 on a regression), report reference-document style coverage (`--reference-doc`), probe the endpoint (`--llm`) |
 | `diff <a> <b>` | Semantic IR diff, not a text diff. `--metric` to print fidelity scores for the pair |
-| `serve` | Local HTTP API (brief §8), stateless, no document retention. Each conversion runs in a worker thread with limits on time, memory and number. Does not read PDF |
+| `serve` | Local HTTP API (brief §8), stateless, no document retention. Each conversion runs in a process of its own with limits on time, memory and number, and is ended when it passes them. Does not read PDF |
 | `init` | Scaffold config and lint config. `--print-config` resolves and prints instead of writing; existing files are skipped unless `--force` |
-| `mcp` | MCP server over stdio. **Added to this table 2026-08-01** (OPEN_QUESTIONS §7u): it is a separate protocol on a separate transport from `serve`, and a shared `--transport` flag would make a client's `command`/`args` depend on getting that flag right — which `targets/mcp-manifest.json` already got wrong once |
+| `mcp` | MCP server over stdio. Its tools replace an existing file only with `overwrite=true`. **Added to this table 2026-08-01** (OPEN_QUESTIONS §7u): it is a separate protocol on a separate transport from `serve`, and a shared `--transport` flag would make a client's `command`/`args` depend on getting that flag right — which `targets/mcp-manifest.json` already got wrong once |
 
 Exit codes:
 

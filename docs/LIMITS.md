@@ -56,6 +56,9 @@ choice of ours, the row says so.
 | Links to something that is not a heading | Any | The words are kept, the link is not. Only headings have an address in Markdown |
 | Page breaks | Markdown | Left out by default |
 | Description list | Markdown | Written as HTML |
+| Text lined up with tabs | Markdown | A table when the lines share their tab stops, otherwise a space and a notice |
+| Labels typed as `(a)` or `(iv)` in Word | Markdown | Become ordinary numbers, with a notice |
+| `[@key]` citations | Word | Printed as typed, with a notice |
 | Lines between the rows of a matrix | Word | Left out: Word cannot draw them inside an equation |
 | Equations made with MathType or the old Equation Editor | Any | Read as a picture when the file holds one, which no available file did, so this is untested |
 | Pictures on the web | Word, PDF | Not downloaded unless allowed. The description links to the address |
@@ -194,3 +197,8 @@ Markdown cannot. Nothing else in them is lost.
   Google Docs is tested with a copy of its clipboard format written by hand.
 - **PDF, PowerPoint and Excel files are read on the server**, after asking, up to 4 MB.
 - **The HTTP and MCP servers do not read PDF.**
+- **Sizes have ceilings, and passing one is said:** pictures of 50 megapixels, 100,000 cells in a table,
+  10 million characters in a workbook, 200 levels of nesting in Markdown and 256 in HTML. Filters in SVG
+  drawings are left out of a PDF.
+- **Links are kept only for** `http`, `https`, `mailto`, `tel`, `ftp`, addresses within the document and
+  relative paths. Others, and network shares, become plain text.

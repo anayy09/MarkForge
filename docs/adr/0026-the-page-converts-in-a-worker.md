@@ -26,7 +26,9 @@ list of forbidden tags: what cannot run needs no filter to catch it.
 when a Word preview is shown. The page calls it an approximation, because only Word knows how Word
 lays out a page.
 
-**Nothing leaves the page unless the user sends it.** PDF input asks before uploading. A problem report
+**Nothing leaves the page unless the user sends it.** PDF, Excel and PowerPoint input ask before
+uploading. The server only reads the file, in a thread that is ended at the time limit, and the page
+writes the result. A problem report
 opens a GitHub issue form holding version, formats and warning codes, never text or a file name.
 
 ## Rejected alternatives

@@ -590,17 +590,20 @@ program
     const flags = opts as GlobalFlags;
     const check = opts["check"] === true;
     const results: { file: string; changed: boolean; error?: string }[] = [];
+    /** One line each, however many files it is true of. */
+    const notices = new Set<string>();
 
     try {
       const config = await loadConfig(process.cwd(), (message) => log(`markforge: ${message}`, flags));
       for (const file of files) {
         try {
-          const { changed } = await formatFile(resolve(file), {
+          const { changed, diagnostics } = await formatFile(resolve(file), {
             check,
             forceType: opts["forceType"] === true,
             ...(config.markdown ? { markdown: config.markdown } : {}),
           });
           results.push({ file, changed });
+          for (const d of diagnostics) notices.add(d.message);
         // degradation: benign: reported below and in --json, and the command exits 1. One file that
         // cannot be formatted does not stop the others.
         } catch (error) {
@@ -627,6 +630,7 @@ program
           flags,
         );
       }
+      for (const notice of notices) log(`markforge: ${notice}`, flags);
       for (const r of refused) fail(printable(r.error!));
 
       process.exit(
