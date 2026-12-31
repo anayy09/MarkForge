@@ -30,7 +30,6 @@ const escapeAttr = (s: string): string => escapeText(s).replace(/"/g, "&quot;");
  * control characters and spaces inside a scheme, so `java\nscript:` counts.
  */
 export function isUnsafeUrl(url: string, picture = false): boolean {
-  // eslint-disable-next-line no-control-regex
   const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(url.replace(/[\u0000-\u0020\u007f-\u009f\u200b-\u200f\ufeff]/g, ""))?.[1]?.toLowerCase();
   if (scheme === undefined) return false;
   if (scheme === "data") return !(picture && /^\s*data:image\//i.test(url));

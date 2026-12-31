@@ -183,7 +183,6 @@ class Walker {
   }
 
   private text(value: string, flow: Flow, state: State): void {
-    // eslint-disable-next-line no-control-regex
     const clean = value.replace(/[\u0000-\u0008\u000b\u000e-\u001f\ufffe\uffff]/g, "");
     if (clean.trim() !== "") this.pendingIds = [];
     if (!state.preserve || !clean.includes("\n")) {
