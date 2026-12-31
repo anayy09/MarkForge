@@ -50,6 +50,7 @@ describe("what fmt tidies", () => {
     ["blank lines in a quote", "> a\n>\n> \n>\n> b\n", "> a\n>\n> b\n"],
     ["missing blank lines between blocks", "# T\ntext\n- a\n- b\n## U\n```\nx\n```\nend\n", "# T\n\ntext\n\n- a\n- b\n\n## U\n\n```\nx\n```\n\nend\n"],
     ["spaces after the hashes", "#   T\n\n  ## U\n", "# T\n\n## U\n"],
+    ["the odd space of a centred cell, before it as always", "| Centre |\n| :----: |\n|    b   |\n", "| Centre |\n| :----: |\n|    b   |\n"],
     ["table padding", "|a|b|\n|-|:-:|\n|long cell|x|\n|`a\\|b`|\n", "| a         |  b  |\n| --------- | :-: |\n| long cell |  x  |\n| `a\\|b`    |\n"],
     ["a table with spaces after its last bar", "| a | b |  \n| - | - |  \n| c | d |  \n", "| a   | b   |\n| --- | --- |\n| c   | d   |\n"],
     ["a table of wide characters", "| 名前 | b |\n|---|---|\n| x | y |\n", "| 名前 | b   |\n| ---- | --- |\n| x    | y   |\n"],

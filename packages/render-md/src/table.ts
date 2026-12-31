@@ -31,7 +31,7 @@ const columnWidths = (cells: string[][], columns: number): number[] =>
 
 function pad(text: string, width: number, align: Align): string {
   const gap = width - displayWidth(text);
-  const left = align === "right" ? gap : align === "center" ? Math.floor(gap / 2) : 0;
+  const left = align === "right" ? gap : align === "center" ? Math.ceil(gap / 2) : 0;
   return " ".repeat(left) + text + " ".repeat(gap - left);
 }
 
