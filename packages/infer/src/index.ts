@@ -18,12 +18,16 @@
 import {
   DiagnosticBag,
   DiagnosticCode,
-  textContent,
+  SKIP,
+  STOP,
+  assignIds,
+  normalize,
   visit,
   type AnyNode,
   type MarkForgeDocument,
   type StyleEvidence,
 } from "@markforge/ir";
+import { inferCaptionsAndDefinitions, inferTableHeaders, inferTypedLists, resolveCrossReferences } from "./structure.js";
 
 const INFERRER = { kind: "rule" as const, name: "@markforge/infer", version: "0.1.0" };
 
@@ -161,16 +165,8 @@ export function inferHeadings(
 
   if (!opts.headings) return { decisions, diagnostics, changed, ambiguous };
 
-  // Body text size is the baseline everything else is measured against. The median
-  // is used rather than the mean because a single 48pt title would drag a mean
-  // upward and make every real heading look like body text by comparison.
-  const sizes: number[] = [];
-  visit(doc.body as unknown as AnyNode, (n) => {
-    if (n.type !== "paragraph" || typeof n.id !== "string") return;
-    const size = doc.sidecar[n.id]?.font?.sizePt;
-    if (typeof size === "number") sizes.push(size);
-  });
-  const bodySize = median(sizes) ?? 11;
+  const bodySize = bodyTextSize(doc);
+  const guesses: Guess[] = [];
 
   // Heading levels resolved so far, which is the context a tie-break needs: whether a
   // paragraph is a level 3 depends on what came above it.
@@ -182,6 +178,8 @@ export function inferHeadings(
       if (existing !== undefined) seenLevels.push(existing);
       return;
     }
+    // Large text in a cell, an item or a quote is large text. The outline runs past them.
+    if (NO_OUTLINE.has(n.type)) return SKIP;
     if (n.type !== "paragraph" || typeof n.id !== "string") return;
     const evidence = doc.sidecar[n.id];
     if (!evidence) return;
@@ -210,16 +208,6 @@ export function inferHeadings(
     });
 
     if (isAmbiguous) {
-      // Reported, not resolved. The margin is the honest statement of how close it
-      // was, and a user reading the report can override the mapping.
-      diagnostics.degraded(
-        DiagnosticCode.INFER_AMBIGUOUS_HEADING,
-        "paragraph",
-        `Paragraph promoted to heading ${level}, but the decision was close ` +
-          `(margin ${margin.toFixed(3)} < ${opts.ambiguityMargin}). Runner-up: ` +
-          `${runnerUp?.interpretation ?? "none"}. Evidence: ${best.reasons.join("; ")}.`,
-        { nodeId: n.id },
-      );
       // Recorded for a possible tie-break *before* the promotion below mutates the node,
       // so `originalChildren` is what the author actually wrote. Restoring it is what
       // makes a demotion back to a paragraph lossless.
@@ -243,7 +231,24 @@ export function inferHeadings(
     seenLevels.push(level);
     unwrapEvidenceMarks(n);
     changed++;
+    if (evidence.outlineLevel === undefined && best.score < 1 && !DECLARED.test(evidence.sourceStyleName ?? evidence.sourceStyleId ?? "")) {
+      guesses.push({ node: n, sizePt: evidence.font?.sizePt ?? bodySize, ambiguous: isAmbiguous });
+    }
   });
+
+  settleGuessedLevels(doc, guesses);
+  for (const { node, ambiguous: close } of guesses) {
+    if (!close) continue;
+    // Reported, not hidden: this is the guess most likely to be wrong, and the reader can tell.
+    const text = textOf(node);
+    diagnostics.degraded(
+      DiagnosticCode.INFER_AMBIGUOUS_HEADING,
+      "paragraph",
+      `"${text.length > 60 ? `${text.slice(0, 57)}...` : text}" was made a level ${String(node["resolvedLevel"])} heading because of how it looks, but it may be ordinary text. ` +
+        `To be certain, give it a heading style in Word.`,
+      typeof node.id === "string" ? { nodeId: node.id } : {},
+    );
+  }
 
   fillFollowingText(doc, ambiguous);
 
@@ -253,6 +258,72 @@ export function inferHeadings(
   reportLevelSkips(doc, diagnostics);
 
   return { decisions, diagnostics, changed, ambiguous };
+}
+
+/** Containers whose large text is not part of the document's outline. */
+const NO_OUTLINE = new Set(["listItem", "tableCell", "blockquote", "admonition", "footnoteDefinition", "figure"]);
+
+/** Style names that say the level themselves. */
+const DECLARED = /^heading\s*[1-9]$/i;
+
+/** Styles that say what a paragraph is, and it is not a heading however large it is set. */
+const NOT_A_HEADING = /^(caption|table caption|image caption|author|date|subtitle|abstract|toc |table of |definition|footnote|endnote|quote|signature|closing|header|footer|page number)/i;
+
+interface Guess {
+  node: AnyNode;
+  sizePt: number;
+  ambiguous: boolean;
+}
+
+/**
+ * The size most of the text is set in, by characters.
+ *
+ * Counting paragraphs instead lets a page of short headings outvote the body, and an average
+ * is dragged up by one 48pt title. Bold paragraphs are left out while there are any others:
+ * they are the ones being judged.
+ */
+function bodyTextSize(doc: MarkForgeDocument): number {
+  const plain = new Map<number, number>();
+  const bold = new Map<number, number>();
+  visit(doc.body as unknown as AnyNode, (n) => {
+    if (n.type !== "paragraph" || typeof n.id !== "string") return;
+    const font = doc.sidecar[n.id]?.font;
+    if (typeof font?.sizePt !== "number") return;
+    const characters = (font.weight ?? 400) >= 600 ? bold : plain;
+    characters.set(font.sizePt, (characters.get(font.sizePt) ?? 0) + textOf(n).length);
+  });
+  // A tie goes to the smaller size: body text is never the larger of the two.
+  return [...(plain.size > 0 ? plain : bold)].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0] ?? 11;
+}
+
+/**
+ * Numbers guessed headings by their order of size, not by how many times larger than the body
+ * each one is. A title and one size of section heading are levels 1 and 2 whatever the sizes.
+ * Beside headings the document declares, a guess takes the level of the nearest size.
+ */
+function settleGuessedLevels(doc: MarkForgeDocument, guesses: Guess[]): void {
+  if (guesses.length === 0) return;
+  const guessed = new Set(guesses.map((g) => g.node));
+  const declared: { size: number; level: number }[] = [];
+  visit(doc.body as unknown as AnyNode, (n) => {
+    if (n.type !== "heading" || guessed.has(n) || typeof n.id !== "string") return;
+    const size = doc.sidecar[n.id]?.font?.sizePt;
+    if (typeof size === "number") declared.push({ size, level: Number(n["resolvedLevel"]) });
+  });
+
+  const sizes: number[] = [];
+  for (const size of [...new Set(guesses.map((g) => g.sizePt))].sort((a, b) => b - a)) {
+    // Half a point apart is one size with a slip in it.
+    if (sizes.length === 0 || sizes[sizes.length - 1]! - size > 0.5) sizes.push(size);
+  }
+  const deepest = Math.max(0, ...declared.map((d) => d.level));
+  for (const { node, sizePt } of guesses) {
+    const rank = sizes.findIndex((s) => s - sizePt <= 0.5) + 1;
+    const peers = declared.filter((d) => d.size <= sizePt + 0.5).map((d) => d.level);
+    const level = declared.length === 0 ? rank : peers.length > 0 ? Math.min(...peers) : deepest + 1;
+    node["resolvedLevel"] = level;
+    node["depth"] = Math.min(6, level);
+  }
 }
 
 /**
@@ -335,6 +406,10 @@ function scoreHeading(node: AnyNode, evidence: StyleEvidence, bodySize: number):
   // hand: `origin === "directFormatting"` is the documented signal that inference
   // is needed, and running this branch on styled text would second-guess the author.
   if (evidence.origin !== "directFormatting") return out;
+  if (NOT_A_HEADING.test(styleName)) return out;
+  // A price or a figure set large is a call-out, and a dozen plain words are a lead-in.
+  if (!/\p{L}/u.test(text)) return out;
+  if ((evidence.font?.weight ?? 400) < 600 && text.split(/\s+/).length > 12) return out;
 
   const size = evidence.font?.sizePt;
   const weight = evidence.font?.weight ?? 400;
@@ -540,21 +615,12 @@ function reportLevelSkips(doc: MarkForgeDocument, diagnostics: DiagnosticBag): v
     if (previous > 0 && level > previous + 1) {
       diagnostics.info(
         DiagnosticCode.INFER_HEADING_LEVEL_SKIP,
-        `Heading level jumps from ${previous} to ${level}, skipping ${level - previous - 1} ` +
-          `level(s). This is common in real documents and is preserved rather than ` +
-          `corrected, but a renderer assuming contiguous levels will produce a wrong outline.`,
+        `A heading goes from level ${previous} straight to level ${level}. It was kept as it is in the document.`,
         ...(typeof n.id === "string" ? [{ nodeId: n.id }] : []),
       );
     }
     previous = level;
   });
-}
-
-function median(values: number[]): number | undefined {
-  if (values.length === 0) return undefined;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 0 ? ((sorted[mid - 1]! + sorted[mid]!) / 2) : sorted[mid]!;
 }
 
 function textOf(node: AnyNode): string {
@@ -568,216 +634,69 @@ function textOf(node: AnyNode): string {
 }
 
 /**
- * Rebuilds blockquotes from the style names a DOCX carries.
- *
- * DOCX has no blockquote element. A quotation is a paragraph in a named style —
- * `Block Text` in Pandoc's vocabulary, `Quote` or `BlockQuote` in others — and our
- * writer emits exactly that. Without this, `> quoted` round-tripped to a plain
- * paragraph and the blockquote was gone: the reader saw a styled paragraph and had no
- * grounds to call it anything else.
- *
- * This is reading, not guessing. The style name states the author's intent, so the
- * decision is recorded but never marked ambiguous. Consecutive quoted paragraphs
- * merge into one blockquote, which is what the source had.
- */
-export function inferBlockquotes(doc: MarkForgeDocument): InferResult {
-  const diagnostics = new DiagnosticBag(INFERRER);
-  const decisions: Decision[] = [];
-  let changed = 0;
-
-  const isQuoteStyle = (name: string | undefined): boolean => {
-    if (!name) return false;
-    const normalised = name.toLowerCase().replace(/\s+/g, "");
-    return normalised === "blocktext" || normalised === "quote" || normalised === "blockquote";
-  };
-
-  const rebuild = (node: AnyNode): void => {
-    const kids = node.children;
-    if (!Array.isArray(kids)) return;
-    for (const child of kids) rebuild(child as AnyNode);
-
-    const out: AnyNode[] = [];
-    let run: AnyNode[] = [];
-    const flush = (): void => {
-      if (run.length === 0) return;
-      out.push({ type: "blockquote", children: run });
-      changed += run.length;
-      run = [];
-    };
-
-    for (const child of kids as AnyNode[]) {
-      const id = typeof child.id === "string" ? child.id : undefined;
-      const evidence = id !== undefined ? doc.sidecar[id] : undefined;
-      if (child.type === "paragraph" && isQuoteStyle(evidence?.sourceStyleName)) {
-        run.push(child);
-        if (id !== undefined) {
-          decisions.push({
-            nodeId: id,
-            question: "Is this paragraph part of a blockquote?",
-            candidates: [
-              {
-                interpretation: "blockquote",
-                score: 1,
-                reasons: [`style name "${evidence?.sourceStyleName}" declares a quotation`],
-              },
-            ],
-            chosen: "blockquote",
-            decidedBy: "named quotation style",
-            ambiguous: false,
-          });
-        }
-        continue;
-      }
-      flush();
-      out.push(child);
-    }
-    flush();
-    node.children = out;
-  };
-
-  rebuild(doc.body as unknown as AnyNode);
-  return { decisions, diagnostics, changed, ambiguous: [] };
-}
-
-/**
- * Rebuilds code blocks and thematic breaks from what a DOCX actually carries.
- *
- * Both are written correctly by `@markforge/render-docx` and, until now, neither was read
- * back: a code block returned as a run of ordinary paragraphs and a horizontal rule as an
- * empty one. `docs/STATUS.md` listed them together as the tractable gap, because the
- * evidence needed is already in the document — a style name and a border — exactly as it is
- * for blockquotes.
- *
- * **Code**: consecutive paragraphs in a code style become one `code` node, joined by
- * newlines. Consecutive, because the writer splits a block into one paragraph per line
- * (OOXML has no multi-line paragraph), so rejoining them is undoing a known transformation
- * rather than guessing. A single isolated code-styled paragraph is still a code block of
- * one line, which is what it was.
- *
- * **Thematic break**: an empty paragraph carrying a bottom border. Both halves are
- * required. A bordered paragraph *with* text is a styled paragraph and stays one; an empty
- * paragraph without a border is whitespace and normalisation has already dealt with it.
- */
-const NEWLINE = String.fromCharCode(10);
-
-export function inferCodeAndBreaks(doc: MarkForgeDocument): InferResult {
-  const diagnostics = new DiagnosticBag(INFERRER);
-  const decisions: Decision[] = [];
-  let changed = 0;
-
-  const isCodeStyle = (name: string | undefined): boolean => {
-    if (!name) return false;
-    const n = name.toLowerCase().replace(/\s+/g, "");
-    return n === "sourcecode" || n === "code" || n === "codeblock" || n === "preformatted" || n === "html-pre";
-  };
-
-  const rebuild = (node: AnyNode): void => {
-    const kids = node.children;
-    if (!Array.isArray(kids)) return;
-    for (const child of kids) rebuild(child as AnyNode);
-
-    const out: AnyNode[] = [];
-    let run: AnyNode[] = [];
-    const flush = (): void => {
-      if (run.length === 0) return;
-      const value = run.map((n) => textContent(n)).join(NEWLINE);
-      out.push({ type: "code", value });
-      changed += run.length;
-      run = [];
-    };
-
-    for (const child of kids as AnyNode[]) {
-      const id = typeof child.id === "string" ? child.id : undefined;
-      const evidence = id !== undefined ? doc.sidecar[id] : undefined;
-
-      if (child.type === "paragraph" && isCodeStyle(evidence?.sourceStyleName)) {
-        run.push(child);
-        if (id !== undefined) {
-          decisions.push({
-            nodeId: id,
-            question: "Is this paragraph part of a code block?",
-            candidates: [
-              {
-                interpretation: "code",
-                score: 1,
-                reasons: [`style name "${evidence?.sourceStyleName}" declares preformatted text`],
-              },
-            ],
-            chosen: "code",
-            decidedBy: "named code style",
-            ambiguous: false,
-          });
-        }
-        continue;
-      }
-      flush();
-
-      if (
-        child.type === "paragraph" &&
-        evidence?.paragraph?.borderBottom === true &&
-        textContent(child).trim() === ""
-      ) {
-        out.push({ type: "thematicBreak" });
-        changed++;
-        if (id !== undefined) {
-          decisions.push({
-            nodeId: id,
-            question: "Is this empty bordered paragraph a horizontal rule?",
-            candidates: [
-              {
-                interpretation: "thematicBreak",
-                score: 1,
-                reasons: ["empty paragraph carrying a bottom border, which is how Word draws a rule"],
-              },
-            ],
-            chosen: "thematicBreak",
-            decidedBy: "empty paragraph with a bottom border",
-            ambiguous: false,
-          });
-        }
-        continue;
-      }
-
-      out.push(child);
-    }
-    flush();
-    node.children = out;
-  };
-
-  rebuild(doc.body as unknown as AnyNode);
-  return { decisions, diagnostics, changed, ambiguous: [] };
-}
-
-/**
  * Every inference pass, in the order they must run.
  *
- * Headings first: blockquote reconstruction wraps paragraphs, and a heading inside a
- * wrapper would no longer be a direct child of the root where heading inference looks
- * for it.
+ * Headings first, because a large bold "1. Introduction" is a heading and not the start of a
+ * list. Links last, because what a link inside the document can point at is a heading.
  */
 export function inferAll(doc: MarkForgeDocument, options: InferOptions = {}): InferResult {
-  const headings = inferHeadings(doc, options);
-  const quotes = inferBlockquotes(doc);
-  // After blockquotes: a code-styled paragraph is never inside a quotation, and running
-  // this first would leave a `code` node where blockquote recovery expects a paragraph.
-  const code = inferCodeAndBreaks(doc);
-  // Last: caption binding looks at the block *above* a caption, so every other pass that
-  // can change what that block is must already have run. Blockquote recovery in particular
-  // replaces a run of paragraphs with one node.
-  const captions = inferCaptionsAndDefinitions(doc);
-  const diagnostics = new DiagnosticBag(INFERRER);
-  diagnostics.merge(headings.diagnostics);
-  diagnostics.merge(quotes.diagnostics);
-  diagnostics.merge(code.diagnostics);
-  diagnostics.merge(captions.diagnostics);
-  return {
-    decisions: [...headings.decisions, ...quotes.decisions, ...code.decisions, ...captions.decisions],
-    diagnostics,
-    changed: headings.changed + quotes.changed + code.changed + captions.changed,
-    // Only heading inference produces ambiguity: blockquote recovery reads a style name,
-    // which is a fact rather than a judgement (see inferBlockquotes).
-    ambiguous: headings.ambiguous,
-  };
+  const opts = { ...DEFAULT_INFER_OPTIONS, ...options };
+  const result = inferHeadings(doc, options);
+  let structural = 0;
+  if (opts.lists) structural += inferTypedLists(doc, result.diagnostics).changed;
+  structural += inferCaptionsAndDefinitions(doc).changed;
+  if (opts.tables) structural += inferTableHeaders(doc).changed;
+  structural += resolveCrossReferences(doc, result.diagnostics).changed;
+  if (structural > 0) {
+    // A reference that became plain words now sits beside other words.
+    normalize(doc.body as unknown as AnyNode, doc.sidecar);
+    renumber(doc, result);
+  }
+  return { ...result, changed: result.changed + structural };
+}
+
+/**
+ * Gives new nodes ids and moves the side tables to the ids that changed.
+ *
+ * An id is a digest of the content below it, so wrapping two paragraphs in a list changes the
+ * id of everything above. The tables are keyed by id and have to follow.
+ */
+function renumber(doc: MarkForgeDocument, result: InferResult): void {
+  const root = doc.body as unknown as AnyNode;
+  const before = new Map<AnyNode, string>();
+  visit(root, (n) => {
+    if (typeof n.id === "string") before.set(n, n.id);
+  });
+  assignIds(root);
+
+  const moved = new Map<string, string>();
+  const sidecar: MarkForgeDocument["sidecar"] = {};
+  const provenance = { ...doc.provenance };
+  for (const [node, old] of before) {
+    moved.set(old, node.id!);
+    if (doc.sidecar[old]) sidecar[node.id!] = doc.sidecar[old];
+    if (node.id !== old) delete provenance[old];
+  }
+  for (const [node, old] of before) if (doc.provenance[old]) provenance[node.id!] = doc.provenance[old];
+  // A node made here comes from where its first described descendant came from.
+  visit(root, (n) => {
+    if (provenance[n.id!]) return;
+    let source: MarkForgeDocument["provenance"][string] | undefined;
+    visit(n, (d) => {
+      source = provenance[d.id!];
+      return source ? STOP : undefined;
+    });
+    const any = source ?? Object.values(doc.provenance)[0];
+    if (any) provenance[n.id!] = { ...any, producedBy: INFERRER };
+  });
+  doc.sidecar = sidecar;
+  doc.provenance = provenance;
+  if (typeof root.id === "string") doc.id = root.id;
+  if (typeof root["contentHash"] === "string") doc.contentHash = root["contentHash"];
+
+  for (const d of result.decisions) d.nodeId = moved.get(d.nodeId) ?? d.nodeId;
+  for (const d of result.ambiguous) d.nodeId = moved.get(d.nodeId) ?? d.nodeId;
+  for (const d of result.diagnostics.all()) if (d.nodeId !== undefined) d.nodeId = moved.get(d.nodeId) ?? d.nodeId;
 }
 
 /** Formats decisions for `convert --explain` (SPEC §8). */
@@ -796,111 +715,4 @@ export function explainDecisions(decisions: Decision[]): string {
   return lines.join("\n");
 }
 
-/**
- * Recovers `caption`, `descriptionTerm`, and `descriptionDetails` from their style names.
- *
- * The third member of the same family as `inferBlockquotes` and `inferCodeAndBreaks`: DOCX
- * has no element for any of these, so the writer carries them as named styles (SPEC §4.2)
- * and this reads them back. Without it the convention is write-only, which is what
- * `STATUS.md` meant by "text survives, the construct does not".
- *
- * Style names are matched case- and space-insensitively against Pandoc's vocabulary, because
- * a reference document may spell `Image Caption` as `ImageCaption` and both are the same
- * style to Word — `w:name` and `w:styleId` differ by exactly that, which SPEC §4.2.2 already
- * records for the IEEE template.
- *
- * A `caption` is bound to the block above it into a `figure` only when that block is an
- * image or a table. A caption after a paragraph is a caption-styled paragraph and nothing
- * more, and inventing a figure around arbitrary prose would be exactly the "generating
- * structure not evidenced in the source" that brief §7.1 forbids.
- */
-export function inferCaptionsAndDefinitions(doc: MarkForgeDocument): InferResult {
-  const diagnostics = new DiagnosticBag(INFERRER);
-  const decisions: Decision[] = [];
-  let changed = 0;
-
-  const norm = (name: string | undefined): string =>
-    (name ?? "").toLowerCase().replace(/\s+/g, "");
-
-  const ROLE_OF: Record<string, { type: string; attrs?: Record<string, string> }> = {
-    caption: { type: "caption" },
-    tablecaption: { type: "caption", attrs: { for: "table" } },
-    imagecaption: { type: "caption", attrs: { for: "figure" } },
-    definitionterm: { type: "descriptionTerm" },
-    definition: { type: "descriptionDetails" },
-  };
-
-  const rebuild = (node: AnyNode): void => {
-    const kids = node.children;
-    if (!Array.isArray(kids)) return;
-    for (const child of kids) rebuild(child as AnyNode);
-
-    const out: AnyNode[] = [];
-    for (const child of kids as AnyNode[]) {
-      const id = typeof child.id === "string" ? child.id : undefined;
-      const evidence = id !== undefined ? doc.sidecar[id] : undefined;
-      const role = child.type === "paragraph" ? ROLE_OF[norm(evidence?.sourceStyleName)] : undefined;
-
-      if (!role) {
-        out.push(child);
-        continue;
-      }
-
-      const recovered: AnyNode = { ...child, type: role.type, ...(role.attrs ?? {}) };
-      changed += 1;
-      if (id !== undefined) {
-        decisions.push({
-          nodeId: id,
-          question: `What construct is this ${evidence?.sourceStyleName ?? "styled"} paragraph?`,
-          candidates: [{ interpretation: role.type, score: 1, reasons: [`style name "${evidence?.sourceStyleName ?? ""}"`] }],
-          chosen: role.type,
-          decidedBy: "recover/style-name@1",
-          ambiguous: false,
-        });
-      }
-
-      // Bind a caption to the block it captions, but only when that block can *have* one.
-      const previous = out[out.length - 1];
-      if (
-        role.type === "caption" &&
-        previous !== undefined &&
-        (previous.type === "table" || previous.type === "figure" || hasDirectImage(previous))
-      ) {
-        out[out.length - 1] = { type: "figure", children: [previous, recovered] };
-        continue;
-      }
-      out.push(recovered);
-    }
-
-    // Adjacent descriptionTerm/Details runs become one descriptionList, which is the
-    // container the IR declares and the thing a renderer needs to emit `<dl>`.
-    const grouped: AnyNode[] = [];
-    let run: AnyNode[] = [];
-    const flush = (): void => {
-      if (run.length === 0) return;
-      grouped.push({ type: "descriptionList", children: run });
-      run = [];
-    };
-    for (const child of out) {
-      if (child.type === "descriptionTerm" || child.type === "descriptionDetails") run.push(child);
-      else {
-        flush();
-        grouped.push(child);
-      }
-    }
-    flush();
-
-    (node as Record<string, unknown>)["children"] = grouped;
-  };
-
-  rebuild(doc.body as unknown as AnyNode);
-  return { decisions, diagnostics, changed, ambiguous: [] };
-}
-
-/** True when a block's own children include an image, so a caption below it binds. */
-function hasDirectImage(node: AnyNode): boolean {
-  return (
-    Array.isArray(node.children) &&
-    (node.children as AnyNode[]).some((c) => c.type === "image")
-  );
-}
+export { inferCaptionsAndDefinitions, inferTableHeaders, inferTypedLists, resolveCrossReferences } from "./structure.js";

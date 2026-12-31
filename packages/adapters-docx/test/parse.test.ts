@@ -29,10 +29,12 @@ describe("DOCX adapter — contract", () => {
     expect(result.ok).toBe(true);
   });
 
-  it("A6: unknown constructs produce a node and a lossy diagnostic", () => {
-    const { document, diagnostics } = parse(`<w:customXmlThing><w:t>x</w:t></w:customXmlThing>`);
-    const unknowns = selectType(document.body, "unknown");
-    expect(unknowns.length).toBeGreaterThan(0);
+  // The words used to go into an `unknown` node, cut at 200 characters, which Markdown then
+  // wrote as a comment. A reader wants the words.
+  it("A6: unknown constructs keep their words and raise a lossy diagnostic", () => {
+    const long = "word ".repeat(80).trim();
+    const { document, diagnostics } = parse(`<w:customXmlThing><w:t>${long}</w:t></w:customXmlThing>`);
+    expect(textContent(document.body)).toBe(long);
     expect(diagnostics.lossy().some((d) => d.code === "MF-DOCX-0052")).toBe(true);
   });
 
@@ -92,8 +94,10 @@ describe("DOCX adapter — text and marks", () => {
     expect(evidence?.font?.sizePt).toBe(16);
     expect(evidence?.font?.weight).toBe(700);
     expect(evidence?.outlineLevel).toBe(0);
-    // A5: the adapter records evidence; it does not decide this is a heading.
-    expect(para.type).toBe("paragraph");
+    // The file states the level, so the adapter records it (SPEC A5). It was left for inference
+    // until numbered headings turned up as list items, because nothing here knew better.
+    expect(para.type).toBe("heading");
+    expect(para["resolvedLevel"]).toBe(1);
   });
 });
 
@@ -215,7 +219,8 @@ describe("DOCX adapter — tracked changes and furniture", () => {
   // forbids. Routing satisfies both.
   it("routes headers and footers to furniture instead of dropping them", () => {
     const bytes = buildDocx({
-      body: p("Body"),
+      // Referred to by the section: a header part no section uses is never shown.
+      body: p("Body") + `<w:sectPr><w:headerReference w:type="default" r:id="rIdH"/><w:footerReference w:type="default" r:id="rIdF"/></w:sectPr>`,
       rels: `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
         <Relationship Id="rIdH" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>
         <Relationship Id="rIdF" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>
@@ -269,61 +274,28 @@ describe("DOCX adapter — A6 at the inline level", () => {
     `<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">` +
     `<m:r><m:t>E = mc^2</m:t></m:r></m:oMath>`;
 
-  /*
-   * A genuinely unhandled inline element.
-   *
-   * These tests originally probed with OMML, because OMML is what exposed the silent
-   * `default: break`. OMML is now mapped to `equationBlock`, so it stopped being unhandled and
-   * these three tests failed — correctly. A test whose probe has since been implemented is
-   * measuring the implementation, not the rule. `w:ruby` is real WordprocessingML (phonetic
-   * annotation), it is inline, and nothing maps it.
-   */
-  const UNHANDLED = `<w:ruby><w:rubyBase><w:r><w:t>base text</w:t></w:r></w:rubyBase></w:ruby>`;
+  /** Made up, so that no later feature can start handling it and empty these tests. */
+  const UNHANDLED = `<w:notAThing><w:r><w:t>base text</w:t></w:r></w:notAThing>`;
 
-  it("reports an unhandled inline element instead of dropping it", () => {
+  it("reports an unhandled inline element and keeps its words", () => {
     const { document, diagnostics } = parse(`<w:p>${UNHANDLED}</w:p>`);
-    const unknowns = selectType(document.body as unknown as AnyNode, "unknown");
-    expect(unknowns).toHaveLength(1);
-    expect(diagnostics.all().some((d) => d.code === "MF-DOCX-0052")).toBe(true);
+    expect(textContent(document.body)).toBe("base text");
+    // Lossy, so --strict can see it.
+    expect(diagnostics.all().find((x) => x.code === "MF-DOCX-0052")?.lossy).toBe(true);
   });
 
-  it("marks the loss lossy, so --strict can see it", () => {
-    const { diagnostics } = parse(`<w:p>${UNHANDLED}</w:p>`);
-    const d = diagnostics.all().find((x) => x.code === "MF-DOCX-0052");
-    expect(d?.lossy).toBe(true);
-  });
-
-  /*
-   * The negative control, and the reason it is not "assert a diagnostic exists".
-   *
-   * A branch that diagnosed *every* inline child would also pass the two tests above while
-   * making the adapter useless — `w:r` and `w:hyperlink` would each raise one. So the
-   * control asserts the ordinary case stays quiet, which is the property that would break
-   * if the default branch were reached by something it should not be.
-   */
-  it("maps OMML to equationBlock rather than to unknown", () => {
-    // The construct that exposed the silent branch is now handled. Asserted here so the
-    // change is visible in the same place the defect is recorded, and so a regression to
-    // `unknown` shows up as a behaviour change rather than as one more diagnostic.
+  // The construct that exposed the silent branch.
+  it("reads an equation as TeX and keeps the Word markup beside it", () => {
     const { document } = parse(`<w:p>${OMML}</w:p>`);
-    const equations = selectType(document.body as unknown as AnyNode, "equationBlock");
-    expect(equations).toHaveLength(1);
-    expect((equations[0] as { notation?: string }).notation).toBe("omml");
-    // The markup is retained, not the flattened characters: `t_ack = d/r` reduced to
-    // "tack = dr" is the wreckage of an equation rather than the equation.
-    expect(String((equations[0] as { source?: string }).source)).toContain("<m:oMath");
+    const [equation] = selectType(document.body as unknown as AnyNode, "inlineMath");
+    expect(equation?.["value"]).toContain("mc");
+    // Word to Word writes this back, so nothing is retypeset on the way.
+    expect(String(equation?.["omml"])).toContain("<m:oMath");
   });
 
   it("does not report elements it handles", () => {
     const { diagnostics } = parse(p("ordinary text"));
     expect(diagnostics.all().filter((d) => d.code === "MF-DOCX-0052")).toHaveLength(0);
-  });
-
-  it("keeps the dropped construct's text as the unknown node's raw payload", () => {
-    const { document } = parse(`<w:p>${UNHANDLED}</w:p>`);
-    const [unknown] = selectType(document.body as unknown as AnyNode, "unknown");
-    // Retention is what makes this A6 rather than "a diagnostic instead of the content".
-    expect(String((unknown as { raw?: string }).raw)).toContain("base text");
   });
 });
 
@@ -342,7 +314,7 @@ describe("DOCX adapter — degenerate inputs", () => {
   });
 
   it("rejects a ZIP that is not a WordprocessingML document", () => {
-    expect(() => parseDocx(new Uint8Array([1, 2, 3]))).toThrow(/not a readable ZIP/);
+    expect(() => parseDocx(new Uint8Array([1, 2, 3]))).toThrow(/not a readable Word, Excel or PowerPoint file/);
   });
 
   it("handles an empty body", () => {
