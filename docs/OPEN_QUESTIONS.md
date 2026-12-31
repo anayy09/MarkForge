@@ -371,6 +371,7 @@ disagreeing with it is a JSON edit. This is the decision most likely to be wrong
 vendor guidance behind it and no fixture that would catch a better answer.
 
 **7n. The `mcp-manifest` target's *content* is invented; only its envelope is verified.**
+*Closed 2026-12-31: the target was removed. It gave the project's settings to a server that has no use for them.*
 Brief §6.3 asks for "an MCP server manifest" and says nothing about what a document-derived
 one contains. `.mcp.json`'s shape is verified against vendor documentation. What this target
 puts inside is our design: one server entry whose `command`/`args` are template scaffolding

@@ -1,9 +1,17 @@
 import type {
-  BrowserCompileResult,
+  AgentProject,
+  AgentRules,
+  AgentSource,
   BrowserConvertOptions,
   BrowserInputFormat,
   BrowserOutputFormat,
+  FileChoice,
+  ListedFile,
   OutputAsset,
+  PreparedProject,
+  ProposedRule,
+  Review,
+  Rule,
 } from "@markforge/browser";
 import type { Diagnostic, MarkForgeDocument } from "@markforge/ir";
 import type { Picture } from "@/lib/pictures";
@@ -71,12 +79,12 @@ export interface ConvertResponse {
   document?: MarkForgeDocument;
 }
 
-export interface CompileRequest {
-  kind: "compile";
-  sources: { path: string; bytes: Uint8Array }[];
-  profiles: unknown[];
-  targets: string[];
-}
+/** The agent files feature. Which files, what is in them, what stands, and the files that come out. */
+export type AgentRequest =
+  | { kind: "agentChoose"; files: ListedFile[]; ignores: Map<string, string> }
+  | { kind: "agentRead"; sources: AgentSource[]; tree: string[] }
+  | { kind: "agentSettle"; project: PreparedProject; proposed: ProposedRule[]; review?: Review }
+  | { kind: "agentWrite"; rules: Rule[]; profiles: unknown[]; project?: PreparedProject };
 
 export interface ZipRequest {
   kind: "zip";
@@ -88,11 +96,14 @@ export interface UnzipRequest {
   bytes: Uint8Array;
 }
 
-export type EngineRequest = ConvertRequest | CompileRequest | ZipRequest | UnzipRequest;
+export type EngineRequest = ConvertRequest | AgentRequest | ZipRequest | UnzipRequest;
 
 export interface EngineResponses {
   convert: ConvertResponse;
-  compile: BrowserCompileResult;
+  agentChoose: FileChoice;
+  agentRead: AgentProject;
+  agentSettle: AgentRules;
+  agentWrite: { path: string; content: string }[];
   zip: Uint8Array;
   unzip: { files: Record<string, Uint8Array>; skipped: number };
 }

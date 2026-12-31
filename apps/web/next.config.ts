@@ -116,7 +116,7 @@ const nextConfig: NextConfig = {
   images: { unoptimized: true },
 
   // The process that reads the file is started by its path, which the tracer cannot see either.
-  outputFileTracingIncludes: { "/api/read": [...pdfjsGlobs, "./.generated/**"] },
+  outputFileTracingIncludes: { "/api/read": [...pdfjsGlobs, "./.generated/**"], "/api/agents": ["./.generated/agent-prompts.json"] },
 
   env: {
     NEXT_PUBLIC_MARKFORGE_ASSETS: assets,

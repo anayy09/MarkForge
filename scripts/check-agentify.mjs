@@ -62,7 +62,7 @@ const fail = (m) => {
   console.log(`  FAIL  ${m}`);
 };
 
-const FIRST_CLASS = ["agents-md", "claude-md", "claude-skills", "claude-commands", "mcp-manifest"];
+const FIRST_CLASS = ["agents-md", "claude-md", "claude-skills", "claude-commands"];
 // `loadRegistry` is not on the package index: it needs node:fs and ajv, and the index has to
 // bundle for a browser (see packages/agentify/src/registry-node.ts).
 const { loadRegistry } = await import(new URL("../packages/agentify/dist/registry-node.js", import.meta.url).href);
@@ -905,7 +905,7 @@ function writeDoc(current, run) {
     .map((t) => `| \`${t.id}\` | ${t.tier} | ${t.files.map((f) => `\`${f.path}\``).join(", ")} | ${t.files.reduce((s, f) => s + f.tokens, 0)} | ${(t.traceability * 100).toFixed(1)}% |`)
     .join("\n");
 
-  const sectionRows = (run.report.targets.find((t) => t.id === "claude-md")?.files[0]?.sections ?? [])
+  const sectionRows = (run.report.targets.find((t) => t.id === "agents-md")?.files[0]?.sections ?? [])
     .map((s) => `| ${s.heading} | ${s.units} | ${s.tokens} |`)
     .join("\n");
 
@@ -962,7 +962,7 @@ passes.
 
 ## Targets
 
-Five first-class targets, compiled from the five-document clean set.
+The gated targets, compiled from the five-document clean set.
 
 | Target | Tier | Output | Tokens | Traceability |
 | --- | --- | --- | --- | --- |
@@ -973,7 +973,7 @@ requires the method to be named so an estimate is not mistaken for a measurement
 tokenizer is bundled (ADR-0019), and a profile asking for \`modelTokenizer\` is refused by
 name rather than silently approximated.
 
-### Tokens per section, \`claude-md\`
+### Tokens per section, \`agents-md\`
 
 | Section | Units | Tokens |
 | --- | --- | --- |

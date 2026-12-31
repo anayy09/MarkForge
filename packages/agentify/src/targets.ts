@@ -34,8 +34,7 @@ export type TargetKind =
   | "flatMarkdown"
   | "scopedRuleSet"
   | "skillPackage"
-  | "commandSet"
-  | "manifest";
+  | "commandSet";
 
 export type SectionRender = "bulletList" | "table" | "prose" | "codeBlock" | "definitionList";
 
@@ -53,7 +52,7 @@ export interface TargetSection {
 
 export interface TargetOutput {
   path: string;
-  role: "primary" | "secondary" | "manifest" | "asset";
+  role: "primary" | "secondary" | "asset";
   condition?: string;
 }
 
@@ -114,7 +113,7 @@ export function verificationAge(date: string, today: Date): number {
  * validate against — so it must never be handed raw profile JSON straight off disk. What it
  * is for is the case where resolution already happened somewhere that could do it properly:
  * `apps/web/scripts/prepare-assets.mjs` calls `loadRegistry` at build time, in Node, with
- * the schema present, and serialises the twelve resolved profiles. The browser then gets
+ * the schema present, and serialises the resolved profiles. The browser then gets
  * objects that a validating loader produced, rather than objects it chose to trust.
  *
  * Passing an unresolved delta here does not silently half-work. A delta declares no

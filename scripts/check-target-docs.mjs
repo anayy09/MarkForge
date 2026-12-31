@@ -1,22 +1,9 @@
 #!/usr/bin/env node
 /**
- * Every claim in the docs that originates in `targets/*.json` is regenerated from it.
+ * The tables in `docs/TARGETS.md` are written from `targets/*.json`, and this fails if they differ.
  *
- * The `mcp-manifest` profile carried a hand-written `vendorFields.honestyNote` that was
- * wrong about the profile it was attached to — it said the manifest named `markforge serve`
- * while the scaffold beside it said `npx -y @markforge/mcp`. **`STATUS.md` and
- * `docs/TARGETS.md` both repeated that claim**, having inherited it without re-checking.
- *
- * Fixing the three known instances would have left the mechanism intact. The mechanism is
- * that a sentence about data lives somewhere the data cannot contradict it. So:
- *
- *   - the tables of targets in `docs/TARGETS.md` are **generated** between markers, from
- *     `targets/*.json`, and this gate fails if they have drifted;
- *   - `honestyNote` is validated against the profile it describes rather than trusted —
- *     if it names a command, that command must be one the profile actually scaffolds.
- *
- * The second check is the one that would have caught the original defect on the day it was
- * written, and it is the reason this file exists rather than a `--update` script alone.
+ * A sentence about data goes wrong when it lives where the data cannot contradict it. Two
+ * documents once repeated a false claim about a target, because the claim was typed by hand.
  */
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -38,36 +25,8 @@ const profiles = readdirSync(join(REPO, "targets"))
   .sort()
   .map((f) => JSON.parse(readFileSync(join(REPO, "targets", f), "utf8")));
 
-// ---------------------------------------------------------------- 1. notes match the data
-!JSON_OUT && console.log("\n1. Every hand-written note is validated against the profile it describes");
-
-for (const p of profiles) {
-  const note = p.vendorFields?.honestyNote;
-  if (!note) continue;
-
-  // Any `markforge <subcommand>` the note names must be what the profile scaffolds.
-  const named = [...note.matchAll(/`?markforge ([a-z]+)`?/g)].map((m) => m[1]);
-  const scaffold = p.vendorFields?.serverScaffold;
-  const scaffolded = scaffold ? [scaffold.command, ...(scaffold.args ?? [])].join(" ") : "";
-
-  let bad = false;
-  for (const sub of new Set(named)) {
-    // The note may say a command is *not* used, so only a claim that this profile points
-    // at it is checked — which is what the original defect was.
-    const claimsPointsAt = new RegExp(`(points at|names|scaffolds)[^.]*markforge ${sub}`, "i").test(note);
-    if (claimsPointsAt && scaffold && !scaffolded.includes(sub)) {
-      fail(
-        `${p.id}: honestyNote says the manifest points at "markforge ${sub}", but the ` +
-          `scaffold is "${scaffolded}". A note about data that the data contradicts.`,
-      );
-      bad = true;
-    }
-  }
-  if (!bad) ok(`${p.id}: honestyNote agrees with its own vendorFields`);
-}
-
-// ---------------------------------------------------------------- 2. generated tables
-!JSON_OUT && console.log("\n2. docs/TARGETS.md tables are generated from targets/*.json");
+// ---------------------------------------------------------------- 1. generated tables
+!JSON_OUT && console.log("\n1. docs/TARGETS.md tables are generated from targets/*.json");
 
 const row = (p) =>
   `| \`${p.id}\` | ${p.outputs.map((o) => `\`${o.path}\``).join(", ")} | ${p.kind} | ` +
@@ -120,24 +79,9 @@ if (UPDATE) {
   ok(`docs/TARGETS.md matches all ${profiles.length} profiles`);
 }
 
-// ---------------------------------------------------------------- 3. negative control
-!JSON_OUT && console.log("\n3. Negative control — the gate must be able to fail");
+// ---------------------------------------------------------------- 2. negative control
+!JSON_OUT && console.log("\n2. Negative control — the gate must be able to fail");
 {
-  const lying = {
-    id: "control",
-    vendorFields: {
-      honestyNote: "The server this manifest points at is `markforge serve`.",
-      serverScaffold: { command: "npx", args: ["-y", "@markforge/mcp"] },
-    },
-  };
-  const named = [...lying.vendorFields.honestyNote.matchAll(/`?markforge ([a-z]+)`?/g)].map((m) => m[1]);
-  const scaffolded = [lying.vendorFields.serverScaffold.command, ...lying.vendorFields.serverScaffold.args].join(" ");
-  const caught = named.some((s) => !scaffolded.includes(s));
-  // This is the original defect, verbatim. If this control ever stops firing, the check
-  // above has stopped being able to catch the thing it was written for.
-  if (caught) ok("the original mcp-manifest defect is caught by this check");
-  else fail("negative control: the original honestyNote defect was NOT caught");
-
   const drifted = splice("<!-- generated: stubs -->\nstale\n<!-- /generated: stubs -->", "stubs", generatedStubs);
   if (drifted.includes("cursor-rules")) ok("a drifted generated table is detected");
   else fail("negative control: a drifted table was not detected");
@@ -145,7 +89,7 @@ if (UPDATE) {
 
 console.log(
   failures.length === 0
-    ? `\nEvery targets/ claim in the docs is derived from targets/ or validated against it.`
+    ? `\nThe target tables in the docs match targets/.`
     : `\n${failures.length} target-doc check(s) FAILED:\n${failures.map((f) => `  - ${f}`).join("\n")}`,
 );
 process.exit(failures.length === 0 ? 0 : 1);

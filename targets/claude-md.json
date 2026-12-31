@@ -10,8 +10,8 @@
   "docsUrl": "https://code.claude.com/docs/en/memory",
   "verifiedAgainst": {
     "url": "https://code.claude.com/docs/en/memory",
-    "date": "2026-07-31",
-    "note": "CORRECTS ADR-0013. The docs state plainly: 'Claude Code reads CLAUDE.md, not AGENTS.md.' ADR-0013's context claimed Claude Code had added AGENTS.md support, which is wrong. The vendor's own remedy for a repo that has both is a CLAUDE.md whose first line is `@AGENTS.md` — which is this registry's base-plus-delta shape expressed in the target's own import syntax, so the decision survives the error in its premise. Also verified: import syntax is `@path`, maximum four hops; project file may live at ./CLAUDE.md or ./.claude/CLAUDE.md; target under 200 lines."
+    "date": "2026-12-31",
+    "note": "Claude Code v2.1.277 and later reads AGENTS.md by itself when there is no CLAUDE.md, .claude/CLAUDE.md or CLAUDE.local.md in the working directory or above it. When there is one, it reads only that, unless the CLAUDE.md imports AGENTS.md or the user changes the Project instructions setting. The page advises a CLAUDE.md that holds `@AGENTS.md` when both files exist, and for sessions that cannot read AGENTS.md. `@path` imports go up to four hops and load in full at launch, so they save no context. The project file can also be .claude/CLAUDE.md. Aim for under 200 lines. HTML comments on their own lines are removed before Claude sees the file."
   },
   "outputs": [
     { "path": "CLAUDE.md", "role": "primary" },
@@ -28,13 +28,15 @@
   },
   "imports": {
     "supported": true,
-    "syntax": "@{path}",
-    "maxDepth": 4
+    "syntax": "[{title}]({path})",
+    "maxDepth": 1
   },
   "vendorFields": {
-    "sizeGuidance": "The vendor targets under 200 lines per CLAUDE.md; primaryTokens is set to roughly that at 3.8 chars/token rather than to a hard vendor limit, because no hard limit is documented.",
+    "sizeGuidance": "The vendor says under 200 lines and gives no hard limit. primaryTokens is roughly that at 3.8 characters per token.",
     "alternatePrimaryPath": ".claude/CLAUDE.md",
+    "importSyntax": "@{path}",
+    "importNote": "What does not fit is linked and not imported, because an import loads at launch and would put back what the budget took out.",
     "scopedRulesDirectory": ".claude/rules/",
-    "note": "Claude Code also supports path-scoped rules in .claude/rules/*.md with a `paths:` front-matter list — the same partitioning idea as Cursor's .mdc globs. Recorded here rather than modelled, because this profile emits the flat memory file; a scoped Claude target would be a separate profile of kind scopedRuleSet."
+    "note": "Rules in .claude/rules/*.md can carry a `paths` list and then load only for matching files. This profile writes the one memory file, so scoped rules would be a separate profile."
   }
 }

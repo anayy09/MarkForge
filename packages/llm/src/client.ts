@@ -46,6 +46,8 @@ export interface ChatRequest {
    * schema still governs the result — `structured.ts` validates either way.
    */
   jsonSchema?: { name: string; schema: object };
+  /** Asks a model that can to reason first. Sent only when set. */
+  thinking?: boolean;
 }
 
 export interface ChatResponse {
@@ -113,6 +115,7 @@ export class ChatClient {
       max_tokens: request.maxTokens,
     };
     if (request.seed !== undefined) body["seed"] = request.seed;
+    if (request.thinking !== undefined) body["chat_template_kwargs"] = { enable_thinking: request.thinking };
     if (request.jsonSchema) {
       body["response_format"] = {
         type: "json_schema",

@@ -276,7 +276,7 @@ const { loadRegistry } = await import(new URL("../packages/agentify/dist/registr
 const registry = loadRegistry(join(REPO, "targets"));
 
 /** Every first-class profile: the predicate asks whether **any** target's output changes. */
-const TARGETS = ["agents-md", "claude-md", "claude-skills", "claude-commands", "mcp-manifest"];
+const TARGETS = ["agents-md", "claude-md", "claude-skills", "claude-commands"];
 /*
  * Applied to **both** sets, for different reasons.
  *

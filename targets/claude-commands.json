@@ -9,8 +9,8 @@
   "docsUrl": "https://code.claude.com/docs/en/skills",
   "verifiedAgainst": {
     "url": "https://code.claude.com/docs/en/skills",
-    "date": "2026-07-31",
-    "note": "Verified with a caveat worth reading before using this target. Custom commands have been MERGED INTO SKILLS: the docs state that `.claude/commands/deploy.md` and `.claude/skills/deploy/SKILL.md` both create `/deploy` and work the same way, that existing `.claude/commands/` files keep working and support the same front matter, and that skills are now recommended because they also support supporting files. Where a skill and a command share a name, the skill wins. This profile is therefore a live but superseded convention — prefer claude-skills. Kept first-class because ADR-0013 named it and because the path still works, not because it is the current recommendation."
+    "date": "2026-12-31",
+    "note": "Custom commands have been merged into skills. Files in .claude/commands/ are the older format and still work, with the same front matter. The page prefers a skill for new work, because a skill can have supporting files, and when a skill and a command share a name the skill runs. Choose claude-skills unless you need this path."
   },
   "outputs": [
     { "path": ".claude/commands/{slug}.md", "role": "primary", "condition": "hasCategory(command)" }
@@ -75,7 +75,7 @@
   },
   "vendorFields": {
     "partitionBy": "documentRole",
-    "partitionNote": "One command per role that carries command units. The `condition` on the output means a role with no commands emits no file rather than an empty one — a slash command with no steps is worse than a missing one.",
+    "partitionNote": "One command for each document role that has command units. The `condition` on the output means a role without any writes no file, because a slash command with no steps is worse than a missing one.",
     "supersededBy": "claude-skills"
   }
 }

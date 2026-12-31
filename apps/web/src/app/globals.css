@@ -27,6 +27,7 @@
   --good: #176b41;
   --warn: #8a4f00;
   --warn-wash: #ffefd2;
+  --mark: #ffe9a8;
   --danger: #a4232c;
   --danger-wash: #fdebec;
   --veil: rgb(23 45 90 / 0.28);
@@ -50,6 +51,7 @@
   --good: #7ddcaa;
   --warn: #ffcf86;
   --warn-wash: #43351b;
+  --mark: #5c4a1c;
   --danger: #ffa3a3;
   --danger-wash: #482325;
   --veil: rgb(0 0 0 / 0.6);
@@ -74,6 +76,7 @@
   --color-good: var(--good);
   --color-warn: var(--warn);
   --color-warn-wash: var(--warn-wash);
+  --color-mark: var(--mark);
   --color-danger: var(--danger);
   --color-danger-wash: var(--danger-wash);
   --color-veil: var(--veil);

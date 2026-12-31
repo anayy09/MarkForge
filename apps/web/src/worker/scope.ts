@@ -1,4 +1,4 @@
-import type { compileAgentContext, convertInBrowser, finishInBrowser, imageFolderFor } from "@markforge/browser";
+import type { chooseAgentFiles, convertInBrowser, finishInBrowser, imageFolderFor, readAgentProject, settleAgentRules, writeAgentFiles } from "@markforge/browser";
 import type { loadPdfRenderer } from "@markforge/browser/pdf";
 import type { FromWorker } from "@/lib/engine-protocol";
 
@@ -12,7 +12,10 @@ export interface EngineScope {
   onmessage: ((event: MessageEvent) => void) | null;
   MarkForge?: {
     convertInBrowser: typeof convertInBrowser;
-    compileAgentContext: typeof compileAgentContext;
+    chooseAgentFiles: typeof chooseAgentFiles;
+    readAgentProject: typeof readAgentProject;
+    settleAgentRules: typeof settleAgentRules;
+    writeAgentFiles: typeof writeAgentFiles;
     finishInBrowser: typeof finishInBrowser;
     imageFolderFor: typeof imageFolderFor;
   };

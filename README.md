@@ -1,14 +1,14 @@
 # MarkForge
 
 Turns Markdown into Word files that need no cleanup, and Word files into Markdown you can paste
-anywhere. It also reads and writes HTML and PDF, and builds agent context files from a folder of
-documents.
+anywhere. It also reads and writes HTML and PDF, and finds the rules in a project for AI coding
+tools.
 
 - **Convert** between Markdown, DOCX, HTML, and PDF. Equations become real Word equations and come
   back as TeX, lists keep their numbers, pictures travel both ways, and anything that cannot be
   kept is said.
-- **Compile agent context** from a folder of mixed documents into `AGENTS.md`, `CLAUDE.md`,
-  and related files, where every generated sentence traces back to a source.
+- **Write an `AGENTS.md`** from what a project already says about itself: its commands, and the rules in
+  its documents, Word and PDF files too. Every line can be traced to the words it came from.
 
 Deterministic, offline by default, and identical across every interface.
 
@@ -53,7 +53,10 @@ markforge fmt docs/**/*.md --check
 # Validate a document and report what a conversion would lose
 markforge check report.docx --strict
 
-# Compile agent context files from a document folder
+# Find a project's commands and rules and write AGENTS.md and CLAUDE.md (uses a language model)
+markforge agentify . --llm
+
+# Compile agent context files from a document folder, offline
 markforge agentify ./specs --targets claude-md,agents-md
 ```
 
@@ -191,18 +194,30 @@ markforge convert scan.pdf -o scan.md --llm --llm-cache-mode readOnly
 
 Every model-influenced node records `producedBy: { kind: "model", model, promptVersion }` in
 its provenance. Responses are content-addressed and cacheable, so a cached run is byte-
-reproducible and costs nothing. The HTTP, MCP, and browser interfaces have no model path at
-all.
+reproducible and costs nothing. The HTTP and MCP interfaces have no model path at all. The website
+uses one only for agent files, and asks before it sends anything.
 
-## Agent context compilation
+## Agent files
 
-`markforge agentify` ingests a folder of documents, classifies them by role, extracts atomic
+`markforge agentify . --llm`, and the agent files page of the website, read a project's documents and settings and
+write a short `AGENTS.md`, with a `CLAUDE.md` that points to it.
+
+![The agent files page: each rule beside the line of the file it came from](docs/images/agent-files.png)
+
+- Things that look like secrets are taken out before anything is sent.
+- A model finds the rules and has to quote the file for each. A line whose quote, command or path is not real is dropped.
+- A second model reads every line again. Lines that could do harm are held back until a person agrees.
+- An `AGENTS.md` that a person wrote is never replaced.
+
+How well this works, and what it misses, is in [docs/AGENT-FILES-PLAN.md](docs/AGENT-FILES-PLAN.md).
+
+Without `--llm`, `markforge agentify` ingests a folder of documents, classifies them by role, extracts atomic
 context units with provenance, deduplicates them, reports contradictions between sources
 rather than silently resolving them, fits the result to a token budget, and emits agent
 context files.
 
 Every sentence in the output must trace to a source unit. Unsupported content is dropped and
-logged, and the gate has no bypass flag. Twelve target profiles ship in [`targets/`](targets/),
+logged, and the gate has no bypass flag. Eleven target profiles ship in [`targets/`](targets/),
 covering Claude Code, Codex, Gemini CLI, Copilot, Cursor, Windsurf, Cline, Aider, and a generic
 fallback. Profiles are data, not code — see [docs/TARGETS.md](docs/TARGETS.md).
 

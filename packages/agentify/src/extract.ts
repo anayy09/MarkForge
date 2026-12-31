@@ -416,17 +416,19 @@ function extractCodeBlocks(ctx: ExtractContext, blocks: Block[]): ContextUnit[] 
       const env = ENV_LINE.exec(line);
       if (env) {
         const [, name, value] = env;
+        // Kept to find two documents that disagree. Only the name is ever written to a file.
+        const shown = /secret|token|passw|key|credential/i.test(name!) ? "[removed]" : value!;
         units.push(
           makeUnit({
             category: "environmentVariable",
-            text: `${name}=${value}`,
+            text: `${name}=${shown}`,
             source: sourceFor(ctx, block.node, block.text),
             documentRole: ctx.source.role,
             authority: ctx.source.authority,
             confidence: 0.95,
             producedBy: producer("env-assignment"),
             entityKey: name!,
-            entityValue: value!,
+            entityValue: shown,
           }),
         );
         continue;

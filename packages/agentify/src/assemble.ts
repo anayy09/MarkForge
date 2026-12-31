@@ -32,8 +32,7 @@ export type ScaffoldKind =
   | "fence"
   | "frontMatter"
   | "link"
-  | "blank"
-  | "manifestKey";
+  | "blank";
 
 export interface Fragment {
   text: string;
@@ -54,7 +53,7 @@ export interface EmittedSection {
 
 export interface EmittedFile {
   path: string;
-  role: "primary" | "secondary" | "manifest" | "asset";
+  role: "primary" | "secondary" | "asset";
   content: string;
   fragments: Fragment[];
   tokens: number;
@@ -137,15 +136,21 @@ export function assemble(input: AssembleInput): EmittedFile[] {
       return assemblePartitioned(input, "skill");
     case "commandSet":
       return assemblePartitioned(input, "command");
-    case "manifest":
-      return assembleManifest(input);
   }
+}
+
+/** A file that only leads to another, for a tool that looks for its own name first. */
+export function pointerTo(path: string, files: readonly EmittedFile[], profile: TargetProfile): EmittedFile {
+  const builder = new FileBuilder(files[0]?.path ?? outputPath(profile, "primary"), "primary");
+  builder.scaffold(`@${path}\n`, "link");
+  return builder.build([], profile);
 }
 
 function outputPath(profile: TargetProfile, role: EmittedFile["role"], slug?: string): string {
   const output = profile.outputs.find((o) => o.role === role);
   if (!output) throw new Error(`agentify: target "${profile.id}" declares no ${role} output`);
-  return slug !== undefined ? output.path.replace("{slug}", slug) : output.path;
+  // A tool with a folder of rule files gets one file, under a name that says what it is.
+  return output.path.replace("{slug}", slug ?? "project");
 }
 
 /** One primary file, plus one secondary holding whatever overflowed. */
@@ -205,50 +210,6 @@ function assemblePartitioned(input: AssembleInput, flavour: "skill" | "command")
     files.push(builder.build(sections, profile, slug));
   }
   return files;
-}
-
-/**
- * `.mcp.json` — the one target whose output is not prose.
- *
- * Traceability over JSON is per derived value, not per sentence: the server entry is
- * template scaffolding declared in `vendorFields.serverScaffold`, and the `env` block is
- * the only unit-derived part. Segmenting JSON into sentences would be meaningless, so the
- * profile declares `sentenceSegmenter: "simple"` and the verifier takes the value path.
- */
-function assembleManifest(input: AssembleInput): EmittedFile[] {
-  const { profile, plan } = input;
-  const vendor = (profile.vendorFields ?? {}) as {
-    serverName?: string;
-    serverScaffold?: { command?: string; args?: string[] };
-  };
-  const serverName = vendor.serverName ?? "project-context";
-  const scaffold = vendor.serverScaffold ?? {};
-
-  const envUnits = plan.primary
-    .filter((i) => i.unit.category === "environmentVariable" && i.unit.entityKey !== undefined)
-    .map((i) => i.unit);
-  if (envUnits.length === 0) return [];
-
-  const builder = new FileBuilder(outputPath(profile, "manifest"), "manifest");
-  builder.scaffold(`{\n  "mcpServers": {\n    ${JSON.stringify(serverName)}: {\n`, "manifestKey");
-  builder.scaffold(`      "command": ${JSON.stringify(scaffold.command ?? "npx")},\n`, "manifestKey");
-  builder.scaffold(`      "args": ${JSON.stringify(scaffold.args ?? [])},\n`, "manifestKey");
-  builder.scaffold(`      "env": {\n`, "manifestKey");
-
-  envUnits.forEach((unit, i) => {
-    const comma = i === envUnits.length - 1 ? "" : ",";
-    builder.scaffold(`        `, "marker", "environment");
-    builder.unit(`${JSON.stringify(unit.entityKey!)}: ${JSON.stringify(unit.entityValue ?? "")}`, unit, "environment");
-    builder.scaffold(`${comma}\n`, "marker", "environment");
-  });
-
-  builder.scaffold(`      }\n    }\n  }\n}\n`, "manifestKey");
-  return [
-    builder.build(
-      [{ id: "environment", heading: "env", units: envUnits.length, tokens: 0 }],
-      profile,
-    ),
-  ];
 }
 
 function writeFrontMatter(
@@ -358,7 +319,9 @@ function writeSectionBody(builder: FileBuilder, section: TargetSection, items: R
   if (render === "codeBlock") {
     builder.scaffold("```\n", "fence", section.id);
     for (const item of items) {
-      builder.unit(item.unit.text, item.unit, section.id);
+      // The name of a setting and not its value, which can be a secret: these files are shared.
+      const isSetting = item.unit.category === "environmentVariable" && item.unit.entityKey !== undefined;
+      builder.unit(isSetting ? item.unit.entityKey! : item.unit.text, item.unit, section.id);
       builder.scaffold("\n", "marker", section.id);
     }
     builder.scaffold("```\n", "fence", section.id);

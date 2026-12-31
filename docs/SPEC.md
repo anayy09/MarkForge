@@ -1201,7 +1201,9 @@ disagreement is logged either way. Never LLM-only (brief §6.2).
 interface ContextUnit {
   id: string;                      // content-addressed, §2.7 scheme
   category: "constraint" | "invariant" | "convention" | "command" | "entity"
-          | "glossaryTerm" | "decision" | "antiPattern" | "dependency" | "environmentVariable";
+          | "glossaryTerm" | "decision" | "antiPattern" | "dependency" | "environmentVariable"
+          // Lines for an agent, found by a model or in the settings and settled by a person:
+          | "task" | "layout" | "rule" | "testing" | "style" | "setup" | "pullRequest" | "reading";
   text: string;                    // atomic, self-contained, imperative where applicable
   rationale?: string;              // required when category === "decision" (brief §6.1)
   sources: Array<{ sourceId: SourceId; nodeIds: NodeId[]; locator: Locator }>;
@@ -1305,9 +1307,9 @@ remains the final tiebreak, so the order is still total and still independent of
 
 `AGENTS.md` is the **base** target and other flat-Markdown targets are declarative deltas on
 it (ADR-0013). This is not a stylistic preference: `AGENTS.md` moved to the Linux
-Foundation's Agentic AI Foundation and is read natively by Codex, Cursor, Copilot, Gemini
-CLI, Aider, and Windsurf, so treating nine targets as peers would mean maintaining nine
-near-identical profiles (`PRIOR_ART.md` — verified 2026-07-29).
+Foundation's Agentic AI Foundation and is read by Codex, Cursor (now Grok Build), Copilot,
+Gemini CLI, Windsurf (now Devin Desktop) and Claude Code, so treating nine targets as peers would mean maintaining nine
+near-identical profiles (checked again on 2026-12-31, `docs/TARGETS.md`).
 
 A target profile declares: output paths, token budget, front-matter support and schema,
 import/link support, section template, tone, and vendor-specific fields such as Cursor's
@@ -1318,7 +1320,9 @@ cannot be represented at all.
 
 Confirmed priorities for Phase 4: `agents-md` and `claude-md` as first-class and fully
 tested, plus the brief §6.3 stretch emitters promoted to planned — `claude-skills`
-(`SKILL.md` packages), `claude-commands` (slash-command definitions), and `mcp-manifest`.
+(`SKILL.md` packages) and `claude-commands` (slash-command definitions). A third, `mcp-manifest`,
+was removed on 2026-12-31: it wrote the project's settings into a `.mcp.json` for a server that
+does not need them.
 Cursor and Copilot profiles are expressed in the registry schema and shipped as stubs
 without a fidelity gate until requested; the schema must nonetheless prove it can express
 Cursor's glob-scoped front matter, since that is the one target with genuinely different
@@ -1334,6 +1338,24 @@ Repository → context units: detected stack, build and test commands, directory
 lint configuration, naming patterns, hot paths from git history. Same `ContextUnit` shape,
 `producedBy: {kind:"rule", name:"repo/<detector>@<v>"}`, so document-derived and
 code-derived units merge, dedupe, and conflict-check through the identical path.
+
+### 10.11 A project's rules, found by a model (ADR-0027)
+
+`markforge agentify <project> --llm` and the website's agent files page. Input is a project folder: its documents and
+the settings files that say how it runs. Output is `AGENTS.md`, and a `CLAUDE.md` that points to it.
+
+1. **Choose.** Settings files, guides and documents. What `.gitignore` names, output and packages stay out.
+2. **Clean.** Secrets, values in `.env` files and invisible characters are taken out, with their file and line.
+3. **Read settings.** Commands, versions and variable names, by code. A command that CI runs is marked.
+4. **Ask.** One reading of the documents and one of the settings, then a second for what was missed. Every rule carries
+   the exact quote and its file.
+5. **Check.** A quote that is not in the file drops the rule, and so does a command or path that does not exist.
+6. **Review.** Another model than the writer judges support, value and harm.
+7. **Settle.** A rule that could do harm, comes from a hidden comment, or contradicts the project MUST NOT be written until a
+   person accepts it. Without a person, `--llm` lists it and leaves it out, unless `--include-held` is given.
+8. **Write.** At most 40 lines to start with. `AGENTS.md` passes the gate of §10.6, with the quote as the source.
+
+The command MUST NOT replace an `AGENTS.md` or `CLAUDE.md` that MarkForge has no record of writing.
 
 ---
 

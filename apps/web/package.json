@@ -18,6 +18,7 @@
     "@markforge/core": "workspace:*",
     "@markforge/infer": "workspace:*",
     "@markforge/ir": "workspace:*",
+    "@markforge/llm": "workspace:*",
     "@myriaddreamin/typst.ts": "0.7.0",
     "@phosphor-icons/react": "^2.1.10",
     "docx-preview": "^0.4.1",

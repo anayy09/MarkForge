@@ -106,11 +106,12 @@ for (const loop of ["docx → md → docx", "md → pdf → md", "md → md"]) {
 }
 ok("SPEC.md section 9.5 covers all three required round trips");
 
-// --- 4. Context unit categories: docs/SPEC.md section 10 lists ten. They must agree across
+// --- 4. Context unit categories: docs/SPEC.md section 10 lists them. They must agree across
 // SPEC.md and the target registry schema.
 const categories = [
   "constraint", "invariant", "convention", "command", "entity",
   "glossaryTerm", "decision", "antiPattern", "dependency", "environmentVariable",
+  "task", "layout", "rule", "testing", "style", "setup", "pullRequest", "reading",
 ];
 const missingCatSpec = categories.filter((c) => !spec.includes(c));
 if (missingCatSpec.length) fail(`SPEC.md missing unit categories: ${missingCatSpec.join(", ")}`);
@@ -133,8 +134,8 @@ else ok("SPEC.md section 10 covers all 7 agentify stages");
 const adrFiles = readdirSync(join(REPO, "docs/adr")).filter((f) => /^\d{4}-.*\.md$/.test(f)).sort();
 // The count is asserted so that adding a decision record without indexing it fails here
 // rather than going unnoticed.
-if (adrFiles.length !== 26) fail(`expected 26 ADR files, found ${adrFiles.length}`);
-else ok("26 ADR files present");
+if (adrFiles.length !== 27) fail(`expected 27 ADR files, found ${adrFiles.length}`);
+else ok("27 ADR files present");
 
 for (const f of adrFiles) {
   if (!adrIndex.includes(f)) fail(`ADR ${f} is not linked from docs/adr/README.md`);
@@ -608,11 +609,10 @@ else ok(`all ${PACKAGES.length} packages are private and Apache-2.0 licensed`);
  */
 const NPX_WRONG = /npx\s+(?:-y\s+|--yes\s+)?markforge\b/;
 const npxOffenders = [];
-/** Every place a user could read a command from: docs, the root README, the Action, the manifest. */
+/** Every place a user could read a command from: docs, the root README, the Action. */
 const commandBearing = [
   "README.md",
   "action.yml",
-  "targets/mcp-manifest.json",
   ...Object.keys(allDocs).map((n) => `docs/${n}`),
 ];
 for (const file of commandBearing) {

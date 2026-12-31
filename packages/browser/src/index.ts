@@ -378,3 +378,7 @@ export type {
   RunReport,
   TargetProfile,
 };
+
+export { chooseAgentFiles, readAgentProject, settleAgentRules, writeAgentFiles } from "./agent-files.js";
+export type { AgentProject, AgentRules, AgentSource } from "./agent-files.js";
+export type { ChosenFile, Doubt, Dropped, FileChoice, LeftOut, ListedFile, PreparedProject, ProposedRule, Removed, Review, Rule, RuleSection } from "@markforge/agentify";

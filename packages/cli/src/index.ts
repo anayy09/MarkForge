@@ -59,6 +59,7 @@ import {
   withLlmOptions,
   type LlmFlags,
 } from "./llm-config.js";
+import { runAgentFiles, type AgentFilesFlags } from "./agent-files-command.js";
 import { runAgentify, type AgentifyFlags } from "./agentify-command.js";
 import { runDiff } from "./diff-command.js";
 import { runInit } from "./init-command.js";
@@ -847,7 +848,7 @@ const agentifyCommand = program
   .command("agentify")
   .description("Compile source documents into agent context files (SPEC §10)")
   .argument("<sources...>", "documents or directories to compile")
-  .option("--targets <ids>", "comma-separated target profile ids", "claude-md")
+  .option("--targets <ids>", "comma-separated target profile ids (default: claude-md, and agents-md too with --llm)")
   .option("--registry <dir>", "directory of target profile JSON files", "targets")
   .option("--out-dir <dir>", "where output files are written", ".")
   .option("--budget <tokens>", "override every target's primary token budget")
@@ -860,9 +861,10 @@ const agentifyCommand = program
   .option("--quiet", "suppress human output")
   .option(
     "--llm",
-    "allow the optional LLM layer: role classification, prose unit extraction, and " +
-      "embedding-based deduplication (SPEC §10.2–10.4). Off unless given",
+    "let a language model find the rules in a project folder. Each one has to be proven by an exact " +
+      "quote and is read by a second model. Sends the chosen files to the endpoint. Off unless given",
   )
+  .option("--include-held", "with --llm: also write the lines held back because they could do harm or contradict the project")
   .option("--no-llm", "the default: compile deterministically, with no network access")
   /*
    * Hidden on purpose, and not part of the CLI contract.
@@ -892,24 +894,20 @@ agentifyCommand.action(async (sources: string[], opts: Record<string, unknown>) 
     const request = resolveLlmRequest(process.argv);
     let assist: AgentifyAssist | undefined;
     let llmReport: (() => LlmRunReport) | undefined;
+    if (request.enabled && opts["dedupAdjudicate"] !== true) {
+      const built = buildSession(opts as LlmFlags);
+      if (!flags.json) log(built.describe(), flags);
+      const made = await runAgentFiles({ inputs: sources, flags: opts as AgentFilesFlags, cwd: process.cwd(), session: built.session, log: (message) => flags.json || log(message, flags) });
+      if (flags.json) process.stdout.write(`${JSON.stringify({ ok: made.exit === ExitCode.SUCCESS, ...made, llm: built.session.report() }, null, 2)}\n`);
+      process.exitCode = made.exit;
+      return;
+    }
     if (request.enabled) {
       const built = buildSession(opts as LlmFlags);
-      // The embedding half always runs under `--llm`; the adjudication half is opt-in.
-      // Without `--dedup-adjudicate`, `deduplicate` gets an embedder and no adjudicator, which
-      // it already handles by merging nothing and saying so in a diagnostic.
-      const adjudicating = opts["dedupAdjudicate"] === true;
-      const full = agentifyAssistFrom(built.session);
-      assist = adjudicating ? full : { embed: full.embed };
+      assist = agentifyAssistFrom(built.session);
       if (!flags.json) {
         log(built.describe(), flags);
-        log(
-          adjudicating
-            ? "  --dedup-adjudicate: model adjudication is ON. Experimental, unstable, and " +
-                "measured as a no-op behind the CORPUS §2.14.1 veto (docs/ROADMAP.md)."
-            : "  model adjudication of near-duplicates is off by default (docs/ROADMAP.md); " +
-                "pass --dedup-adjudicate to enable it.",
-          flags,
-        );
+        log("  --dedup-adjudicate: model adjudication is ON. Experimental, unstable, and measured as a no-op behind the CORPUS §2.14.1 veto (docs/ROADMAP.md).", flags);
       }
       llmReport = () => built.session.report();
     }
@@ -1026,9 +1024,7 @@ program
  *
  * A separate subcommand from `serve` because they are different protocols on different
  * transports: `serve` is HTTP for a client with a socket, `mcp` is JSON-RPC on stdin and
- * stdout for a coding agent that spawned us. `targets/mcp-manifest.json` used to scaffold
- * `npx -y @markforge/mcp`, which named a package nothing publishes (OPEN_QUESTIONS §5);
- * it now names this command, which exists.
+ * stdout for a coding agent that spawned us.
  *
  * Nothing may reach stdout except protocol messages, so this command sets no `--json`
  * flag and prints no banner.

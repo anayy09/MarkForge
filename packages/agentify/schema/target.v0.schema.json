@@ -18,7 +18,7 @@
     "id": {
       "type": "string",
       "pattern": "^[a-z0-9][a-z0-9-]*$",
-      "description": "Stable profile id, e.g. agents-md, claude-md, claude-skills, mcp-manifest."
+      "description": "Stable profile id, e.g. agents-md, claude-md, claude-skills."
     },
     "targetVersion": {
       "type": "string",
@@ -36,8 +36,7 @@
         "flatMarkdown",
         "scopedRuleSet",
         "skillPackage",
-        "commandSet",
-        "manifest"
+        "commandSet"
       ],
       "description": "Assembly semantics. scopedRuleSet targets (Cursor .mdc) partition units by glob rather than budgeting one file."
     },
@@ -48,7 +47,7 @@
         "stub"
       ],
       "default": "stub",
-      "description": "firstClass: gated AND checked against something outside this repository — a vendor-documented filename or a normative specification. authored: gated, but the content model is ours because no vendor guidance exists, so the gate measures our own expectation. stub: schema-valid and ungated. The middle tier was added 2026-08-01 (OPEN_QUESTIONS §7ai): claude-commands and mcp-manifest had been labelled firstClass alongside three targets checked against external sources, and §7n said so in prose while the schema kept calling them the same thing."
+      "description": "firstClass: gated AND checked against something outside this repository — a vendor-documented filename or a normative specification. authored: gated, but the content model is ours because no vendor guidance exists, so the gate measures our own expectation. stub: schema-valid and ungated. The middle tier was added 2026-08-01 (OPEN_QUESTIONS §7ai): claude-commands had been labelled firstClass alongside targets checked against external sources."
     },
     "vendor": {
       "type": "string"
@@ -98,7 +97,6 @@
             "enum": [
               "primary",
               "secondary",
-              "manifest",
               "asset"
             ]
           },
@@ -267,7 +265,15 @@
                 "decision",
                 "antiPattern",
                 "dependency",
-                "environmentVariable"
+                "environmentVariable",
+                "task",
+                "layout",
+                "rule",
+                "testing",
+                "style",
+                "setup",
+                "pullRequest",
+                "reading"
               ]
             }
           },

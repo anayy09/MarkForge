@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import { AgentFiles } from "@/components/agents/agent-files";
-import { getAgentifySample, getTargets } from "@/lib/data";
+import { getExampleProject, getTargets } from "@/lib/data";
 
 export const metadata: Metadata = {
-  title: "Make AGENTS.md and CLAUDE.md from your documents",
+  title: "Make AGENTS.md from your own project",
   description:
-    "Add your project documents and get the AGENTS.md and CLAUDE.md files that AI coding tools read, with every line linked to where it came from. Your files stay on your device.",
+    "Choose your project and get a short AGENTS.md for AI coding tools. Every rule is shown beside the words it came from, and you decide what goes in.",
 };
 
 /**
@@ -13,5 +13,5 @@ export const metadata: Metadata = {
  * show how a vendor is added (ADR-0013), with conventions nobody has checked.
  */
 export default function AgentsPage() {
-  return <AgentFiles targets={getTargets().filter((t) => t.tier !== "stub")} sample={getAgentifySample()} />;
+  return <AgentFiles targets={getTargets().filter((t) => t.tier !== "stub")} example={getExampleProject()} />;
 }

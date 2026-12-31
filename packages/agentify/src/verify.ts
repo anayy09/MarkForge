@@ -213,7 +213,7 @@ function checkScaffolding(file: EmittedFile, profile: TargetProfile): string[] {
         break;
       }
       case "marker":
-        if (!(MARKERS as readonly string[]).includes(text) && !/^\s*$/.test(text) && !/^[,\s]*\n?$/.test(text)) {
+        if (!(MARKERS as readonly string[]).includes(text) && !/^\s*$/.test(text)) {
           violations.push(`${file.path}: marker scaffolding ${JSON.stringify(text)} is not one of ${MARKERS.join(", ")}`);
         }
         break;
@@ -236,11 +236,6 @@ function checkScaffolding(file: EmittedFile, profile: TargetProfile): string[] {
       case "link":
         if (!/^##\s|\]\(|^@/m.test(text)) {
           violations.push(`${file.path}: link scaffolding ${JSON.stringify(text.slice(0, 40))} is not a link`);
-        }
-        break;
-      case "manifestKey":
-        if (profile.kind !== "manifest") {
-          violations.push(`${file.path}: manifestKey scaffolding used by non-manifest target "${profile.id}"`);
         }
         break;
       case "blank":

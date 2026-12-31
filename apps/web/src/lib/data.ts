@@ -42,13 +42,8 @@ export interface TargetSummary {
   budget: { primaryTokens: number };
 }
 
-export interface AgentifySampleDoc {
-  file: string;
-  label: string;
-}
-
 export const getTargets = (): TargetSummary[] => read<TargetSummary[]>("targets.json");
-export const getAgentifySample = (): AgentifySampleDoc[] =>
-  read<AgentifySampleDoc[]>("agentify-sample/manifest.json");
+/** The paths of the example project. */
+export const getExampleProject = (): string[] => read<string[]>("example-project.json");
 export const getFlavors = (): FlavorData => read<FlavorData>("flavors.json");
 export const getSamples = (): SampleInfo[] => read<SampleInfo[]>("samples/manifest.json");

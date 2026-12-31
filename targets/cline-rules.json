@@ -10,17 +10,27 @@
   "docsUrl": "https://docs.cline.bot/features/cline-rules",
   "verifiedAgainst": {
     "url": "https://docs.cline.bot/features/cline-rules",
-    "date": "2026-07-31",
-    "note": "Verified, and it corrected a plausible wrong answer: `.clinerules` is a DIRECTORY at the project root, not a single file. Cline processes all .md and .txt files inside it and combines them into one rule set. Global rules live in the OS Cline Rules directory (Documents/Cline/Rules). Cline also reads AGENTS.md at the project root and ~/.agents/AGENTS.md as the cross-tool standard format; workspace rules take precedence over global rules, and the docs do not state AGENTS.md's precedence relative to the others."
+    "date": "2026-12-31",
+    "note": "Workspace rules are Markdown files in the folder .clinerules/ or .cline/rules/. Cline reads both and combines what it finds. A rule can carry a `paths` list of patterns in its front matter and then applies only to matching files. Without front matter it always applies, and with `paths: []` it never does. Cline also reads AGENTS.md, ~/.agents/AGENTS.md, .cursorrules and .windsurfrules. Workspace rules win over global ones."
   },
   "outputs": [
     { "path": ".clinerules/{slug}.md", "role": "primary" }
   ],
-  "frontMatter": { "supported": false },
+  "frontMatter": {
+    "supported": true,
+    "language": "yaml",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "paths": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  },
   "imports": { "supported": false },
   "vendorFields": {
     "partitionBy": "documentRole",
+    "alternatePath": ".cline/rules/{slug}.md",
     "alsoReadsAgentsMd": true,
-    "stubNote": "Schema-valid and shipped, but ungated: no traceability gate and no fixture test. Because Cline reads AGENTS.md natively, emitting the agents-md target alone is usually enough and this profile is the one to reach for only when Cline-specific rules should not be seen by other tools."
+    "stubNote": "Ships without a traceability gate or a fixture test. Cline reads AGENTS.md, so that target is usually enough. Use this one for rules that other tools should not see."
   }
 }

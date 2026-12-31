@@ -15,7 +15,7 @@
  *      same composition `@markforge/core` uses, so `--no-llm` is the default by
  *      construction rather than by discipline.
  */
-export { compile } from "./compile.js";
+export { compile, compileRules } from "./compile.js";
 export type {
   AgentifyAssist,
   CompileOptions,
@@ -86,3 +86,5 @@ export {
   UNIT_CATEGORIES,
 } from "./units.js";
 export type { ContextUnit, DocumentRole, UnitCategory, UnitSource } from "./units.js";
+
+export * from "./project/index.js";

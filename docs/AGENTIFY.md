@@ -25,22 +25,21 @@ passes.
 
 ## Targets
 
-Five first-class targets, compiled from the five-document clean set.
+The gated targets, compiled from the five-document clean set.
 
 | Target | Tier | Output | Tokens | Traceability |
 | --- | --- | --- | --- | --- |
-| `agents-md` | firstClass | `AGENTS.md` | 570 | 100.0% |
-| `claude-md` | firstClass | `CLAUDE.md` | 570 | 100.0% |
-| `claude-skills` | firstClass | `.claude/skills/api-contract/SKILL.md`, `.claude/skills/coding-conventions/SKILL.md`, `.claude/skills/decision-record/SKILL.md`, `.claude/skills/product-spec/SKILL.md`, `.claude/skills/runbook/SKILL.md` | 890 | 100.0% |
-| `claude-commands` | authored | `.claude/commands/runbook.md` | 153 | 100.0% |
-| `mcp-manifest` | authored | `.mcp.json` | 76 | 100.0% |
+| `agents-md` | firstClass | `AGENTS.md` | 561 | 100.0% |
+| `claude-md` | firstClass | `CLAUDE.md` | 3 | 100.0% |
+| `claude-skills` | firstClass | `.claude/skills/api-contract/SKILL.md`, `.claude/skills/coding-conventions/SKILL.md`, `.claude/skills/decision-record/SKILL.md`, `.claude/skills/product-spec/SKILL.md`, `.claude/skills/runbook/SKILL.md` | 880 | 100.0% |
+| `claude-commands` | authored | `.claude/commands/runbook.md` | 143 | 100.0% |
 
 Token counts are approximate (3.8 characters per token) — an estimate, not a measurement. SPEC §10.5
 requires the method to be named so an estimate is not mistaken for a measurement; no
 tokenizer is bundled (ADR-0019), and a profile asking for `modelTokenizer` is refused by
 name rather than silently approximated.
 
-### Tokens per section, `claude-md`
+### Tokens per section, `agents-md`
 
 | Section | Units | Tokens |
 | --- | --- | --- |
