@@ -7,6 +7,9 @@ import type { SampleInfo } from "@/lib/data";
 import { readPaste, type Pasted } from "@/lib/read-paste";
 import { cn } from "@/lib/cn";
 
+/** "A messy Word file" as "Messy Word file": without the article all three fit on one line of a phone. */
+const shortLabel = (label: string): string => label.replace(/^An? (\w)/, (_all, first: string) => first.toUpperCase());
+
 /** The way in: one box that takes text or a file. What comes in decides what can come out. */
 export function Start({
   samples,
@@ -73,7 +76,7 @@ export function Start({
         Markdown.
       </p>
 
-      <div className="moves-text relative mx-auto mt-8 max-w-[860px] rounded-[32px] bg-sheet p-4 pt-6 text-left shadow-floating focus-within:ring-2 focus-within:ring-action/40 sm:p-5 sm:pt-7">
+      <div className="moves-text relative mx-auto mt-8 max-w-[860px] rounded-[32px] bg-sheet p-4 pt-6 text-left shadow-floating focus-within:ring-2 focus-within:ring-action/40 max-sm:rounded-[26px] max-sm:pb-2 sm:p-5 sm:pt-7">
         <textarea
           ref={area}
           id="start-text"
@@ -88,24 +91,26 @@ export function Start({
           spellCheck={false}
           className="block h-[118px] w-full resize-none bg-transparent px-3 text-[18px] outline-none placeholder:text-muted focus-visible:outline-none sm:text-[20px]"
         />
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <Button look={typed.trim() ? "soft" : "main"} className="min-h-12 px-5" onClick={onOpenFile}>
-            <Plus size={19} weight="bold" />
+        <div className="mt-2 flex flex-wrap items-center gap-2 max-sm:gap-y-1 max-sm:pb-1">
+          <Button look={typed.trim() ? "soft" : "main"} className="min-h-12 px-5 max-sm:min-h-10 max-sm:gap-1.5 max-sm:px-4 max-sm:text-[15px]" onClick={onOpenFile}>
+            <Plus weight="bold" className="size-[19px] max-sm:size-4" />
             Open a file
           </Button>
           {typed.trim() ? (
-            <Button look="main" className="ml-auto min-h-12 px-6" onClick={go}>
+            <Button look="main" className="ml-auto min-h-12 px-6 max-sm:min-h-10 max-sm:gap-1.5 max-sm:px-4 max-sm:text-[15px]" onClick={go}>
               Make my document
               <ArrowRight size={18} weight="bold" />
             </Button>
           ) : (
             <>
               <span className="ml-2 text-muted max-lg:hidden">or drop one anywhere</span>
-              <span className="ml-auto flex flex-wrap items-center gap-1.5 max-sm:ml-1">
-                <span className="mr-1 text-muted">Try</span>
+              {/* On a phone three more buttons would fill the box, so there they are one line of links. */}
+              <span className="ml-auto flex flex-wrap items-center gap-1.5 max-sm:ml-0 max-sm:w-full max-sm:gap-x-3 max-sm:gap-y-0 max-sm:px-3 max-sm:text-[14px]">
+                <span className="mr-1 text-muted max-sm:mr-0">Try</span>
                 {samples.map((s) => (
-                  <Button key={s.file} look="soft" className="px-4 font-medium" onClick={() => onSample(s)}>
-                    {s.label}
+                  <Button key={s.file} look="soft" className="px-4 font-medium max-sm:min-h-10 max-sm:bg-transparent max-sm:px-0 max-sm:font-semibold max-sm:text-action" onClick={() => onSample(s)}>
+                    <span className="max-sm:hidden">{s.label}</span>
+                    <span className="sm:hidden">{shortLabel(s.label)}</span>
                   </Button>
                 ))}
               </span>

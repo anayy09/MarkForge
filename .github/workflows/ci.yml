@@ -38,7 +38,7 @@ jobs:
 
       # No `version:` here on purpose. package.json pins pnpm via packageManager,
       # and action-setup@v4 fails outright when both are given.
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - run: pnpm install --frozen-lockfile
 
       - name: Validate the JSON Schemas
@@ -71,7 +71,7 @@ jobs:
           node-version: ${{ matrix.node }}
       # No `version:` here on purpose. package.json pins pnpm via packageManager,
       # and action-setup@v4 fails outright when both are given.
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - run: pnpm install --frozen-lockfile
 
       - name: Typecheck
@@ -348,7 +348,7 @@ jobs:
           node-version: 22
       # No `version:` here on purpose. package.json pins pnpm via packageManager,
       # and action-setup@v4 fails outright when both are given.
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build
 
@@ -384,7 +384,7 @@ jobs:
           node-version: 22
       # No `version:` here on purpose. package.json pins pnpm via packageManager,
       # and action-setup@v4 fails outright when both are given.
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build
 
@@ -431,7 +431,7 @@ jobs:
           node-version: 22
       # No `version:` here on purpose. package.json pins pnpm via packageManager,
       # and action-setup@v4 fails outright when both are given.
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build
 
@@ -747,7 +747,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build
 
