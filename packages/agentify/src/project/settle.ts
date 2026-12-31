@@ -49,17 +49,20 @@ export function checkProposed(project: PreparedProject, proposed: readonly Propo
   // more than ours, so ours is only for what it left out.
   const isBasic = (f: Rule): boolean => /^(?:Install|Build|Run the tests|Lint|Format|Check the (?:formatting|types)|Run the static)/.test(f.text);
   const missing = project.facts.filter((f) => f.section !== "commands" || isBasic(f) || !taskWord(f.text)?.test(said));
-  const { rules, repeated } = mergeRules([found, missing.filter((f) => !isVersionSaid(f, found))]);
+  // What the settings say stays: the reviewer can still set the model's line aside, and then nobody says it.
+  const { rules, repeated } = mergeRules([found.filter((r) => !isOnlyVersion(r, project.facts)), missing]);
   // Installing, building and testing come before the finer points.
   rules.sort((a, b) => Number(b.section === "commands" && b.from === "settings") - Number(a.section === "commands" && a.from === "settings"));
   return { rules, dropped: [...dropped, ...repeated] };
 }
 
-/** "Use Node.js 24" twice, once from each file that says so. */
-const isVersionSaid = (fact: Rule, found: readonly Rule[]): boolean => {
-  const tool = /^Use (\S+) `/.exec(fact.text)?.[1]?.replace(/\.js$/, "");
-  return tool !== undefined && fact.section === "environment" && found.some((r) => r.section === "environment" && new RegExp(`\\b${tool}\\b[^.]{0,24}\\d`, "i").test(r.text));
-};
+/** "Use Node.js 24" twice, once from each file that says so. A line that says more than that is kept. */
+const isOnlyVersion = (rule: Rule, facts: readonly Rule[]): boolean =>
+  rule.doubts.length === 0 &&
+  facts.some((f) => {
+    const tool = f.section === "environment" ? /^Use (\S+) `/.exec(f.text)?.[1]?.replace(/\.js$/, "") : undefined;
+    return tool !== undefined && new RegExp(`^(?:use|requires?|needs?|install|the project (?:uses|requires|needs))\\s+${tool}(?:\\.?js)?\\s+(?:version\\s+)?[^a-z]*\\d[^a-z]*(?:x[^a-z]*)?(?:(?:or|and) (?:newer|later|higher|above|up)\\W*)?$`, "i").test(rule.text);
+  });
 
 const TASK_WORDS: readonly (readonly [RegExp, RegExp])[] = [
   [/^Install/, /\binstall|\bsync\b|\bset ?up\b/i], [/^Build/, /\bbuild|\bcompile/i], [/^Run the tests/, /\btests?\b/i], [/^Lint/, /\blint/i],

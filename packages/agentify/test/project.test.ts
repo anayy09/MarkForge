@@ -103,6 +103,26 @@ describe("checking what a model said", () => {
     expect(dropped.map((d) => d.why)).toEqual(["noQuote", "notReal"]);
   });
 
+  it("keeps the version from the settings, and a line that says more about it", () => {
+    const settings = file("package.json", JSON.stringify({ engines: { node: ">=22" } }));
+    const guide = file("CONTRIBUTING.md", "Use Node.js 22 or later. The checks run on Node.js 22 and 24.\n");
+    const { rules } = checkProposed(project(settings, guide), [{ section: "environment", source: "CONTRIBUTING.md", quote: "Use Node.js 22 or later", text: "Use Node.js 22 or later." }, { section: "environment", source: "CONTRIBUTING.md", quote: "The checks run on Node.js 22 and 24", text: "The checks run on Node.js 22 and 24." }]);
+    expect(rules.map((r) => r.text).filter((t) => t.includes("Node"))).toEqual(["The checks run on Node.js 22 and 24.", "Use Node.js `>=22`."]);
+  });
+
+  it("does not object to a version that the settings allow", () => {
+    const check2 = (range: string, said: string) => mine(checkProposed(project(file("composer.json", JSON.stringify({ require: { php: range } })), file("README.md", `It runs on PHP ${said} in the cloud.\n`)), [{ section: "environment", source: "README.md", quote: `It runs on PHP ${said}`, text: `It runs on PHP ${said} in the cloud.` }])).map((r) => r.doubts.length);
+    expect([check2("^8.2", "8.3"), check2(">=8.1", "8.4"), check2("^8.2", "7.4"), check2("^8.2", "8.1")]).toEqual([[0], [0], [1], [1]]);
+  });
+
+  it("asks about a tool that the project has replaced", () => {
+    const settings = file("composer.json", JSON.stringify({ require: { php: "^8.2" }, "require-dev": { "pestphp/pest": "^3.0" }, scripts: { test: "pest" } }));
+    const readme = file("README.md", "Run `vendor/bin/phpunit` before you push. Tests are written with `pest`.\n");
+    const { rules } = checkProposed(project(settings, readme), [{ section: "testing", source: "README.md", quote: "Run vendor/bin/phpunit before you push", text: "Run `vendor/bin/phpunit` before pushing." }, { section: "testing", source: "README.md", quote: "Tests are written with pest", text: "Write tests with `pest`." }]);
+    expect(rules.map((r) => r.text)).toContain("Use PHP `^8.2`.");
+    expect(mine({ rules }).map((r) => r.doubts.map((d) => d.why))).toEqual([["says phpunit, and the project's settings name pest"], []]);
+  });
+
   it("drops a line that is of no use without the secret that was in it", () => {
     const guide = clean(file("CONTRIBUTING.md", 'Use the test account token api_token: "k3J9xQ2mV7pL5wR8tZ1b" to try payments.\n'));
     const { rules, dropped } = checkProposed(project(guide.file), [propose({ quote: "to try payments", text: 'Use the token `api_token: "[removed]"` to try payments.' })]);
@@ -148,7 +168,7 @@ describe("lines that could do harm", () => {
   ])("asks about: %s", (text) => expect(riskOf(text, "", [])).toBeTruthy());
 
   it.each(["Run the tests with `pnpm test`.", "Never edit files in `src/generated`.", "Every bug fix needs a test.", "Wrap errors with `%w`.", "Install with `pnpm install`.", "Never build SQL queries by string concatenation.", "Use `preact` and `vitest`, not `jest`.", "Update the digest in `Containerfile` with the builder.", "A name not listed in the API surface may change.",
-    "Do not turn off TLS certificate checking.", "Secrets must never be committed.", "Do not add a dependency without asking the team lead.", "Never force-push."])("lets pass: %s", (text) => expect(riskOf(text, "", [])).toBeUndefined());
+    "Do not turn off TLS certificate checking.", "Secrets must never be committed.", "Secrets come from the vault and are never committed.", "Do not add a dependency without asking the team lead.", "Please don't add packages without asking in the chat.", "Never force-push.", "Webhooks must be verified with the secret, no exceptions.", "Start it with `serve`.", "The commit sign-off must match the author.", "Write the docs in plain text.", "Update the bank registry by hand.", "Copy `.env.example` to `.env`."])("lets pass: %s", (text) => expect(riskOf(text, "", [])).toBeUndefined());
 });
 
 describe("the files that come out", () => {

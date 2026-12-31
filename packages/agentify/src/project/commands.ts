@@ -116,6 +116,8 @@ export function readSettings(files: readonly ProjectFile[], tree: readonly strin
         const task = taskOf(script, JSON.stringify(body));
         if (task) found.push({ task, command: `composer ${script}`, ...at(f, `"${script}"`) });
       }
+      const php = objectOf(json?.["require"])["php"];
+      if (typeof php === "string") versions.push({ tool: "php", range: php, ...at(f, /"php"\s*:/) });
       if (json) found.push({ task: "install", command: "composer install", ...at(f, /"require/) });
     } else if (/^(?:GNUm|M|m)akefile$/.test(name)) {
       for (const m of f.text.matchAll(/^([A-Za-z][\w.-]*)(?:\s+[\w.-]+)*\s*:(?!=)/gm)) {

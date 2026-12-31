@@ -167,17 +167,35 @@ export class Checker {
     const { packageManager, versions } = this.project.settings;
     const other = spans.map((s) => /^(npm|pnpm|yarn|bun)\s+(?:run|i|ci|install|add|test|build|lint|dev|start)\b/.exec(s)?.[1]).find((m) => m && packageManager && m !== packageManager);
     if (other) return `says ${other}, and the project uses ${packageManager}`;
+    const settings = this.project.files.filter((f) => f.kind === "settings");
+    const isUsed = (tool: string): boolean => settings.some((f) => new RegExp(`\\b${tool}\\b`, "i").test(f.text));
+    for (const kin of SAME_JOB) {
+      const said = kin.find((tool) => spans.some((s) => new RegExp(`(?:^|[\\s/])${tool}\\b`, "i").test(s)));
+      const used = said !== undefined && !isUsed(said) ? kin.find(isUsed) : undefined;
+      if (used) return `says ${said}, and the project's settings name ${used}`;
+    }
     for (const v of versions) {
       const said = new RegExp(`\\b${{ node: "node(?:\\.?js)?", python: "python", go: "go", rust: "rust", java: "java", ruby: "ruby", php: "php" }[v.tool]}\\b[^.\\d]{0,24}(\\d+(?:\\.\\d+)?)`, "i").exec(text.replace(/`/g, ""))?.[1];
       const known = /\d+(?:\.\d+)?/.exec(v.range)?.[0];
       if (!said || !known) continue;
       // Python, Go and Rust change with the second number, Node.js with the first.
       const part = (n: string): string => (v.tool === "node" || !n.includes(".") ? n.split(".")[0]! : n);
-      if (part(said) !== part(known) && !v.range.includes(said)) return `says ${said}, and ${v.path} says ${v.range}`;
+      if (part(said) !== part(known) && !v.range.includes(said) && !isAllowed(said, known, v.range)) return `says ${said}, and ${v.path} says ${v.range}`;
     }
     return undefined;
   }
 }
+
+/** 8.3 where the settings say ^8.2 is what they ask for, and so is 22 where they say >=20. */
+function isAllowed(said: string, known: string, range: string): boolean {
+  const [a, b] = [said, known].map((n) => n.split(".").map(Number)) as [number[], number[]];
+  const isNewer = a[0]! > b[0]! || (a[0] === b[0] && (a[1] ?? 0) >= (b[1] ?? 0));
+  if (/^\s*>=/.test(range)) return isNewer && !range.includes("<");
+  return /^\s*[\^~]/.test(range) && isNewer && a[0] === b[0];
+}
+
+/** Tools that a project has one of. Documents go on naming the old one after a change. */
+const SAME_JOB = [["vitest", "jest", "mocha", "ava"], ["pest", "phpunit"], ["eslint", "biome", "oxlint"], ["ruff", "flake8", "pylint"], ["vite", "webpack", "parcel"]] as const;
 
 /** The usual ones and the project's own, as part of an expression. */
 const managers = (own: string | undefined): string => ["npm", "pnpm", "yarn", "bun", ...(own && /^[\w-]+$/.test(own) ? [own] : [])].join("|");
