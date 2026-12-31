@@ -8,6 +8,7 @@ import {
   type DiagnosticCodeValue,
   type MarkForgeDocument,
 } from "@markforge/ir";
+import type { DocumentEquations } from "@markforge/math";
 import { attr, boolVal, childNamed, childrenNamed, firstByPath, val, type XmlElement } from "@markforge/ooxml";
 import { lookStyles, styleXml, type StyleDefinition } from "./looks.js";
 import { NumberingTable } from "./numbering.js";
@@ -47,6 +48,7 @@ export interface RenderContext {
   nextRevision: number;
   nextCode: number;
   bookmarks: Bookmarks;
+  equations: DocumentEquations<AnyNode>;
   counts: { equations: number; equationsAsText: number; comments: number; controlCharacters: number };
 }
 

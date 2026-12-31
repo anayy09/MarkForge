@@ -14,7 +14,10 @@ import { writeOmml } from "./tex-to-omml.js";
 import { writeTypst } from "./tex-to-typst.js";
 
 export { collectMacros, isOnlyDefinitions } from "./definitions.js";
-export { replaceReferences, resolveEquations, type EquationSource, type ResolvedEquations } from "./numbering.js";
+export {
+  documentEquations, replaceReferences, resolveEquations,
+  type DocumentEquations, type EquationSource, type ResolvedEquations,
+} from "./numbering.js";
 
 export interface MathOptions {
   /** Display style: on its own line, with limits above and below. */

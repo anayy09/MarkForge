@@ -1,7 +1,7 @@
 /** Text and everything that sits in a line of it. */
 import { DiagnosticCode, textContent, type AnyNode } from "@markforge/ir";
 import { encodeEntities, parseXml, decodeEntities, type XmlElement } from "@markforge/ooxml";
-import { ommlToTex, texToOmml } from "@markforge/math";
+import { isOnlyDefinitions, ommlToTex, replaceReferences, texToOmml } from "@markforge/math";
 import { report, type Note, type RenderContext } from "./context.js";
 import { drawingFor } from "./images.js";
 import { NAMESPACES } from "./package-parts.js";
@@ -58,7 +58,7 @@ function renderOne(node: AnyNode, ctx: RenderContext, format: InlineFormat, befo
 
   switch (node.type) {
     case "text":
-      return textRuns(joinLines(stringOf(node, "value"), before, after), ctx, format);
+      return textRuns(joinLines(replaceReferences(stringOf(node, "value"), ctx.equations.labels), before, after), ctx, format);
     case "inlineCode":
       return textRuns(stringOf(node, "value").replace(/\r\n?|\n/g, " "), ctx, { ...format, marks: new Set([...format.marks, "code"]) });
     case "break":
@@ -292,7 +292,9 @@ export function equation(node: AnyNode, ctx: RenderContext, format: InlineFormat
   let tex = source;
   let reason = "";
   if (notation === "tex") {
-    const converted = texToOmml(source, { display: ownParagraph });
+    // An equation that only defines commands prints nothing, in TeX and here.
+    if (isOnlyDefinitions(source)) return "";
+    const converted = texToOmml(ctx.equations.tex.get(node) ?? source, { display: ownParagraph, macros: ctx.equations.macros });
     if (converted.ok) {
       ctx.counts.equations += 1;
       for (const note of converted.notes) report(ctx, node, DiagnosticCode.RENDER_EQUATION_CONVERTED, `In an equation: ${note}.`, "info");

@@ -12,6 +12,6 @@ Inline ![small](pic.png) image.
 
 <img src="pic.png" width="120" alt="html img">
 
-![data](data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAAEklEQVR4nGP4z8CABzGMSjNgCRYAt8pjnQuW8k0AAAAASUVORK5CYII=)
+![data](data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAAE0lEQVR4nGP4z8CAB+GT+z9ypQG3ymOdJh6tQAAAAABJRU5ErkJggg==)
 
 [img]: pic.png

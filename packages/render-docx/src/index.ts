@@ -15,6 +15,7 @@
  * role gets, `package-parts` keeps the file consistent, `blocks`, `inline`, `tables`, `images`
  * and `notes` write the content, and `context` holds what they share.
  */
+import { documentEquations } from "@markforge/math";
 import { DiagnosticBag, DiagnosticCode, visit, textContent, type AnyNode, type MarkForgeDocument } from "@markforge/ir";
 import { OpcPackage, Part, parseXml, serializeElement } from "@markforge/ooxml";
 import { append, closeWithParagraph, renderBlocks, serialize, tableOfContents, type Block, type Flow } from "./blocks.js";
@@ -78,7 +79,16 @@ export function renderDocx(doc: MarkForgeDocument, options: DocxRenderOptions = 
   const area = textArea(section);
   const body = doc.body as unknown as AnyNode;
   const numberingPath = pkg.partOfKind("numbering");
+  const headings: AnyNode[] = [];
+  const equations: { key: AnyNode; value: string; display: boolean }[] = [];
+  visit(body, (node) => {
+    if (node.type === "heading") headings.push(node);
+    if ((node.type === "math" || node.type === "inlineMath") && typeof node["value"] === "string") {
+      equations.push({ key: node, value: node["value"], display: node.type === "math" || node["display"] === true });
+    }
+  });
   const ctx: RenderContext = {
+    equations: documentEquations(equations),
     doc, pkg, diagnostics, area, styles,
     revisionMode: options.revisionMode ?? "clean",
     numbering: new NumberingTable(numberingPath === undefined ? undefined : pkg.xml(numberingPath)),
@@ -87,10 +97,6 @@ export function renderDocx(doc: MarkForgeDocument, options: DocxRenderOptions = 
     nextDrawing: 1, nextRevision: 1, nextCode: 1,
     counts: { equations: 0, equationsAsText: 0, comments: 0, controlCharacters: 0 },
   };
-  const headings: AnyNode[] = [];
-  visit(body, (node) => {
-    if (node.type === "heading") headings.push(node);
-  });
   indexHeadings(headings, ctx);
 
   const blocks = closeWithParagraph(renderBody(body, options, ctx), ctx).map((b) => serialize(b, ctx)).join("");

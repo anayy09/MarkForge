@@ -5,6 +5,7 @@
  * nobody asked for would be a surprise. Numbers appear once the document contains a `\label`:
  * that is the author saying equations are referred to by number.
  */
+import { collectMacros } from "./definitions.js";
 import { splitRows } from "./tex-scan.js";
 
 export interface EquationSource {
@@ -58,6 +59,21 @@ export function resolveEquations(equations: readonly EquationSource[]): Resolved
   });
 
   return { values: numbered.map((v) => replaceReferences(v, labels, (text) => `\\text{${text}}`)), labels };
+}
+
+/** What the equations of one document share. */
+export interface DocumentEquations<K> {
+  /** A command defined in one equation holds in all. */
+  macros: Record<string, string>;
+  labels: Record<string, string>;
+  /** TeX by equation, with labels and references turned into numbers. */
+  tex: Map<K, string>;
+}
+
+/** Reads every equation of a document at once, in order. `key` is whatever the caller looks them up by. */
+export function documentEquations<K>(equations: readonly (EquationSource & { key: K })[]): DocumentEquations<K> {
+  const { values, labels } = resolveEquations(equations);
+  return { macros: collectMacros(equations.map((e) => e.value)), labels, tex: new Map(equations.map((e, i) => [e.key, values[i]!])) };
 }
 
 /** Replaces `\ref` and `\eqref` whose label is known. In prose, `wrap` is not needed. */

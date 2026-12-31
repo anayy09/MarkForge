@@ -22,7 +22,7 @@ import {
   type Resource,
 } from "@markforge/ir";
 import { isUnsafeUrl, sanitizeHtml } from "@markforge/adapters-html";
-import { collectMacros, isOnlyDefinitions, ommlToTex, replaceReferences, resolveEquations, texToMathml } from "@markforge/math";
+import { documentEquations, isOnlyDefinitions, ommlToTex, replaceReferences, texToMathml, type DocumentEquations } from "@markforge/math";
 
 export { DEFAULT_STYLESHEET } from "./stylesheet.js";
 
@@ -120,7 +120,7 @@ interface Ctx {
   /** Address of every heading, worked out first because a table of contents comes before them. */
   slugs: Map<AnyNode, string>;
   notes: Map<string, Note>;
-  equations: Equations;
+  equations: DocumentEquations<AnyNode>;
   removedHtml: Set<string>;
   comments: number;
   blockedLinks: number;
@@ -133,23 +133,14 @@ function context(nodes: AnyNode[], diagnostics: DiagnosticBag, headingIds: boole
   return { diagnostics, headingIds, resources, slugs, notes: numberNotes(root), equations: readEquations(root), removedHtml: new Set(), comments: 0, blockedLinks: 0 };
 }
 
-/** What equations share: commands defined in one hold in all, and a label in one is a number in others. */
-interface Equations {
-  macros: Record<string, string>;
-  labels: Record<string, string>;
-  /** TeX with its labels turned into numbers. */
-  resolved: Map<AnyNode, string>;
-}
-
-function readEquations(root: AnyNode): Equations {
-  const nodes: AnyNode[] = [];
+function readEquations(root: AnyNode): DocumentEquations<AnyNode> {
+  const equations: { key: AnyNode; value: string; display: boolean }[] = [];
   visit(root, (n) => {
-    if ((n.type === "math" || n.type === "inlineMath") && typeof n["value"] === "string") nodes.push(n);
+    if ((n.type === "math" || n.type === "inlineMath") && typeof n["value"] === "string") {
+      equations.push({ key: n, value: n["value"], display: n.type === "math" || n["display"] === true });
+    }
   });
-  if (nodes.length === 0) return { macros: {}, labels: {}, resolved: new Map() };
-  const sources = nodes.map((n) => ({ value: n["value"] as string, display: n.type === "math" || n["display"] === true }));
-  const { values, labels } = resolveEquations(sources);
-  return { macros: collectMacros(sources.map((s) => s.value)), labels, resolved: new Map(nodes.map((n, i) => [n, values[i]!])) };
+  return documentEquations(equations);
 }
 
 /** Numbers notes in the order a reader meets them. A note nobody cites still has text, so it goes last. */
@@ -294,7 +285,7 @@ function renderNode(node: AnyNode, ctx: Ctx): string {
       const tex = String(node["value"] ?? "");
       // TeX prints nothing for a block that only defines commands.
       if (isOnlyDefinitions(tex)) return "";
-      return `<div class="math math-display">${renderMath(tex, true, ctx, ctx.equations.resolved.get(node))}</div>`;
+      return `<div class="math math-display">${renderMath(tex, true, ctx, ctx.equations.tex.get(node))}</div>`;
     }
 
     case "equationBlock": {
@@ -519,7 +510,7 @@ function renderInlineNode(n: AnyNode, ctx: Ctx): string {
     case "superscript": return `<sup>${kids()}</sup>`;
     case "smallCaps": return `<span style="font-variant: small-caps">${kids()}</span>`;
     case "inlineCode": return `<code>${escapeText(String(n["value"] ?? ""))}</code>`;
-    case "inlineMath": return renderMath(String(n["value"] ?? ""), n["display"] === true, ctx, ctx.equations.resolved.get(n));
+    case "inlineMath": return renderMath(String(n["value"] ?? ""), n["display"] === true, ctx, ctx.equations.tex.get(n));
     case "break": return "<br>\n";
     case "link": {
       const url = String(n["url"] ?? "");

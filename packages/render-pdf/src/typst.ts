@@ -13,7 +13,7 @@ import {
   type DiagnosticCodeValue,
   type MarkForgeDocument,
 } from "@markforge/ir";
-import { collectMacros, isOnlyDefinitions, ommlToTex, replaceReferences, resolveEquations, texToTypst } from "@markforge/math";
+import { documentEquations, isOnlyDefinitions, ommlToTex, replaceReferences, texToTypst } from "@markforge/math";
 import { array, call, labelled, sequence, str } from "./code.js";
 import { drawPicture, fitted, readPicture, type Picture } from "./images.js";
 import { ALERTS, LOOK, PAGE } from "./look.js";
@@ -114,7 +114,7 @@ class Writer {
   readonly pictures = new Map<string, { name: string; picture: Picture }>();
   equationCount = 0;
 
-  private readonly equations = new Map<AnyNode, string>();
+  private readonly equations: Map<AnyNode, string>;
   private readonly macros: Record<string, string>;
   private readonly equationLabels: Record<string, string>;
   /** Node to the label Typst knows it by, for headings and whatever a reference points to. */
@@ -140,27 +140,27 @@ class Writer {
     private readonly doc: MarkForgeDocument,
     private readonly rejected: ReadonlySet<string>,
   ) {
-    const equations: { node: AnyNode; value: string; display: boolean }[] = [];
+    const equations: { key: AnyNode; value: string; display: boolean }[] = [];
     const wanted = new Set<string>();
     const slug = createSlugger();
     const targets: AnyNode[] = [];
     visit(this.root, (n) => {
       if (n.type === "math" || n.type === "inlineMath") {
-        equations.push({ node: n, value: text(n, "value"), display: n.type === "math" || n["display"] === true });
+        equations.push({ key: n, value: text(n, "value"), display: n.type === "math" || n["display"] === true });
       }
       if (n.type === "equationBlock") {
         const source = text(n, "source");
         const read = n["notation"] === "tex" ? { ok: true as const, value: source } : ommlToTex(source);
-        if (read.ok) equations.push({ node: n, value: read.value, display: true });
+        if (read.ok) equations.push({ key: n, value: read.value, display: true });
       }
       if (n.type === "footnoteDefinition") this.footnotes.set(text(n, "identifier"), n);
       if (n.type === "crossReference") wanted.add(text(n, "targetId"));
       targets.push(n);
     });
-    this.macros = collectMacros(equations.map((e) => e.value));
-    const resolved = resolveEquations(equations);
-    equations.forEach((e, i) => this.equations.set(e.node, resolved.values[i]!));
-    this.equationLabels = resolved.labels;
+    const shared = documentEquations(equations);
+    this.macros = shared.macros;
+    this.equations = shared.tex;
+    this.equationLabels = shared.labels;
 
     for (const n of targets) {
       const isHeading = n.type === "heading";
