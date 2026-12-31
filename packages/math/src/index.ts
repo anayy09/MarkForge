@@ -44,7 +44,10 @@ export function texToOmml(tex: string, options: MathOptions = {}): MathResult {
 /** Accepts `m:oMath` or `m:oMathPara`, as an element or as markup. */
 export function ommlToTex(omml: XmlElement | string): MathResult {
   try {
-    const { tex, notes } = readOmml(omml);
+    const read = readOmml(omml);
+    const { notes } = read;
+    // Nothing stands before the first script, so it needs no empty base to hold on to: `H$_2$O`.
+    const tex = read.tex.replace(/^\{\}(?=[_^])/, "");
     if (tex.trim() === "") return { ok: false, reason: "the equation is empty" };
     // Reading it back is the only proof that a viewer will show it instead of an error.
     const check = texToMathMl(tex, { display: true });

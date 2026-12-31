@@ -215,7 +215,7 @@ function inlineMath(node: AnyNode, info: Info): string {
   const value = String(node["value"] ?? "").replace(/\s*\n\s*/g, " ").trim();
   if (node["display"] === true) return `$$${value}$$`;
   const plain =
-    !/[A-Za-z0-9$\\]/.test(info.before.slice(-1)) && !/[\d$]/.test(info.after.slice(0, 1)) &&
+    (!/[A-Za-z0-9$\\]/.test(info.before.slice(-1)) || (/^[_^]/.test(value) && /[A-Za-z0-9]/.test(info.before.slice(-1)))) && !/[\d$]/.test(info.after.slice(0, 1)) &&
     !/[`]|\]\(|(?<!\\)\$|[/:,;-]$|^\d[\d.,]*[KMBkmb]?\s+[A-Za-z]{2}/.test(value);
   return plain || value.includes("`") ? `$${value}$` : `$\`${value}\`$`;
 }
