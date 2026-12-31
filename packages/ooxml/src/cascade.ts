@@ -39,9 +39,11 @@ import {
   childNamed,
   childrenNamed,
   intVal,
+  table,
   val,
   type XmlElement,
 } from "./xml.js";
+import { clampLevel } from "./numbering.js";
 
 /** Half-points to points. OOXML stores font size as `w:sz` in half-points. */
 const halfPointsToPt = (n: number): number => n / 2;
@@ -70,9 +72,11 @@ export function resolveThemeFont(name: string | undefined, theme: ThemeFonts): s
   if (!name) return undefined;
   switch (name) {
     case "+mj-lt":
+    case "majorAscii":
     case "majorHAnsi":
       return theme.majorLatin ?? name;
     case "+mn-lt":
+    case "minorAscii":
     case "minorHAnsi":
       return theme.minorLatin ?? name;
     case "+mj-ea":
@@ -119,6 +123,11 @@ function findDescendant(el: XmlElement, local: string): XmlElement | undefined {
   return undefined;
 }
 
+const ALIGNMENTS = table<NonNullable<NonNullable<StyleEvidence["paragraph"]>["alignment"]>>({
+  left: "left", start: "left", center: "center",
+  right: "right", end: "right", both: "justify", justify: "justify",
+});
+
 /**
  * Reads `w:pPr` and `w:rPr` into schema-shaped evidence. Absent properties stay
  * absent — an unset value must not overwrite an inherited one.
@@ -140,11 +149,7 @@ export function readProperties(
   if (pPr) {
     const jc = val(childNamed(pPr, "jc"));
     if (jc) {
-      const map: Record<string, NonNullable<StyleEvidence["paragraph"]>["alignment"]> = {
-        left: "left", start: "left", center: "center",
-        right: "right", end: "right", both: "justify", justify: "justify",
-      };
-      const mapped = map[jc];
+      const mapped = ALIGNMENTS[jc];
       if (mapped) paragraph.alignment = mapped;
     }
 
@@ -195,21 +200,24 @@ export function readProperties(
     }
 
     const outline = intVal(childNamed(pPr, "outlineLvl"));
-    if (outline !== undefined) outlineLevel = outline;
+    // 9 is Word's "body text", and the most the attribute may hold.
+    if (outline !== undefined) outlineLevel = Math.min(9, Math.max(0, outline));
 
     const numPr = childNamed(pPr, "numPr");
     if (numPr) {
       const numId = val(childNamed(numPr, "numId"));
       const ilvl = intVal(childNamed(numPr, "ilvl"));
       if (numId !== undefined) numbering.numId = numId;
-      if (ilvl !== undefined) numbering.ilvl = ilvl;
+      if (ilvl !== undefined) numbering.ilvl = clampLevel(ilvl);
     }
   }
 
   if (rPr) {
     const rFonts = childNamed(rPr, "rFonts");
     if (rFonts) {
-      const ascii = attr(rFonts, "ascii") ?? attr(rFonts, "hAnsi") ?? attr(rFonts, "cs");
+      // A theme attribute beats the name beside it. Word writes both when a font is replaced.
+      const ascii =
+        attr(rFonts, "asciiTheme") ?? attr(rFonts, "ascii") ?? attr(rFonts, "hAnsi") ?? attr(rFonts, "cs");
       if (ascii !== undefined) font.family = ascii;
     }
     const sz = intVal(childNamed(rPr, "sz"));
@@ -222,7 +230,7 @@ export function readProperties(
     if (b !== undefined) font.weight = b ? 700 : 400;
     const i = boolVal(childNamed(rPr, "i"));
     if (i !== undefined) font.italic = i;
-    const strike = boolVal(childNamed(rPr, "strike"));
+    const strike = boolVal(childNamed(rPr, "strike")) ?? boolVal(childNamed(rPr, "dstrike"));
     if (strike !== undefined) font.strike = strike;
     const caps = boolVal(childNamed(rPr, "caps"));
     if (caps !== undefined) font.allCaps = caps;
@@ -240,7 +248,7 @@ export function readProperties(
     else {
       const shd = childNamed(rPr, "shd");
       const fill = shd ? attr(shd, "fill") : undefined;
-      if (fill !== undefined && fill !== "auto") font.highlight = fill;
+      if (fill !== undefined && isColoured(fill)) font.highlight = fill;
     }
   }
 
@@ -250,6 +258,16 @@ export function readProperties(
   if (Object.keys(numbering).length) out.numbering = numbering;
   if (outlineLevel !== undefined) out.outlineLevel = outlineLevel;
   return out;
+}
+
+/**
+ * True for shading a reader would call a highlight. White is how Google Docs says "none", and
+ * a pale grey is how code snippets and pasted web text look, not something the author marked.
+ */
+function isColoured(fill: string): boolean {
+  if (!/^[0-9a-f]{6}$/i.test(fill)) return false;
+  const channels = [0, 2, 4].map((i) => Number.parseInt(fill.slice(i, i + 2), 16));
+  return Math.max(...channels) - Math.min(...channels) >= 0x20;
 }
 
 /**
@@ -392,7 +410,8 @@ export function resolveStyle(input: CascadeInput, req: ResolveRequest): Resolved
   if (merged.font?.family) {
     const resolved = resolveThemeFont(merged.font.family, input.theme);
     if (resolved !== undefined) {
-      if (resolved.startsWith("+")) unresolvedThemeFont = true;
+      const unresolved = resolved.startsWith("+") || /^m(ajor|inor)(Ascii|HAnsi|EastAsia|Bidi)$/.test(resolved);
+      if (unresolved) unresolvedThemeFont = true;
       merged.font = { ...merged.font, family: resolved };
     }
   }
@@ -436,7 +455,7 @@ export function parseDocDefaults(stylesRoot: XmlElement | undefined): PartialEvi
 
 /** Parses `styles.xml` into style definitions keyed by styleId. */
 export function parseStyles(stylesRoot: XmlElement | undefined): Record<string, StyleDefinition> {
-  const out: Record<string, StyleDefinition> = {};
+  const out = table<StyleDefinition>();
   if (!stylesRoot) return out;
   for (const style of childrenNamed(stylesRoot, "style")) {
     const styleId = attr(style, "styleId");

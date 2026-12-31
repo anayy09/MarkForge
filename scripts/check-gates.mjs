@@ -149,6 +149,11 @@ const GATES = [
     seenToFail: { control: true, commit: "dadcb35", what: "the annotation search found its own annotation, and a wrong MF-PDF-0004 sat under it" },
   },
   {
+    script: "scripts/check-docx-integrity.mjs",
+    asserts: "Every DOCX written from the Markdown fixtures, with and without a reference document, obeys the package rules Word enforces, and no word of an edge case disappears without a diagnostic",
+    seenToFail: { control: true, commit: "7420338", what: "191 faults in 25 inputs, among them every file made with a shipped template" },
+  },
+  {
     script: "scripts/check-merge-predicate.mjs",
     asserts: "CORPUS §2.14.1's merge predicate agrees with every corpus answer key, and a known-true restatement is not called different facts",
     seenToFail: { control: true, commit: "dadcb35", what: "the first implementation called a known-true restatement different facts" },
@@ -214,7 +219,7 @@ const GATES = [
   },
   {
     script: "scripts/check-flavor-distinctness.mjs",
-    asserts: "SPEC §4.1's seven flavour presets produce seven byte-distinct renders of one construct-dense document, and CommonMark reports the footnote it cannot express (ADR-0021)",
+    asserts: "Each of SPEC §4.1's flavour presets renders one construct-dense document in a way no other does, and CommonMark reports the footnote it cannot express (ADR-0021)",
     seenToFail: {
       control: true,
       what: "its first runs found strong:'**' illegal, a block math node degraded to an inline node collapsing a whole document onto one line, a capability check reached by every label in a shared case group, and three presets tying because the adapter never produced an admonition at all",
@@ -272,7 +277,7 @@ const GATES = [
   {
     script: "scripts/fetch-ocr-assets.mjs",
     kind: "fetch",
-    asserts: "Not a gate. Downloads tesseract language data and the found scan so the fidelity job measures the set the committed baselines describe",
+    asserts: "Not a gate. Downloads tesseract language data so the fidelity job measures the set the committed baselines describe",
     seenToFail: { notAGate: true },
   },
 ];

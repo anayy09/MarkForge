@@ -32,6 +32,17 @@ export function isText(n: XmlNode): n is { text: string } {
   return (n as { text: string }).text !== undefined;
 }
 
+/**
+ * A table keyed by text from a document.
+ *
+ * An ordinary object already has a `constructor` and a `__proto__`. A file that uses those words
+ * as an id would read the first as an entry and write through the second into every object of the
+ * process, where the next conversion finds it. This one starts with nothing.
+ */
+export function table<T>(entries: Readonly<Record<string, T>> = {}): Record<string, T> {
+  return Object.assign(Object.create(null) as Record<string, T>, entries);
+}
+
 const PREDEFINED: Record<string, string> = {
   lt: "<",
   gt: ">",
@@ -58,17 +69,30 @@ export function decodeEntities(s: string): string {
       const cp = Number.parseInt(body.slice(1), 10);
       return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : whole;
     }
-    return PREDEFINED[body] ?? whole;
+    return Object.hasOwn(PREDEFINED, body) ? PREDEFINED[body]! : whole;
   });
 }
 
+/**
+ * Escapes text for an XML part, and drops the characters XML 1.0 has no spelling for.
+ *
+ * They cannot be escaped either: a reference such as `&#27;` is as illegal as the raw byte, and
+ * one of them anywhere makes Word refuse the whole file. Pasted terminal output carries them.
+ */
 export function encodeEntities(s: string): string {
   return s
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, "")
+    // Half of a surrogate pair is not a character and has no UTF-8 form.
+    .replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, "\ufffd")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
 }
+
+/** Every walker over the tree recurses, so depth is capped where the tree is built. */
+const MAX_DEPTH = 512;
 
 /** Parses an XML document into a tree. Throws on malformed input. */
 export function parseXml(source: string): XmlElement {
@@ -128,8 +152,15 @@ export function parseXml(source: string): XmlElement {
     }
   };
 
+  let depth = 0;
   const parseElement = (): XmlElement => {
     if (source[i] !== "<") throw new Error("ooxml: expected element");
+    if (++depth > MAX_DEPTH) {
+      throw new Error(
+        `This file nests its content more than ${MAX_DEPTH} levels deep, which no real document ` +
+          `does. It was not opened because it may be damaged or made to cause harm.`,
+      );
+    }
     i++;
     const nameStart = i;
     while (i < n && !/[\s>/]/.test(source[i]!)) i++;
@@ -145,6 +176,7 @@ export function parseXml(source: string): XmlElement {
 
     if (source[i] === "/") {
       i += 2; // "/>"
+      depth -= 1;
       return element;
     }
     i++; // ">"
@@ -155,6 +187,7 @@ export function parseXml(source: string): XmlElement {
         const end = source.indexOf(">", i);
         if (end === -1) throw new Error("ooxml: unterminated close tag");
         i = end + 1;
+        depth -= 1;
         return element;
       }
       if (source.startsWith("<!--", i)) {

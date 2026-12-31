@@ -76,9 +76,9 @@ allows. `scripts/check-pdf-determinism.mjs` spawns a real second process rather 
 twice in one, because the same-process comparison passes either way and would have proved
 nothing.
 
-**The escaping argument held.** This ADR rejected LaTeX partly because escaping arbitrary
-document text into it is an unbounded source of silent corruption. Typst's set is nine
-characters and `esc` in `typst.ts` handles all of them; no fixture needed a special case.
+**The escaping argument did not hold as first written.** This ADR rejected LaTeX partly because
+escaping arbitrary document text into it is an unbounded source of silent corruption, and claimed
+that Typst's set is nine characters. It is not. See *Text is an argument, not markup* below.
 
 **The narrow `compile(source, fonts) → bytes` interface this ADR made a requirement is the
 seam that made the package browser-capable.** With the compiler injected rather than imported,
@@ -112,6 +112,37 @@ claim this ADR's *Consequences* flagged.
 > and no tagged spans — bold is a different font, a table is ruled lines. Both are the
 > measured cost of ADR-0012's struck table-recovery clause (OPEN_QUESTIONS §7af) rather than a
 > defect in this renderer. The floor is `nested-restarting-lists.md` at 16.5%.
+
+## Text is an argument, not markup, 2026-12-31
+
+The renderer used to write Typst markup and escape nine characters. A security review found that
+markup has more ways to be code than a list of characters covers. An ordinary sentence with
+`` `foo`(bar) `` passed an argument and stopped the PDF. Everything after `//` was deleted. A crafted
+Markdown file printed the contents of files in the working folder.
+
+The body is now Typst code, and every word of a document is a string literal in it. Inside a string
+only the backslash and the quote mean anything, so there is no list to complete. Equations are the one
+exception, and their writer leaves nothing bare except single letters and plain numbers (ADR-0023).
+`packages/render-pdf/test/document-text.test.ts` compiles text chosen to be code, and random text, and
+compares what the page says with what the document says.
+
+Two more locks stand behind that one. The Node compiler's workspace is a path that cannot exist, so it
+can read no file. And because the binding cannot be told to stay off the network, source that asks for
+a package, a file or an evaluation outside a string is refused before it is compiled.
+
+**One failure costs one thing.** The document is compiled once. Only if that fails are its equations
+and pictures tried in halves, and each that fails is shown as its source or its description. In the
+usual case this adds nothing.
+
+**Pictures travel inside the source, as base64 in an SVG.** Typst's own way of taking bytes, an array of
+numbers, needed 700 MB of memory for 5 MB of photos. Giving the compiler files would have added a second
+interface to both bindings.
+
+**The fonts are named as fallbacks for each other.** The binding searches the machine's fonts for a
+missing character and has no switch to stop it, whatever the *Decision* above says about
+`--ignore-system-fonts`. Listing all shipped fonts for text means arrows, check boxes and Arabic no
+longer reach the machine. Libertinus Math was added for equations. Characters no shipped font has,
+Chinese and emoji among them, are reported.
 
 ## Consequences
 

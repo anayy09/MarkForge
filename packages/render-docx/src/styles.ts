@@ -58,6 +58,66 @@ export const PANDOC_STYLES = {
 
 export type StyleRole = keyof typeof PANDOC_STYLES;
 
+/**
+ * What a style is called when it is not called what Pandoc calls it.
+ *
+ * A Word user's own template has "Quote" and "List Bullet", not "Block Text" and "Compact", and
+ * the template's look is the reason it was supplied: these are tried before a style is added.
+ * Roles with no Pandoc name at all are ours, for things Pandoc has no style for.
+ */
+const OTHER_NAMES: Record<string, readonly string[]> = {
+  paragraph: ["Normal"],
+  blockquote: ["Quote"],
+  code: ["Code", "Code Block", "HTML Preformatted"],
+  inlineCode: ["HTML Code"],
+  link: ["Internet Link"],
+  table: ["Table Grid"],
+  "caption:table": ["Caption"],
+  "caption:figure": ["Caption"],
+  "list:unordered": ["List Bullet", "List Paragraph", "Compact"],
+  "list:ordered": ["List Number", "List Paragraph", "Compact"],
+  // A paragraph of an item after its first. Never "List Bullet": that style brings its own
+  // bullet, and this paragraph must not have one.
+  "list:continuation": ["List Continue", "List Paragraph", "Compact"],
+  tableCell: ["Table Text"],
+  "tableCell:small": ["Table Text Small"],
+  "tableCell:tiny": ["Table Text Tiny"],
+  tableHeaderCell: ["Table Heading"],
+  tableSeparator: ["Table Separator"],
+  thematicBreak: ["Horizontal Rule"],
+  endnoteText: ["Endnote Text", "Footnote Text"],
+  endnoteReference: ["Endnote Reference", "Footnote Reference"],
+  "admonition:note": ["Callout Note"],
+  "admonition:tip": ["Callout Tip"],
+  "admonition:important": ["Callout Important"],
+  "admonition:warning": ["Callout Warning"],
+  "admonition:caution": ["Callout Caution"],
+  "admonition:custom": ["Callout"],
+  admonitionLabel: ["Callout Label"],
+  header: ["Header"],
+  footer: ["Footer"],
+  ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => [`toc:${n}`, [`TOC ${n}`]])),
+};
+
+/** The names to look for, best first. */
+export function namesForRole(role: string): string[] {
+  const pandoc = (PANDOC_STYLES as Record<string, string>)[role];
+  return [...(pandoc === undefined ? [] : [pandoc]), ...(OTHER_NAMES[role] ?? [])];
+}
+
+const CHARACTER_ROLES = new Set([
+  "inlineCode", "footnoteReference", "endnoteReference", "link", "sectionNumber",
+  "defaultParagraphFont", "admonitionLabel",
+]);
+
+export type StyleKind = "paragraph" | "character" | "table";
+
+/** A style of the wrong kind is no use: Word ignores a paragraph style named on a run. */
+export function kindForRole(role: string): StyleKind {
+  if (role === "table") return "table";
+  return CHARACTER_ROLES.has(role) ? "character" : "paragraph";
+}
+
 /** Every Pandoc style name, for coverage reporting. */
 export const ALL_PANDOC_STYLE_NAMES: readonly string[] = Object.freeze(
   [...new Set(Object.values(PANDOC_STYLES))].sort(),
@@ -66,13 +126,15 @@ export const ALL_PANDOC_STYLE_NAMES: readonly string[] = Object.freeze(
 export interface AvailableStyle {
   styleId: string;
   name: string;
+  /** Absent means unknown, which matches any role. */
+  kind?: string;
 }
 
 export interface StyleResolution {
   /** The `w:styleId` to write into `w:pStyle`, or undefined if none matched. */
   styleId: string | undefined;
   /** How it was found, for diagnostics. */
-  via: "styleMap" | "pandocName" | "styleId" | "synthesized" | "none";
+  via: "styleMap" | "pandocName" | "wordName" | "none";
   /** The name that was looked for, for the diagnostic when nothing matched. */
   wanted: string;
 }
@@ -88,17 +150,22 @@ export interface StyleResolution {
  *      stores a compressed *id* ("BodyTextIndent"). Requiring the user to know
  *      which is which would be a trap, and the two namespaces do not collide in
  *      practice.
- *   3. The Pandoc name for the role, matched the same way.
- *   4. Nothing — the caller decides whether to synthesize or fail.
+ *   3. The Pandoc name for the role, matched the same way, then Word's own names for it.
+ *   4. Nothing: the caller decides whether to synthesize or fail.
+ *
+ * Only a style of the right kind counts, so a character style called "Code" is not used for a
+ * code block.
  */
 export function resolveStyle(
   role: string,
   styleMap: Record<string, string>,
   available: AvailableStyle[],
 ): StyleResolution {
+  const kind = kindForRole(role);
   const byName = new Map<string, string>();
   const byId = new Map<string, string>();
   for (const s of available) {
+    if (s.kind !== undefined && s.kind !== kind) continue;
     byName.set(s.name.toLowerCase(), s.styleId);
     byId.set(s.styleId.toLowerCase(), s.styleId);
   }
@@ -112,14 +179,12 @@ export function resolveStyle(
     return { styleId: undefined, via: "none", wanted: override };
   }
 
-  const pandocName = (PANDOC_STYLES as Record<string, string>)[role];
-  if (pandocName !== undefined) {
-    const hit = byName.get(pandocName.toLowerCase()) ?? byId.get(pandocName.replace(/\s+/g, "").toLowerCase());
-    if (hit) return { styleId: hit, via: "pandocName", wanted: pandocName };
-    return { styleId: undefined, via: "none", wanted: pandocName };
+  const names = namesForRole(role);
+  for (const [i, name] of names.entries()) {
+    const hit = byName.get(name.toLowerCase()) ?? byId.get(name.replace(/\s+/g, "").toLowerCase());
+    if (hit) return { styleId: hit, via: i === 0 ? "pandocName" : "wordName", wanted: name };
   }
-
-  return { styleId: undefined, via: "none", wanted: role };
+  return { styleId: undefined, via: "none", wanted: names[0] ?? role };
 }
 
 export interface CoverageReport {

@@ -52,8 +52,13 @@ export function base32lower(bytes: Uint8Array): string {
  * on whichever platform CI did not run. One implementation cannot disagree with itself.
  */
 const utf8 = new TextEncoder();
-const hex = (bytes: Uint8Array): string =>
-  Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+const HEX = Array.from({ length: 256 }, (_, b) => b.toString(16).padStart(2, "0"));
+/** Runs once per node, so it was a fifth of the time a long document took. */
+const hex = (bytes: Uint8Array): string => {
+  let out = "";
+  for (let i = 0; i < bytes.length; i++) out += HEX[bytes[i]!]!;
+  return out;
+};
 
 export function sha256Hex(input: string | Uint8Array): string {
   return hex(sha256(typeof input === "string" ? utf8.encode(input) : input));
@@ -127,7 +132,8 @@ export function assignIds(root: NodeLike): number {
   const visit = (node: NodeLike): string => {
     const childIds = childrenOf(node).map(visit);
     const digest = localDigest(node, childIds);
-    const prefix = "n_" + base32lower(hexToBytes(digest)).slice(0, 20);
+    // Twenty letters carry 100 bits, which is all of the first 13 bytes that is needed.
+    const prefix = "n_" + base32lower(hexToBytes(digest.slice(0, 26))).slice(0, 20);
     const occurrence = occurrences.get(prefix) ?? 0;
     occurrences.set(prefix, occurrence + 1);
     const id = `${prefix}:${occurrence}`;

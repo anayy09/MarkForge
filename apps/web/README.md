@@ -1,6 +1,6 @@
 # @markforge/web
 
-The browser workbench. Three routes: a landing page, `/compile`, and `/forge`.
+The website. Three routes: a home page, `/forge` (the converter), and `/compile`.
 
 `/fidelity` was removed on 2026-08-02. It rendered the committed baselines as a browsable
 explorer, and nobody arrived at it with a task: the numbers are evidence for the claims the
@@ -15,9 +15,11 @@ byte-identical output. This app does not add a fifth implementation to that list
 **same artifact** the gate measures.
 
 `scripts/prepare-assets.mjs` calls `buildBrowserBundle()` and `buildBrowserPdfBundle()` from
-`scripts/lib/browser-bundle.mjs` (the functions the gate itself calls) and writes the IIFEs
-into `public/markforge/`. The page loads them with a `<script>` tag and reads
-`window.MarkForge`.
+`scripts/lib/browser-bundle.mjs` (the functions the gate itself calls) and writes the IIFEs into
+`public/markforge/a/`. A Web Worker (`src/worker/engine-worker.ts`) loads them with
+`importScripts`, so a long conversion never blocks the page. `src/lib/engine.ts` is the page's side
+of it: one request at a time, a time limit, and an `AbortSignal` that stops a conversion by ending
+the worker, because synchronous code cannot be interrupted any other way.
 
 The alternative was importing `@markforge/browser` and letting Next resolve it. That was
 rejected: `browser-bundle.mjs:51` builds with esbuild `conditions: ["worker"]` because under
@@ -33,7 +35,6 @@ forever. Loading the gate's own artifact makes the question not arise.
 | --- | :-: | :-: |
 | md, docx, html read and write | yes | no |
 | PDF write, via Typst WASM | yes | no |
-| `fmt`, IR inspection | yes | no |
 | The Agent Context Compiler (SPEC §10) | yes | no |
 | PDF, PPTX, XLSX read | no | `/api/read` |
 | OCR, the model layer | no | no, refused by name |
@@ -49,9 +50,26 @@ The model layer stays out, so a browser compile is exactly a `--no-llm` run: ded
 compares but never merges, because SPEC §10.4 needs a model to adjudicate and
 `docs/AGENTIFY.md` records that cosine alone cannot make that call.
 
-`/api/read` returns the parsed and inferred IR rather than rendered bytes, so the client does
-the render half through the parity-gated bundle. Nothing is uploaded without an explicit
-confirmation naming what is sent and what is kept.
+`/api/read` only reads: it returns the document, and the browser does everything after that with
+`finishInBrowser` from the parity-gated bundle. Reading runs in a process of its own that is ended when it takes
+too long (`src/server/`, built into `.generated/` by `scripts/build-read-worker.mjs`). Nothing is uploaded without an explicit
+confirmation naming what is sent and what is kept. The route answers only this site's own page, and
+checks size and rate before it reads a body (`src/lib/read-guard.ts`).
+
+## Previews and headers
+
+Every document is drawn in `<iframe sandbox srcdoc>` with a policy of its own that allows no script
+and no request (`src/lib/preview.ts`). Documents are never put into the page's own DOM. The Word
+preview is `docx-preview` reading the finished file, built detached and shown in the same frame.
+Pictures on the web load only after the user agrees. The site's own headers are in
+`next.config.ts`, with the reason for each loosened rule.
+
+## What is remembered
+
+The draft and the options are in `localStorage` and the user's style file is in IndexedDB
+(`src/lib/storage.ts`), all on the device. "Report a problem" shows the text it will put in a GitHub
+issue, which holds the version, the formats and the notice codes and never a message, because a
+message can quote the document.
 
 ## Generated assets
 
@@ -62,12 +80,10 @@ anywhere.
 
 | File | What it is |
 | --- | --- |
-| `markforge.js` | The eager browser bundle, 1,035 KB |
-| `markforge-pdf.js` | The deferred PDF chunk, 361 KB |
-| `typst.wasm` | The Typst compiler, 27 MB, fetched only when a user asks for a PDF |
-| `fonts/` | The five shipped faces plus a manifest |
+| `a/` | The engine, the worker, the PDF parts and the fonts, each with a hash of its content in its name |
+| `assets.json` | Those names. `next.config.ts` compiles them into the page |
 | `samples/` | Demo documents copied out of `fixtures/` |
-| `flavors.json` | The seven presets and the renderer defaults, read from the built package |
+| `flavors.json` | The Markdown flavours and the renderer defaults, read from the built package |
 | `baselines.json` | The committed fidelity baselines, verbatim |
 | `examples.json` | Real conversions, run by the real engine |
 | `targets.json` | The 12 target profiles, resolved and schema-validated in Node |
@@ -92,6 +108,9 @@ pnpm build:web       # pnpm -w build, then prepare:assets, then next build
 pnpm dev:web         # prepare:assets, then next dev
 pnpm typecheck:web   # runs in `pnpm verify` and in CI
 ```
+
+Restart the dev server after running `prepare:assets` by hand: the hashed names are read once, when
+Next starts. Unit tests are in `test/` and run with the rest of the repository.
 
 `apps/web` is deliberately outside the `tsc -b` project graph in the root `tsconfig.json`:
 Next needs `noEmit`, and TypeScript rejects that alongside `composite`. It still extends
@@ -124,5 +143,5 @@ Two limits worth knowing before relying on the hosted instance:
   states it and the UI guards against it. The CLI and a self-hosted `markforge serve` have no
   such cap.
 - **`typst.wasm` is 27 MB uncompressed.** It sits behind an explicit action with the size
-  named beforehand, and is served `immutable` for a year. If a deployment target refuses a
+  named beforehand, and is served `immutable` for a year under its hashed name. If a deployment target refuses a
   static asset that large, serve it from a route handler with `Content-Encoding: br` instead.

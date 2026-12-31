@@ -16,6 +16,7 @@
 // them on.
 //
 //   node scripts/fetch-ocr-assets.mjs
+//   node scripts/fetch-ocr-assets.mjs eng.traineddata    only the file named
 //   node scripts/fetch-ocr-assets.mjs --check    exit 1 if assets are missing
 import { mkdirSync, writeFileSync, existsSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -54,8 +55,31 @@ const ASSETS = [
 
 const CHECK = process.argv.includes("--check");
 
+const named = process.argv.slice(2).filter((a) => !a.startsWith("--"));
+const unknown = named.filter((n) => !ASSETS.some((a) => a.name === n));
+if (unknown.length > 0) {
+  console.log(`FAIL  no such asset: ${unknown.join(", ")}. There are: ${ASSETS.map((a) => a.name).join(", ")}`);
+  process.exit(1);
+}
+const wanted = named.length > 0 ? ASSETS.filter((a) => named.includes(a.name)) : ASSETS;
+
+/** These sites are sometimes slow to answer, which says nothing about this repository. */
+async function download(url) {
+  for (const seconds of [5, 15, 30, undefined]) {
+    try {
+      const response = await fetch(url, { redirect: "follow" });
+      if (response.status < 500 || seconds === undefined) return response;
+      console.log(`  HTTP ${response.status}, trying again in ${seconds} s`);
+    } catch (error) {
+      if (seconds === undefined) throw error;
+      console.log(`  ${error.cause?.code ?? error.message}, trying again in ${seconds} s`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+  }
+}
+
 let missing = 0;
-for (const asset of ASSETS) {
+for (const asset of wanted) {
   const path = join(asset.dir, asset.name);
   if (existsSync(path) && statSync(path).size >= asset.minBytes) {
     console.log(`ok    ${asset.name} present (${(statSync(path).size / 1024 / 1024).toFixed(1)} MB)`);
@@ -68,7 +92,7 @@ for (const asset of ASSETS) {
   }
 
   console.log(`fetching ${asset.name} from ${asset.url}`);
-  const response = await fetch(asset.url, { redirect: "follow" });
+  const response = await download(asset.url);
   if (!response.ok) {
     console.log(`FAIL  ${asset.name}: HTTP ${response.status}`);
     process.exit(1);

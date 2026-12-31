@@ -146,32 +146,25 @@ describe("embedded HTML blocks in Markdown", () => {
     expect(diagnostics.all().map((d) => d.code)).toContain("MF-MD-0013");
   });
 
-  it("leaves an HTML comment alone, because that is how unknown nodes round-trip", () => {
-    const md = "<!-- markforge:unknown thing -->\n";
-    const { document } = parseMarkdown(md);
-    const types = new Set<string>();
-    const walk = (n: Record<string, unknown>): void => {
-      types.add(String(n["type"]));
-      for (const c of ((n["children"] as Record<string, unknown>[] | undefined) ?? [])) walk(c);
-    };
-    walk(document.body as unknown as Record<string, unknown>);
-    expect(types).toContain("html");
-    expect(types).not.toContain("table");
+  // The three below asserted the opposite until every raw HTML block was found to vanish from
+  // Word output, text included. What a reader sees is content; what they do not leaves no trace.
+  it("leaves nothing behind for an HTML comment", () => {
+    const { document } = parseMarkdown("before\n\n<!-- markforge:unknown thing -->\n\nafter\n");
+    const kids = (document.body as unknown as { children: { type: string }[] }).children;
+    expect(kids.map((k) => k.type)).toEqual(["paragraph", "paragraph"]);
   });
 
-  it("leaves an unbalanced HTML block alone rather than swallowing the document", () => {
-    // A CommonMark HTML block ends at a blank line, so this reaches mdast as three
-    // nodes. Parsing the opening fragment would pull the following content inside it.
-    const md = "<blockquote>\n\nA paragraph outside the fragment.\n\n</blockquote>\n";
+  it("puts Markdown between two HTML blocks inside the element they make", () => {
+    // A CommonMark HTML block ends at a blank line, so this reaches the reader as three nodes.
+    const md = "<blockquote>\n\nA paragraph in the fragment.\n\n</blockquote>\n\nOutside.\n";
     const { document } = parseMarkdown(md);
     const kids = (document.body as unknown as { children: { type: string }[] }).children;
-
-    expect(kids.map((k) => k.type)).toEqual(["html", "paragraph", "html"]);
+    expect(kids.map((k) => k.type)).toEqual(["blockquote", "paragraph"]);
   });
 
-  it("does not recover a div, which carries nothing worth recovering", () => {
+  it("reads the text in a div", () => {
     const { document } = parseMarkdown("<div><p>text</p></div>\n");
     const kids = (document.body as unknown as { children: { type: string }[] }).children;
-    expect(kids.map((k) => k.type)).toEqual(["html"]);
+    expect(kids.map((k) => k.type)).toEqual(["paragraph"]);
   });
 });

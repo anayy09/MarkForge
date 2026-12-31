@@ -99,7 +99,7 @@ if (phantom.length) {
 // mode cannot be named does not belong in the corpus, because nobody will know what
 // a regression on it means.
 for (const row of register.split("\n")) {
-  if (!/^\|\s*(md|docx|pdf|html|pptx|xlsx|expected|images|agentify)\//.test(row)) continue;
+  if (!/^\|\s*(md|docx|pdf|html|pptx|xlsx|expected|images|agentify|edge-cases|word)\//.test(row)) continue;
   const cells = row.split("|").map((c) => c.trim());
   const path = cells[1];
   const notes = cells[6] ?? "";

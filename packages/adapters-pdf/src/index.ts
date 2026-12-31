@@ -330,14 +330,25 @@ export async function readPdf(
     furnitureByPage.set(f.pageNumber, set);
   }
   if (furnitureLines.length > 0) {
-    diagnostics.info(
-      DiagnosticCode.PDF_NO_TEXT_LAYER,
-      `${furnitureLines.length} running header/footer line(s) across ${maxPages} page(s) ` +
-        `were routed to furniture rather than left in the body (ADR-0002). A repeated line ` +
-        `in the same band on at least half the pages is furniture; digits are masked first, ` +
-        `so "Page 3 of 12" and "Page 4 of 12" count as the same running footer.`,
-    );
+    const examples = [...new Set(furnitureLines.map((f) => f.text.trim()))].slice(0, 3);
+    diagnostics.add({
+      code: DiagnosticCode.PDF_RUNNING_LINES_OMITTED,
+      severity: "warning",
+      // Not lost: the lines are kept in the document model, outside the text.
+      lossy: false,
+      message:
+        `Page headers and footers were left out of the text: ${furnitureLines.length} line(s) that repeat ` +
+        `at the edge of the pages, such as ${examples.map((e) => `"${e}"`).join(", ")}.`,
+    });
   }
+  diagnostics.add({
+    code: DiagnosticCode.PDF_TEXT_ONLY,
+    severity: "warning",
+    lossy: false,
+    message:
+      "A PDF gives its text only. Pictures, bold and italic, links and table grids are not carried over, " +
+      "and headings and lists are worked out from the layout. Check the result against the PDF.",
+  });
 
   for (const { pageNumber, layout } of pages) {
     if (scannedSet.has(pageNumber)) {

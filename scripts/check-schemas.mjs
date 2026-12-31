@@ -151,7 +151,7 @@ if (compiled.config) {
   const example = {
     profile: "technical-documentation",
     strict: false,
-    markdown: { flavor: "gfm", headings: "atx", bullet: "-", emphasis: "_", strong: "*", fence: "`", fences: true, listIndent: "one", lineWidth: 0, lint: { config: ".markdownlint.jsonc", autofix: true, maxIterations: 8 } },
+    markdown: { flavor: "gfm", headings: "atx", bullet: "-", emphasis: "_", strong: "*", fence: "`", fences: true, listIndent: "one", lint: { config: ".markdownlint.jsonc", autofix: true, maxIterations: 8 } },
     whitespace: { emptyParagraphsToSpacing: true, collapseInteriorWhitespace: true, preserveHardBreaks: true, trimTrailing: true },
     docx: { referenceDoc: "./templates/technical.docx", styleMap: { "heading:1": "Heading 1", "admonition:warning": "Block Text" }, onMissingStyle: "warn", revisionMode: "clean" },
     pdf: { engine: "typst", theme: "./themes/technical.typ", fonts: [{ family: "Inter", files: ["./fonts/Inter.ttf"] }], standard: "pdf/a-3b", ignoreSystemFonts: true },

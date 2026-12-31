@@ -54,6 +54,7 @@ export type BlockContent =
   | EquationBlock
   | DescriptionList
   | TextBox
+  | TableOfContents
   | PageBreak
   | ColumnBreak
   | Slide
@@ -156,6 +157,14 @@ export type Image = NodeBase &
     resourceId?: ResourceId;
     alt?: string | null;
     title?: string | null;
+    /**
+     * Displayed width in CSS pixels (96 per inch), when the source states one. Absent means the picture's own size, which is on its Resource.
+     */
+    widthPx?: number;
+    /**
+     * Displayed height in CSS pixels (96 per inch), when the source states one. Absent means the picture's own size, which is on its Resource.
+     */
+    heightPx?: number;
   };
 export type Image1 =
   | {
@@ -215,6 +224,14 @@ export type FootnoteReference = NodeBase & {
 export type InlineMath = NodeBase & {
   type?: "inlineMath";
   value: string;
+  /**
+   * True for `$$...$$` or `\[...\]` written inside a paragraph: typeset as display maths, but still part of the sentence it sits in.
+   */
+  display?: boolean;
+  /**
+   * The Word equation markup this TeX was read from. Kept so that Word to Word writes back the author's own equation rather than a retypeset one. Not salient: two documents with the same TeX hold the same equation.
+   */
+  omml?: string;
 };
 /**
  * This interface was referenced by `MarkForgeDocument`'s JSON-Schema
@@ -502,6 +519,10 @@ export type Math = NodeBase & {
   type?: "math";
   meta?: string | null;
   value: string;
+  /**
+   * The Word equation markup this TeX was read from. Kept so that Word to Word writes back the author's own equation rather than a retypeset one. Not salient: two documents with the same TeX hold the same equation.
+   */
+  omml?: string;
 };
 /**
  * Structural grouping produced by @markforge/infer only; adapters MUST NOT emit this.
@@ -587,6 +608,21 @@ export type TextBox = NodeBase & {
   type?: "textBox";
   anchor: "inline" | "floating";
   children: BlockContent[];
+};
+/**
+ * A request for a generated table of contents. The entries are not stored: they are derived from the headings, and a stored copy would go stale the first time a heading changed.
+ *
+ * This interface was referenced by `MarkForgeDocument`'s JSON-Schema
+ * via the `definition` "TableOfContents".
+ */
+export type TableOfContents = NodeBase & {
+  type?: "tableOfContents";
+  minLevel?: number;
+  maxLevel?: number;
+  /**
+   * How the source spelled it, such as `[TOC]`, so a Markdown round trip writes the same characters.
+   */
+  marker?: string;
 };
 /**
  * This interface was referenced by `MarkForgeDocument`'s JSON-Schema

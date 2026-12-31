@@ -5,12 +5,13 @@
  * A hook that ships and is never executed is the same thing as a hook that does not work:
  * nobody finds out until a contributor installs it, and what they find out is that our
  * tooling is broken. So this gate builds a throwaway git repository, installs the hook,
- * and drives it through four commits:
+ * and drives it through these commits:
  *
  *   1. a badly formatted Markdown file      → must be **rejected**
  *   2. the same file, formatted             → must be **accepted**
  *   3. a file that is not Markdown          → must be **ignored**
  *   4. staged-formatted, working-tree-messy → must be **accepted**
+ *   5. a name with spaces and accents       → judged by its content, not its name
  *
  * Case 4 is the one worth having: it is the difference between a hook that reads the index
  * and one that reads the working tree, and it is invisible to any test that stages and
@@ -99,7 +100,21 @@ try {
         `— the hook is reading the wrong side: ${staged.out.trim().slice(0, 200)}`,
     );
 
-  // 5. Negative control on the control: if the hook were not installed at all, case 1 would
+  // 5. Names a shell would split or expand. The unformatted one must be the reason for a refusal,
+  //    and the formatted one must not be refused for its name.
+  writeFileSync(join(dir, "my notes (café).md"), "# Notes\n");
+  git("add", "my notes (café).md");
+  const spaced = commit("a name with spaces");
+  if (spaced.status === 0) ok("a formatted file whose name has spaces and accents is accepted");
+  else fail(`a name with spaces was rejected (status ${spaced.status}): ${spaced.out.trim().slice(0, 300)}`);
+  writeFileSync(join(dir, "my notes (café).md"), "#    Notes\n");
+  git("add", "my notes (café).md");
+  const spacedBad = commit("unformatted, with spaces");
+  if (spacedBad.status !== 0 && /not formatted/.test(spacedBad.out)) ok("and it is rejected when it is not formatted");
+  else fail(`an unformatted file with spaces in its name was committed: ${spacedBad.out.trim().slice(0, 200)}`);
+  git("reset", "--quiet", "--hard");
+
+  // 6. Negative control on the control: if the hook were not installed at all, case 1 would
   //    have "passed" for the wrong reason. Prove the rejection came from the hook.
   rmSync(join(dir, ".git/hooks/pre-commit"));
   writeFileSync(join(dir, "c.md"), "#    Title\n\n*  item\n");

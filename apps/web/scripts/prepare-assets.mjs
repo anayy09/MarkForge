@@ -20,10 +20,16 @@
  *
  * ## Outputs, all under public/markforge/ and all gitignored
  *
- *   markforge.js        the eager bundle          window.MarkForge
- *   markforge-pdf.js    the deferred PDF chunk    window.MarkForgePdf
- *   typst.wasm          the Typst compiler, fetched only when a user asks for a PDF
- *   fonts/              the five shipped faces, plus manifest.json
+ *   a/                  everything the browser may keep for a year. Each name carries a hash of
+ *                       the content, so a changed file is a new address: under a fixed name, a
+ *                       returning visitor would keep running the engine they first downloaded.
+ *     engine            the eager bundle          MarkForge
+ *     pdf               the deferred PDF chunk    MarkForgePdf
+ *     typst             the Typst binding         MarkForgeTypst
+ *     worker            apps/web/src/worker/engine-worker.ts, which loads the above
+ *     typst.wasm        the Typst compiler, fetched only when a user asks for a PDF
+ *     the five shipped faces
+ *   assets.json         the hashed names, read by next.config.ts
  *   samples/            demo documents copied out of fixtures/
  *   examples.json       real conversions, run here by the real engine
  *
@@ -33,9 +39,12 @@
  * reported as phantom. A gitignored copy satisfies both by not existing in git.
  */
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import * as esbuild from "esbuild";
 import { buildBrowserBundle, buildBrowserPdfBundle } from "../../../scripts/lib/browser-bundle.mjs";
+import { buildReadWorker } from "./build-read-worker.mjs";
+import { hashedName } from "./hashed-name.mjs";
 
 const WEB = fileURLToPath(new URL("..", import.meta.url));
 const REPO = fileURLToPath(new URL("../../../", import.meta.url));
@@ -45,15 +54,45 @@ const kb = (n) => `${Math.round(n / 1024).toLocaleString("en-US")} KB`;
 const load = (rel) => import(pathToFileURL(join(REPO, rel)).href);
 
 rmSync(OUT, { recursive: true, force: true });
-mkdirSync(join(OUT, "fonts"), { recursive: true });
+mkdirSync(join(OUT, "a"), { recursive: true });
 mkdirSync(join(OUT, "samples"), { recursive: true });
 
-// ---------------------------------------------------------------------------------------
-// 1. The two browser bundles
+/** Writes a file under a name that changes when its content does, and returns its address. */
+function publish(name, content) {
+  const file = hashedName(name, content);
+  writeFileSync(join(OUT, "a", file), content);
+  return `/markforge/a/${file}`;
+}
 
-const [eager, deferred] = await Promise.all([buildBrowserBundle(), buildBrowserPdfBundle()]);
-writeFileSync(join(OUT, "markforge.js"), eager.code);
-writeFileSync(join(OUT, "markforge-pdf.js"), deferred.code);
+// ---------------------------------------------------------------------------------------
+// 1. The two browser bundles, and the worker that runs them
+
+/** The page's own worker code. The engine is not in it: it loads the file parity measured. */
+async function buildForWorker(entry, globalName) {
+  const result = await esbuild.build({
+    entryPoints: [join(WEB, entry)],
+    bundle: true,
+    platform: "browser",
+    format: "iife",
+    ...(globalName ? { globalName } : {}),
+    minify: true,
+    write: false,
+    logLevel: "error",
+    // The Typst binding names its wasm relative to `import.meta.url` when nobody supplies one.
+    // The loader always supplies it, so the empty value esbuild substitutes is never read.
+    logOverride: { "empty-import-meta": "silent" },
+  });
+  return Buffer.from(result.outputFiles[0].contents);
+}
+
+const [eager, deferred, worker, typst] = await Promise.all([
+  buildBrowserBundle(),
+  buildBrowserPdfBundle(),
+  buildForWorker("src/worker/engine-worker.ts"),
+  buildForWorker("src/worker/typst-binding.ts", "MarkForgeTypst"),
+  // Not for the browser: the thread /api/read uses. It goes to .generated/, outside public/.
+  buildReadWorker(),
+]);
 
 // ---------------------------------------------------------------------------------------
 // 2. The Typst compiler and the font set
@@ -65,44 +104,57 @@ writeFileSync(join(OUT, "markforge-pdf.js"), deferred.code);
 // needs no dependency on @markforge/typst-node, whose NAPI binaries it must not carry.
 
 const WASM_SRC = "node_modules/@myriaddreamin/typst-ts-web-compiler/pkg/typst_ts_web_compiler_bg.wasm";
-copyFileSync(join(REPO, WASM_SRC), join(OUT, "typst.wasm"));
-const wasmBytes = readFileSync(join(REPO, WASM_SRC)).length;
+const wasm = readFileSync(join(REPO, WASM_SRC));
 
 const { SHIPPED_FONTS } = await load("packages/typst-node/dist/index.js");
+let fontBytes = 0;
 const fonts = SHIPPED_FONTS.map((file) => {
-  copyFileSync(join(REPO, "fonts", file), join(OUT, "fonts", file));
+  const bytes = readFileSync(join(REPO, "fonts", file));
+  fontBytes += bytes.length;
   // The same derivation as packages/typst-node/src/index.ts and check-surface-parity.mjs.
   // Typst matches on the family name, and a mismatch produces a valid PDF with zero
   // extractable text and no error, so this must not be spelled a second way.
-  return { family: file.replace(/\.(otf|ttf)$/, ""), file };
+  return { family: file.replace(/\.(otf|ttf)$/, ""), url: publish(basename(file), bytes) };
 });
-writeFileSync(join(OUT, "fonts/manifest.json"), `${JSON.stringify(fonts, null, 2)}\n`);
+
+writeFileSync(
+  join(OUT, "assets.json"),
+  `${JSON.stringify(
+    {
+      engine: publish("engine.js", eager.code),
+      worker: publish("worker.js", worker),
+      pdf: publish("pdf.js", deferred.code),
+      typst: publish("typst.js", typst),
+      wasm: publish("typst.wasm", wasm),
+      fonts,
+      pdfBytes: wasm.length + fontBytes,
+    },
+    null,
+    2,
+  )}\n`,
+);
 
 // ---------------------------------------------------------------------------------------
 // 3. Demo documents
 //
-// Chosen so that every one of them demonstrates something true rather than something
-// flattering. `nested-restarting-lists` is the corpus floor at 16.5% structural through
-// md->pdf->md; `tables-merged-horizontal` is the fixture that makes the renderer say
-// MF-RENDER-0006 out loud.
+// Chosen to show something true rather than something flattering. The merged-cells document
+// is the one Markdown cannot express, so it shows what a change to a document looks like here.
 
 const SAMPLES = [
   { file: "fixtures/md/clean-report.md", as: "clean-report.md", from: "md",
-    label: "Clean report", note: "Headings, lists, a table, and inline marks." },
+    label: "A short report", note: "Headings, lists and a table." },
   { file: "fixtures/md/tables.md", as: "tables.md", from: "md",
-    label: "Tables", note: "Alignment and header rows across the formats that support them." },
-  { file: "fixtures/md/inline-marks.md", as: "inline-marks.md", from: "md",
-    label: "Inline marks", note: "The span kinds that span F1 measures." },
+    label: "Tables", note: "Columns aligned left, right and centre." },
   { file: "fixtures/md/nested-restarting-lists.md", as: "nested-restarting-lists.md", from: "md",
-    label: "Nested restarting lists", note: "The corpus floor. Scores 16.5% structural through md to pdf to md." },
+    label: "Lists inside lists", note: "Numbering that stops and starts again." },
   { file: "fixtures/html/semantic-structure.html", as: "semantic-structure.html", from: "html",
-    label: "Semantic HTML", note: "Figures, captions, and description lists." },
+    label: "A web page", note: "Figures, captions and definitions." },
   { file: "fixtures/docx/messy-direct-formatting.docx", as: "messy-direct-formatting.docx", from: "docx",
-    label: "Word, no named styles", note: "Bold 16pt text standing in for a heading. Evidence, not structure." },
+    label: "A messy Word file", note: "Headings made with bold text instead of styles." },
   { file: "fixtures/docx/tables-merged-horizontal.docx", as: "tables-merged-horizontal.docx", from: "docx",
-    label: "Merged table cells", note: "A construct Markdown cannot express. Reported, not dropped." },
+    label: "Merged table cells", note: "Something Markdown tables cannot do." },
   { file: "fixtures/docx/tracked-changes-two-authors.docx", as: "tracked-changes-two-authors.docx", from: "docx",
-    label: "Tracked changes", note: "Two authors of insertions and deletions." },
+    label: "Tracked changes", note: "Edits by two people." },
 ];
 
 for (const s of SAMPLES) copyFileSync(join(REPO, s.file), join(OUT, "samples", s.as));
@@ -114,8 +166,8 @@ writeFileSync(
 // ---------------------------------------------------------------------------------------
 // 4. Vocabulary the UI has to name: the flavour presets and the IR node types
 //
-// Both are read from the artifacts that define them rather than retyped. A UI listing seven
-// flavours is a second copy of a list ADR-0021 gates for distinctness, and a UI listing 53
+// Both are read from the artifacts that define them rather than retyped. A UI listing the
+// flavours is a second copy of a list ADR-0021 gates for distinctness, and a UI listing the
 // node types is a second copy of the schema; either would be right on the day it was written
 // and wrong later, with nothing to notice.
 
@@ -346,7 +398,7 @@ writeFileSync(join(OUT, "agentify-example.json"), `${JSON.stringify(agentifyExam
 const diagCount = Object.values(examples).reduce((n, e) => n + e.diagnostics.length, 0);
 console.log(
   `prepare-assets: engine ${kb(eager.code.length)}, pdf chunk ${kb(deferred.code.length)}, ` +
-    `typst.wasm ${kb(wasmBytes)}, ${fonts.length} fonts, ${SAMPLES.length} samples, ` +
+    `worker ${kb(worker.length)}, typst.wasm ${kb(wasm.length)}, ${fonts.length} fonts, ${SAMPLES.length} samples, ` +
     `${Object.keys(FLAVORS).length} flavours, ` +
     `${Object.keys(examples).length} examples (${diagCount} diagnostics), ` +
     `${profiles.length} target profiles, ${AGENTIFY_SAMPLE.length} sample documents, ` +

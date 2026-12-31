@@ -133,8 +133,8 @@ else ok("SPEC.md section 10 covers all 7 agentify stages");
 const adrFiles = readdirSync(join(REPO, "docs/adr")).filter((f) => /^\d{4}-.*\.md$/.test(f)).sort();
 // The count is asserted so that adding a decision record without indexing it fails here
 // rather than going unnoticed.
-if (adrFiles.length !== 22) fail(`expected 22 ADR files, found ${adrFiles.length}`);
-else ok("22 ADR files present");
+if (adrFiles.length !== 26) fail(`expected 26 ADR files, found ${adrFiles.length}`);
+else ok("26 ADR files present");
 
 for (const f of adrFiles) {
   if (!adrIndex.includes(f)) fail(`ADR ${f} is not linked from docs/adr/README.md`);
@@ -248,7 +248,7 @@ else ok(`every one of the ${schemaTypes.size} node types is reachable from Root`
 // --- 10. Config schema fields referenced in SPEC must exist.
 const cfg = JSON.parse(read("schema/markforge.config.v0.schema.json"));
 for (const path of [
-  ["markdown", "lineWidth"], ["inference", "ambiguityMargin"], ["llm", "enabled"],
+  ["markdown", "flavor"], ["inference", "ambiguityMargin"], ["llm", "enabled"],
   ["llm", "apiKeyEnv"], ["agentify", "traceability"], ["fidelity", "tolerance"],
   ["docx", "referenceDoc"], ["pdf", "ignoreSystemFonts"], ["whitespace", "preserveHardBreaks"],
 ]) {

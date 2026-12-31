@@ -64,8 +64,8 @@ export function CompileWorkbench({
       setSources(loaded);
     } catch (e) {
       setNotice(
-        `The sample set did not download: ${e instanceof Error ? e.message : String(e)}. ` +
-          `It is generated at build time, so a fresh checkout needs one build first.`,
+        `The sample documents did not download: ${e instanceof Error ? e.message : String(e)}. ` +
+          `Check your connection and try again.`,
       );
     } finally {
       setLoadingSample(false);
@@ -103,7 +103,7 @@ export function CompileWorkbench({
   const active = files.find((f) => f.path === activeFile);
   const manifestFiles = (result?.manifest.files ?? []) as unknown as ManifestFile[];
   const units = (result?.manifest.units ?? []) as unknown as ManifestUnit[];
-  const busy = status.kind === "loading" || status.kind === "compiling" || loadingSample;
+  const busy = status.kind === "compiling" || loadingSample;
   // A failed download and a failed compile are the same event to the person reading the page,
   // so they share one banner instead of stacking two.
   const problem = notice ?? (status.kind === "error" ? status.message : null);

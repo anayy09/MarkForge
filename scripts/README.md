@@ -17,6 +17,7 @@ generated files keep their do-not-edit banner, and that no build output is commi
 | `add-salient-annotations.mjs` | none | One-shot migration that added `x-salient` to the IR schema |
 | `check-fixtures.mjs` | none | Every fixture has a licence line, and every licence line has a fixture |
 | `build-messy-fixtures.mjs` | none | Generates the deliberately defective DOCX corpus (`docs/CORPUS.md` §2.3, §2.15) |
+| `author-word-fixtures.py` | Windows, Word | Writes `fixtures/word/*.docx` with real Word and removes the names from them |
 | `build-scanned-fixtures.mjs` | none | Rasterises `fixtures/md/scanned-source.md` into scanned PDFs with no text layer (`docs/CORPUS.md` §2.7) |
 | `build-corpus-fixtures.mjs` | built packages | Authors `docs/CORPUS.md` §2.2 (footnotes, endnotes, OMML equations), §2.5's DOCX half (merged, nested, and block-content cells), and §2.12 (tracked changes from two authors). Building it found the adapter never reads `footnotes.xml` |
 | `build-agentify-corpus.mjs` | built packages | Authors the three agentify source sets and their answer keys, and gates the near-duplicate pairs (`docs/CORPUS.md` §2.14) |
@@ -28,6 +29,8 @@ generated files keep their do-not-edit banner, and that no build output is commi
 | `check-adr-enforcement.mjs` | none | Every ADR names the check that enforces it, and that check exists and runs. An ADR with no enforcing check is a comment |
 | `check-status-claims.mjs` | none | Every state cell in `docs/STATUS.md` is produced by a named check or explicitly marked unverified |
 | `check-target-docs.mjs` | none | `docs/TARGETS.md`'s tables are generated from `targets/*.json`, and each `honestyNote` is validated against the profile it describes |
+| `check-docx-integrity.mjs` | built packages | Every Markdown fixture and edge case, written with no reference document and with each shipped one, is a package Word would open; and no word of an edge case disappears without a diagnostic (ADR-0024) |
+| `word_check.py` | Windows, Word, `pywin32` | Not a check in CI. Opens DOCX files in a private Word instance with repair off, and writes what Word sees, a PDF and page images. Run before a release |
 | `check-degradation.mjs` | none | Every `catch` block in every package declares what it does with the failure. An unannotated one fails |
 | `check-merge-predicate.mjs` | built packages | CORPUS §2.14.1's merge predicate, applied to every pair a corpus key makes a claim about |
 | `check-test-collection.mjs` | none | Every test file is reachable by the runner's include pattern, none reads the filesystem at module scope, and every conditional skip is declared with its reason |
@@ -299,7 +302,8 @@ Downloads the two third-party files the OCR path needs into gitignored `fixtures
 
 Neither is committed, per §4's size rule, and everything downstream degrades rather than
 breaking when they are absent: the tesseract fidelity row is omitted and the real-engine tests
-skip. Run this once to turn them on.
+skip. Run this once to turn them on, or name one file to fetch only that. The fidelity job
+fetches only the language data, because nothing there reads the scan.
 
 The reason the data is not simply downloaded on demand is ADR-0017: `createTesseractRecognizer`
 refuses to start unless `langPath` names a local directory or `allowDownload` is passed

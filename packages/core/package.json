@@ -9,6 +9,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./node": {
+      "types": "./dist/node.d.ts",
+      "default": "./dist/node.js"
     }
   },
   "main": "./dist/index.js",
@@ -26,11 +30,11 @@
     "@markforge/render-md": "workspace:*",
     "@markforge/render-docx": "workspace:*",
     "@markforge/fidelity": "workspace:*",
-    "zod": "^3.24.1",
     "@markforge/adapters-html": "workspace:*",
     "@markforge/render-html": "workspace:*",
     "@markforge/adapters-office": "workspace:*",
-    "@markforge/adapters-ocr": "workspace:*"
+    "@markforge/adapters-ocr": "workspace:*",
+    "@markforge/math": "workspace:*"
   },
   "markforge": {
     "browserTier": "eager"

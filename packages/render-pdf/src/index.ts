@@ -1,114 +1,124 @@
 /**
- * @markforge/render-pdf — IR to PDF via Typst (ADR-0003).
+ * @markforge/render-pdf: a document to PDF, typeset by Typst (ADR-0003).
  *
- * Unbuilt from Phase 2 until 2026-08-01, which made ADR-0003 the longest-standing decision in
- * the repository with nothing behind it and left ADR-0015's lazy tier ratified for two of its
- * three members.
+ * The compiler is injected, not imported. Node and the browser each have their own binding, and
+ * keeping both behind `CompileFn` is also what keeps 30 MB of WebAssembly out of any bundle that
+ * merely mentions this package.
  *
- * ## Determinism, which is the requirement that decided the design
- *
- * SPEC §1.1 forbids reading the wall clock; SPEC §4.3 requires deterministic pagination and no
- * font substitution. Measured before any of this was written:
- *
- *   - Two compiles of one input **in the same process** are byte-identical.
- *   - Two compiles **in separate processes** differ at byte 11533, in `/CreationDate` and
- *     `/ModDate`, which Typst fills from the wall clock.
- *   - The compiler's `creationTimestamp` option does **not** override them; it applies only
- *     to a document that opted into an automatic date.
- *   - `#set document(date: none)` omits both fields, after which separate processes agree
- *     byte for byte.
- *
- * So the timestamp is omitted rather than pinned, which SPEC §1.1 explicitly permits. That
- * measurement is the reason this package exists rather than being struck: the standing
- * authorisation to strike it was conditional on determinism being unreachable, and it is not.
- *
- * ## The narrow interface ADR-0003 requires
- *
- * ADR-0003's *Consequences* make `compile(typstSource, fonts) → pdfBytes` a requirement rather
- * than a nicety, so that swapping the single-maintainer binding for the official artifact or a
- * CLI invocation is a one-file change. `CompileFn` below is that interface, and it is
- * **injected** — the same shape ADR-0017 uses for the OCR recogniser, and for the same reason:
- * it keeps the heavy artifact behind an injection point rather than behind an import, which is
- * what `check-browser-bundle.mjs` measures.
+ * Output is deterministic: the same document and fonts give the same bytes. Typst writes the
+ * time into a PDF unless `document(date: none)` is set, so it is always set.
  */
 import { DiagnosticBag, DiagnosticCode, type MarkForgeDocument } from "@markforge/ir";
-import { toTypst } from "./typst.js";
+import { isSelfContained } from "./code.js";
+import { missingCharacters } from "./glyphs.js";
+import { toTypst, type TypstDocument } from "./typst.js";
 
-export { toTypst, esc } from "./typst.js";
+export { str } from "./code.js";
+export { toTypst, type Loss, type TypstDocument, type TypstOptions } from "./typst.js";
 
 const RENDERER = { kind: "adapter" as const, name: "@markforge/render-pdf", version: "0.1.0" };
 
-/** A font supplied by the profile, embedded in the output. */
+/** A font to embed. */
 export interface PdfFont {
   family: string;
   bytes: Uint8Array;
 }
 
 /**
- * The narrow compile interface of ADR-0003's *Consequences*.
- *
- * Injected rather than imported so this package does not depend on the Typst binding. The
- * binding is a single-maintainer wrapper around a well-funded upstream; the risk is the
- * binding, and this is the seam that contains it.
+ * Typst source to PDF. The Node binding is synchronous and the browser one is not, so either is
+ * allowed. The compiler should be given no files: nothing here refers to one.
  */
-export type CompileFn = (
-  source: string,
-  fonts: readonly PdfFont[],
-) => Uint8Array | Promise<Uint8Array>;
+export type CompileFn = (source: string, fonts: readonly PdfFont[]) => Uint8Array | Promise<Uint8Array>;
 
 export interface PdfRenderOptions {
-  /** The compiler. Required — there is no default, so nothing pulls Typst in implicitly. */
   compile: CompileFn;
-  /**
-   * Fonts to embed. SPEC §4.3 requires no substitution, so a profile supplying none gets
-   * whatever the compiler has, and that is reported rather than assumed to be fine.
-   */
+  /** Without fonts the compiler uses whatever it has, which is reported. */
   fonts?: readonly PdfFont[];
   title?: string;
 }
 
 export interface PdfRenderResult {
   bytes: Uint8Array;
-  /** The Typst source, so a failure is debuggable without re-deriving it. */
+  /** The Typst source, so a failure can be looked into. */
   source: string;
   diagnostics: DiagnosticBag;
 }
 
-/**
- * Async because one of the two compilers is.
- *
- * The Node NAPI binding returns bytes synchronously; the Typst WASM binding returns a promise.
- * `CompileFn` therefore permits either, and this function awaits. ADR-0003's seam is unchanged
- * in substance — it is still `compile(source, fonts) → bytes`, and swapping the binding is
- * still a one-file change — but a synchronous-only seam would have made the browser compiler
- * unusable behind it, which was not visible until there were two implementations.
- */
-export async function renderPdf(
-  doc: MarkForgeDocument,
-  options: PdfRenderOptions,
-): Promise<PdfRenderResult> {
+export async function renderPdf(doc: MarkForgeDocument, options: PdfRenderOptions): Promise<PdfRenderResult> {
   const diagnostics = new DiagnosticBag(RENDERER);
-  const { source, lost } = toTypst(doc, options.title === undefined ? {} : { title: options.title });
+  const fonts = options.fonts ?? [];
+  const title = options.title === undefined ? {} : { title: options.title };
+  const compile = async (source: string): Promise<Uint8Array> => {
+    if (!isSelfContained(source)) throw new Error("the document contains text this version cannot print safely");
+    return options.compile(source, fonts);
+  };
 
-  for (const l of lost) {
+  let typst = toTypst(doc, { ...title, fonts });
+  let bytes: Uint8Array;
+  try {
+    bytes = await compile(typst.source);
+    // degradation: rethrows, unless leaving out one equation or picture helps.
+  } catch (e) {
+    // One equation or picture must not cost the whole document. Everything else in the source is
+    // of our own making, so if none of them is to blame there is nothing to leave out.
+    const rejected = await findRejected(typst, compile);
+    if (rejected.size === 0) throw new Error(`The PDF could not be made. The typesetting program reported: ${compilerMessage(e)}`, { cause: e });
+    typst = toTypst(doc, { ...title, fonts, rejected });
+    try {
+      bytes = await compile(typst.source);
+      // degradation: rethrows
+    } catch (second) {
+      throw new Error(`The PDF could not be made. The typesetting program reported: ${compilerMessage(second)}`, { cause: second });
+    }
+  }
+
+  for (const l of typst.lost) diagnostics.degraded(l.code, l.type, l.message);
+  if (typst.equationCount > 0) {
+    diagnostics.info(DiagnosticCode.RENDER_EQUATION_CONVERTED, `${typst.equationCount === 1 ? "One equation was" : `${typst.equationCount} equations were`} typeset.`);
+  }
+  if (fonts.length === 0) {
+    diagnostics.info(DiagnosticCode.RENDER_CONSTRUCT_DROPPED, "No fonts were supplied, so the PDF uses the ones built into the typesetting program.");
+  }
+  const missing = missingCharacters(typst.characters, fonts);
+  if (missing.length > 0) {
+    const some = missing.slice(0, 5).join(" ");
     diagnostics.degraded(
       DiagnosticCode.RENDER_CONSTRUCT_DROPPED,
-      l.type,
-      `PDF: ${l.reason}.`,
+      "text",
+      missing.length === 1
+        ? `The character ${some} is not in the fonts MarkForge puts in a PDF, so it may look different or show as an empty box. Word output does not have this limit.`
+        : `${missing.length} characters, such as ${some}, are not in the fonts MarkForge puts in a PDF, so they may look different or show as empty boxes. Word output does not have this limit.`,
     );
   }
+  return { bytes, source: typst.source, diagnostics };
+}
 
-  const fonts = options.fonts ?? [];
-  if (fonts.length === 0) {
-    // Not an error, and not silence either. SPEC §4.3 requires fonts to come from the
-    // profile and be embedded; with none supplied the compiler falls back to whatever it
-    // bundles, which is reproducible but is not the profile's typography.
-    diagnostics.info(
-      DiagnosticCode.RENDER_CONSTRUCT_DROPPED,
-      "No profile fonts were supplied, so the compiler's bundled faces are used. Output " +
-        "stays deterministic; it is not the profile's typography.",
-    );
-  }
+/** Tries the risky parts in halves, so one bad equation among hundreds takes a few compiles. */
+async function findRejected(typst: TypstDocument, compile: (source: string) => Promise<Uint8Array>): Promise<Set<string>> {
+  const rejected = new Set<string>();
+  const search = async (parts: readonly string[]): Promise<void> => {
+    if (parts.length === 0) return;
+    try {
+      await compile(typst.trial(parts));
+      // degradation: caller-diagnoses. Each rejected part is reported when it is written again.
+    } catch {
+      if (parts.length === 1) rejected.add(parts[0]!);
+      else {
+        await search(parts.slice(0, parts.length >> 1));
+        await search(parts.slice(parts.length >> 1));
+      }
+    }
+  };
+  await search(typst.risky);
+  return rejected;
+}
 
-  return { bytes: await options.compile(source, fonts), source, diagnostics };
+/** The Node binding leaves `message` empty and puts the text in `code`. The browser one does not. */
+function compilerMessage(e: unknown): string {
+  const { code, message } = (typeof e === "object" && e !== null ? e : {}) as { code?: unknown; message?: unknown };
+  const found = [message, code, typeof e === "string" ? e : undefined].find((s) => typeof s === "string" && s.trim() !== "");
+  if (typeof found !== "string") return "an unknown error";
+  // Some failures arrive as a printed Rust value with the sentence inside it.
+  const inside = [...found.matchAll(/message: "((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]!.replace(/\\(.)/g, "$1"));
+  return inside.length > 0 ? inside.join("; ") : found.trim().replace(/^0: /, "").replace(/\s*\n\d+: /g, "; ");
 }

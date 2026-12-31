@@ -11,8 +11,9 @@
  * (`OPEN_QUESTIONS.md` §7a). This command is the second of those two consumers finally
  * arriving; until now `fidelity`'s package-hood was justified by a command that did not exist.
  */
-import { readFile } from "node:fs/promises";
-import { parse, type Format } from "@markforge/core";
+import { parse, unknownFormatHelp, type Format } from "@markforge/core";
+import { readDocument } from "@markforge/core/node";
+import { nodePdfReader } from "./pdf-reader.js";
 import { compare, censusDelta } from "@markforge/fidelity";
 import type { AnyNode } from "@markforge/ir";
 
@@ -51,9 +52,9 @@ export async function runDiff(
   const load = async (path: string) => {
     const format = formatOf(path);
     if (format === undefined) {
-      throw new Error(`diff: cannot infer a format from ${path}. Use a known extension.`);
+      throw new Error(unknownFormatHelp(path));
     }
-    return (await parse(new Uint8Array(await readFile(path)), format, path)).document;
+    return (await parse(await readDocument(path, path), format, path, { readPdf: nodePdfReader })).document;
   };
 
   const [a, b] = await Promise.all([load(aPath), load(bPath)]);

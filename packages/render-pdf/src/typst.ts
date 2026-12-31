@@ -1,379 +1,750 @@
 /**
- * IR to Typst markup.
+ * A document as Typst source.
  *
- * ADR-0003 chose Typst partly because *escaping arbitrary document text is a bounded
- * problem* in it, unlike LaTeX where every `\`, `$`, `%`, `&`, `#`, `_`, `{`, `}` is a
- * potential silent corruption. That argument only holds if the escaping is actually done, so
- * `esc` below is the load-bearing function in this file and every text path goes through it.
+ * The body is written as Typst code, not as markup, and every word of the document is a string
+ * argument in it: see `code.ts` for why. The look lives in `look.ts`.
  */
-import type { AnyNode, MarkForgeDocument } from "@markforge/ir";
+import {
+  columnNeeds,
+  createSlugger,
+  DiagnosticCode,
+  HYPHEN_BREAK,
+  LONGEST_WORD,
+  shareRoom,
+  textContent,
+  visit,
+  type AnyNode,
+  type DiagnosticCodeValue,
+  type LetterWidth,
+  type MarkForgeDocument,
+} from "@markforge/ir";
+import { documentEquations, isOnlyDefinitions, ommlToTex, replaceReferences, texToTypst } from "@markforge/math";
+import { array, call, labelled, sequence, str } from "./code.js";
+import { UNREADABLE, drawPicture, fitted, readPicture, type Picture } from "./images.js";
+import { letterWidths } from "./glyphs.js";
+import { ALERTS, HEADING_SIZES, LOOK, PAGE } from "./look.js";
 
-/**
- * Typst's special characters, escaped with a backslash.
- *
- * `#` starts code, `$` starts math, `@` starts a reference, `*`/`_` are emphasis, `` ` ``
- * starts raw, `<`/`>` delimit labels, `\` is the escape itself, and `[`/`]` delimit content
- * blocks. Anything else is literal — which is the property that made Typst preferable to
- * LaTeX for arbitrary user text.
- */
-export function esc(text: string): string {
-  return text.replace(/([\\#$@*_`<>[\]])/g, "\\$1");
-}
-
-/** A label safe to use as a Typst `<label>` target. */
-const label = (id: string): string => id.replace(/[^A-Za-z0-9_-]/g, "_");
-
-/** Types `inline()` handles. Reaching `block()` with one of these is nesting, not a loss. */
-const PHRASING = new Set([
-  "text", "emphasis", "strong", "delete", "underline", "smallCaps", "highlight",
-  "subscript", "superscript", "inlineCode", "break", "inlineMath", "link", "image",
-  "crossReference", "footnoteReference", "insertion", "deletion", "linkReference",
-  "imageReference", "citation",
-]);
-
-interface Ctx {
-  /** Node ids that something references, so only those emit a label. */
-  readonly referenced: Set<string>;
-  /** Collected losses, reported by the caller as diagnostics. */
-  readonly lost: Array<{ type: string; reason: string }>;
-}
-
-/** Inline content. */
-function inline(node: AnyNode, ctx: Ctx): string {
-  const kids = (): string => (node.children ?? []).map((c) => inline(c as AnyNode, ctx)).join("");
-
-  switch (node.type) {
-    case "text":
-      return esc(String(node["value"] ?? ""));
-    case "emphasis":
-      return `_${kids()}_`;
-    case "strong":
-      return `*${kids()}*`;
-    case "delete":
-      return `#strike[${kids()}]`;
-    case "underline":
-      return `#underline[${kids()}]`;
-    case "smallCaps":
-      return `#smallcaps[${kids()}]`;
-    case "highlight":
-      return `#highlight[${kids()}]`;
-    case "subscript":
-      return `#sub[${kids()}]`;
-    case "superscript":
-      return `#super[${kids()}]`;
-    case "inlineCode":
-      return `#raw(${str(String(node["value"] ?? ""))})`;
-    case "break":
-      return " \\\n";
-    case "inlineMath": {
-      // `inlineMath` holds **TeX** (docs/LIMITS.md §2), and Typst math is not TeX. Emitted
-      // bare as `$…$` until 2026-08-02, which was not a fidelity compromise but a compile
-      // failure: `$t_{ack} = d / r$` in `flavor-probe.md` made Typst read `{ack}` as a
-      // subscripted *variable* and abort the whole document with `unknown variable: ack`.
-      // One inline formula took the entire PDF with it.
-      ctx.lost.push({ type: "inlineMath", reason: "TeX is not Typst math and no converter exists" });
-      return `#raw(${str(String(node["value"] ?? ""))})`;
-    }
-    case "link": {
-      const url = String(node["url"] ?? "");
-      return `#link(${str(url)})[${kids()}]`;
-    }
-    case "image": {
-      // Images are resource-referenced (SPEC §2.3), and this renderer has no resource
-      // resolver, so the alt text is emitted and the loss is reported rather than a
-      // broken `image()` call being written.
-      ctx.lost.push({ type: "image", reason: "no resource resolver in the PDF renderer" });
-      const alt = String(node["alt"] ?? "");
-      return alt ? `#emph[${esc(alt)}]` : "";
-    }
-    case "crossReference": {
-      const target = node["targetId"];
-      if (typeof target === "string" && target !== "") {
-        ctx.referenced.add(target);
-        return `#link(<${label(target)}>)[${kids() || esc(String(node["label"] ?? "see"))}]`;
-      }
-      return kids();
-    }
-    case "footnoteReference":
-      // Rendered where the definition is emitted; the marker itself carries no text.
-      return "";
-    case "insertion":
-      return kids();
-    case "deletion":
-      // `revisionMode: "clean"` is the config default (SPEC §7), and clean means the
-      // deletion is not shown. This renderer implements that default rather than the
-      // Markdown renderer's behaviour of emitting both sides adjacent.
-      return "";
-    case "comment":
-      return "";
-    default:
-      return kids();
-  }
-}
-
-/** A Typst string literal. */
-const str = (s: string): string => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
-
-/** Block content. */
-function block(node: AnyNode, ctx: Ctx, depth = 0): string {
-  const kids = (sep = "\n\n"): string =>
-    (node.children ?? []).map((c) => block(c as AnyNode, ctx, depth)).filter((s) => s !== "").join(sep);
-  const phrasing = (): string => (node.children ?? []).map((c) => inline(c as AnyNode, ctx)).join("");
-  const anchor = typeof node.id === "string" && ctx.referenced.has(node.id) ? ` <${label(node.id)}>` : "";
-
-  switch (node.type) {
-    case "root":
-      return kids();
-
-    case "heading": {
-      const level = Math.min(6, Math.max(1, Number(node["resolvedLevel"] ?? node["depth"] ?? 1)));
-      return `${"=".repeat(level)} ${phrasing()}${anchor}`;
-    }
-
-    case "paragraph":
-      return `${phrasing()}${anchor}`;
-
-    case "blockquote":
-      return `#quote(block: true)[\n${kids()}\n]`;
-
-    case "code": {
-      const lang = typeof node["lang"] === "string" && node["lang"] ? node["lang"] : "txt";
-      // A raw block, not a string: Typst's `raw` preserves the content verbatim, which is
-      // the whole point of a code block and the one place escaping must NOT happen.
-      return `#raw(block: true, lang: ${str(lang)}, ${str(String(node["value"] ?? ""))})`;
-    }
-
-    case "list": {
-      const ordered = node["ordered"] === true;
-      const marker = ordered ? "+" : "-";
-      const items = (node.children ?? [])
-        .map((c) => {
-          const body = block(c as AnyNode, ctx, depth + 1);
-          // Continuation lines indent to sit under the marker, which is how Typst decides
-          // what belongs to the item.
-          return `${marker} ${body.replace(/\n/g, "\n  ")}`;
-        })
-        .join("\n");
-      const start = Number(node["restartsAt"] ?? node["start"] ?? 1);
-      // `enum(start: n)` is the only way to honour a restarting list, which the IR carries
-      // precisely so a list beginning at 7 survives (brief §5.1).
-      if (ordered && start !== 1) {
-        return `#enum(start: ${start}, ${(node.children ?? [])
-          .map((c) => `[${block(c as AnyNode, ctx, depth + 1)}]`)
-          .join(", ")})`;
-      }
-      return items;
-    }
-
-    case "listItem":
-      return kids("\n\n");
-
-    case "thematicBreak":
-      return "#line(length: 100%)";
-
-    case "table":
-      return table(node, ctx);
-
-    case "figure": {
-      const [content, caption] = splitCaption(node);
-      const body = content.map((c) => block(c, ctx, depth)).join("\n");
-      const cap = caption ? `, caption: [${(caption.children ?? []).map((c) => inline(c as AnyNode, ctx)).join("")}]` : "";
-      // Typst's own `figure` handles placement and numbering, which is SPEC §4.3's
-      // "figure and caption placement" requirement met by the engine rather than by us.
-      //
-      // The body is wrapped in `[...]` because `block()` returns **markup**, and a function
-      // argument is **code** context where a leading `#` is a syntax error. Emitted bare until
-      // 2026-08-02, which made every document containing a figure fail to compile — with
-      // Typst reporting only `Error`, so the CLI printed `markforge: ` and nothing else. No
-      // fixture caught it: `check-pdf-determinism.mjs` runs four Markdown files and none has
-      // a figure. `fixtures/html/semantic-structure.html` does, and found it the first time
-      // the PDF column was added to the surface-parity matrix.
-      return `#figure(\n  [${body || ""}]${cap}\n)${anchor}`;
-    }
-
-    case "caption":
-      return phrasing();
-
-    case "admonition": {
-      const kind = String(node["kind"] ?? "note");
-      return `#block(stroke: (left: 2pt + gray), inset: (left: 8pt, y: 6pt))[\n*${esc(kind.toUpperCase())}.* ${kids()}\n]`;
-    }
-
-    case "equationBlock": {
-      const notation = node["notation"];
-      // The TeX branch used to emit `$ … $` on the reasoning that "the common subset
-      // round-trips well enough that emitting it beats dropping it". That was an assumption,
-      // and the inline case above falsified it: TeX subscript grouping is a Typst *variable
-      // reference*, so a formula well inside the "common subset" aborts compilation. Emitting
-      // something that does not compile is worse than reporting a loss, so both notations now
-      // take the same path.
-      ctx.lost.push({
-        type: "equationBlock",
-        reason: `${String(notation)} is not Typst math and no converter exists`,
-      });
-      return `#raw(block: true, ${str(String(node["source"] ?? ""))})`;
-    }
-
-    case "math":
-      // The mdast display-math node, which is where Markdown `$$…$$` lands (`equationBlock`
-      // comes from DOCX OMML instead). Same TeX-is-not-Typst problem as `inlineMath`, and the
-      // same failure: `$ T = \max(...) $` aborts with `unknown variable: ax`, because Typst
-      // reads `\m` as an escape and `ax` as an identifier. Reported, not emitted.
-      ctx.lost.push({ type: "math", reason: "TeX is not Typst math and no converter exists" });
-      return `#raw(block: true, ${str(String(node["value"] ?? ""))})`;
-
-    case "footnoteDefinition": {
-      const body = kids();
-      return `#footnote[${body}]`;
-    }
-
-    case "descriptionList":
-      return kids("\n");
-    case "descriptionTerm":
-      return `/ ${phrasing()}:`;
-    case "descriptionDetails":
-      return `  ${phrasing()}`;
-
-    case "pageBreak":
-      return "#pagebreak()";
-    case "columnBreak":
-      return "#colbreak()";
-
-    case "yaml":
-    case "toml":
-      // Front matter is metadata, not content. It reaches `document(title:)` via the
-      // preamble rather than being printed into the body.
-      return "";
-
-    case "html":
-      ctx.lost.push({ type: "html", reason: "raw HTML has no Typst equivalent" });
-      return "";
-
-    case "unknown":
-      ctx.lost.push({
-        type: "unknown",
-        reason: `construct ${String(node["construct"] ?? "?")} was already unrepresentable in the IR`,
-      });
-      return "";
-
-    case "comment":
-      return "";
-
-    default:
-      /*
-       * A phrasing node reached through a block container is phrasing, not a loss.
-       *
-       * The first version reported anything childless here, and a `listItem` holding a bare
-       * `text` child walks straight into it — so `clean-report.md` produced **16 diagnostics
-       * about text that was present in the output**. A plausible diagnostic on a document
-       * that is fine is the hardest failure to notice, and it is the one this repository
-       * keeps making; the rule that catches it is to prove the underlying operation actually
-       * fails before reporting that it did.
-       */
-      if (PHRASING.has(node.type)) return inline(node, ctx);
-      /*
-       * An unmapped block type is **reported and then walked**, in that order.
-       *
-       * The first version walked first and reported only childless nodes, so a `textBox` with
-       * an empty `children` array slipped through silently — caught by this gate's own
-       * negative control on its first run. Reporting and walking is the renderer-side shape of
-       * adapter rule A6: the text survives, and the construct's semantics are declared lost
-       * rather than assumed to be carried by its children.
-       */
-      ctx.lost.push({ type: node.type, reason: "no Typst mapping; children rendered inline" });
-      return Array.isArray(node.children) ? kids() : "";
-  }
-}
-
-/** Splits a `figure`'s children into content and its caption. */
-function splitCaption(node: AnyNode): [AnyNode[], AnyNode | undefined] {
-  const children = (node.children ?? []) as AnyNode[];
-  const caption = children.find((c) => c.type === "caption");
-  return [children.filter((c) => c.type !== "caption"), caption];
-}
-
-/**
- * A table.
- *
- * Typst's `table` takes cells in row-major order with `colspan`/`rowspan` on the cell, so
- * merges survive — which is the construct GFM cannot express and the reason `SPEC.md` §9.3
- * reports full-cell and content-only F1 separately.
- *
- * `repeat-header` is set so a table breaking across pages repeats its header, which is
- * SPEC §4.3's "correct table breaking" requirement.
- */
-function table(node: AnyNode, ctx: Ctx): string {
-  const rows = (node.children ?? []) as AnyNode[];
-  const columns = rows.reduce((max, r) => {
-    const span = ((r.children ?? []) as AnyNode[]).reduce(
-      (n, c) => n + Number(c["colSpan"] ?? 1),
-      0,
-    );
-    return Math.max(max, span);
-  }, 1);
-
-  const cells: string[] = [];
-  for (const row of rows) {
-    for (const cell of (row.children ?? []) as AnyNode[]) {
-      const body = (cell.children ?? []).map((c) => block(c as AnyNode, ctx)).join("\n\n");
-      const colspan = Number(cell["colSpan"] ?? 1);
-      const rowspan = Number(cell["rowSpan"] ?? 1);
-      const attrs = [
-        colspan > 1 ? `colspan: ${colspan}` : "",
-        rowspan > 1 ? `rowspan: ${rowspan}` : "",
-      ].filter((a) => a !== "");
-      cells.push(attrs.length > 0 ? `table.cell(${attrs.join(", ")})[${body}]` : `[${body}]`);
-    }
-  }
-
-  const headerRows = Number(node["headerRowCount"] ?? 1);
-  const perRow = rows.slice(0, headerRows).reduce((n, r) => n + ((r.children ?? []).length), 0);
-  const head = perRow > 0 && headerRows > 0 ? `table.header(${cells.slice(0, perRow).join(", ")}),\n  ` : "";
-  const body = (perRow > 0 && headerRows > 0 ? cells.slice(perRow) : cells).join(",\n  ");
-
-  return `#table(\n  columns: ${columns},\n  ${head}${body}\n)`;
+/** Something the PDF shows differently from the document, or not at all. */
+export interface Loss {
+  /** The construct, as a node type. */
+  type: string;
+  code: DiagnosticCodeValue;
+  message: string;
 }
 
 export interface TypstDocument {
   source: string;
-  lost: Array<{ type: string; reason: string }>;
+  lost: Loss[];
+  /**
+   * The parts Typst might refuse, equations and pictures, as `source` holds them. If compiling
+   * fails, each can be tried alone and the bad ones named in `rejected`.
+   */
+  risky: string[];
+  /** Complete source for some of the risky parts, to try them without the document. */
+  trial: (parts: readonly string[]) => string;
+  /** Every character the document prints. */
+  characters: ReadonlySet<string>;
+  equationCount: number;
 }
 
-/**
- * Renders a document to Typst markup.
- *
- * `#set document(date: none)` is not cosmetic and not optional. Typst writes `/CreationDate`
- * and `/ModDate` from the wall clock by default, and **measured** on 2026-08-01, two compiles
- * of one input in separate processes differed at byte 11533 for exactly that reason. The
- * `creationTimestamp` compile option does not override it. `date: none` omits the field
- * entirely, which is what SPEC §1.1 permits — "any timestamp in output comes from
- * `SOURCE_DATE_EPOCH`, or is omitted".
- */
-export function toTypst(doc: MarkForgeDocument, opts: { title?: string } = {}): TypstDocument {
-  const referenced = new Set<string>();
-  // Two passes: the first learns which ids are referenced so only those emit a label.
-  // Labelling every node would be correct and would also double the source size.
-  const scan = (n: AnyNode): void => {
-    if (n.type === "crossReference" && typeof n["targetId"] === "string") referenced.add(n["targetId"]);
-    for (const key of Object.keys(n)) {
-      const v = (n as Record<string, unknown>)[key];
-      if (Array.isArray(v)) for (const c of v) if (c && typeof c === "object") scan(c as AnyNode);
-    }
+export interface TypstOptions {
+  title?: string;
+  /** Risky parts that did not compile. Their source text or description is shown instead. */
+  rejected?: ReadonlySet<string>;
+  /** The fonts it will be printed in, to know how wide words are. */
+  fonts?: readonly { bytes: Uint8Array }[];
+}
+
+/** Typst stops at about 50 nested blocks. A quote or list item costs up to three. */
+const MAX_NESTING = 14;
+const MAX_MARKS = 16;
+/** Typst refuses a longer address. */
+const MAX_URL = 8000;
+/** A run of characters this long may not fit on a line, so it is allowed to break anywhere. */
+const LONG_TEXT = 48;
+/** What a list, a quote or the like takes from the width of what is in it, at most. */
+const INDENT = 24;
+/** Points. The smaller two are for tables that will not fit otherwise. */
+const TABLE_SIZES = [{ size: 10, inset: 6 }, { size: 8.5, inset: 4 }, { size: 7, inset: 2.5 }] as const;
+/** Code is set a little larger than the text around it, see `look.ts`. */
+const CODE_SIZE = 1.02;
+/** Wider tables cannot be read on a page, and a stray `colspan="999"` asks for one. */
+const MAX_COLUMNS = 64;
+
+export function toTypst(doc: MarkForgeDocument, options: TypstOptions = {}): TypstDocument {
+  const writer = new Writer(doc, options.rejected ?? new Set(), letterWidths(options.fonts ?? []));
+  const body = writer.document();
+  const title = options.title ?? doc.metadata?.title;
+  const { authors = [], keywords = [], language } = doc.metadata ?? {};
+  const settings = [
+    call("#set document", {
+      // The clock would otherwise end up in the file, and no two runs would match.
+      date: "none",
+      title: title ? str(title) : undefined,
+      author: authors.length > 0 ? array(authors.map(str)) : undefined,
+      keywords: keywords.length > 0 ? array(keywords.map(str)) : undefined,
+    }),
+    LOOK,
+    /^[a-z]{2,3}(?:-|$)/i.test(language ?? "") ? `#set text(lang: "${language!.split("-")[0]!.toLowerCase()}")` : "",
+  ].filter((s) => s !== "");
+  const preamble = `// Generated by MarkForge.\n${settings.join("\n")}\n`;
+  const pictures = [...writer.pictures.values()].map((p) => `#let ${p.name} = ${p.picture.data}\n`).join("");
+  return {
+    source: `${preamble}${pictures}#{\n${body}\n}\n`,
+    lost: writer.lost,
+    risky: [...writer.risky],
+    trial: (parts) => {
+      const needed = [...writer.pictures.values()].filter((p) => parts.some((part) => part.includes(`${p.name})`)));
+      return `${preamble}${needed.map((p) => `#let ${p.name} = ${p.picture.data}\n`).join("")}#{\n${parts.map((p) => `${p};`).join("\n")}\n}\n`;
+    },
+    characters: writer.characters,
+    equationCount: writer.equationCount,
   };
-  scan(doc.body as unknown as AnyNode);
+}
 
-  const ctx: Ctx = { referenced, lost: [] };
-  const body = block(doc.body as unknown as AnyNode, ctx);
-  const title = opts.title ?? doc.metadata?.title;
+const children = (n: AnyNode | undefined): AnyNode[] => (n?.children ?? []) as AnyNode[];
+const text = (n: AnyNode, key: string): string => (typeof n[key] === "string" ? n[key] : "");
+const short = (s: string): string => {
+  const line = s.replace(/\s+/g, " ").trim();
+  return line.length > 60 ? `${line.slice(0, 57)}...` : line;
+};
 
-  const preamble = [
-    "// Generated by @markforge/render-pdf. Do not edit.",
-    "#set document(date: none" + (title ? `, title: ${str(String(title))}` : "") + ")",
-    "#set page(numbering: \"1\")",
-    "#set text(font: \"Libertinus Serif\", size: 11pt)",
-    "#set par(justify: true)",
-    "#show heading: it => block(above: 1.2em, below: 0.6em)[#it]",
-  ].join("\n");
+const PHRASING = new Set([
+  "text", "emphasis", "strong", "delete", "underline", "smallCaps", "highlight", "subscript", "superscript",
+  "inlineCode", "break", "inlineMath", "link", "image", "crossReference", "footnoteReference", "insertion",
+  "deletion", "linkReference", "imageReference", "citation", "comment",
+]);
 
-  return { source: `${preamble}\n\n${body}\n`, lost: ctx.lost };
+const MARKS: Record<string, string> = {
+  emphasis: "emph", strong: "strong", delete: "strike", underline: "underline", smallCaps: "smallcaps",
+  highlight: "highlight", subscript: "sub", superscript: "super",
+};
+
+class Writer {
+  readonly lost: Loss[] = [];
+  readonly risky = new Set<string>();
+  readonly characters = new Set<string>();
+  readonly pictures = new Map<string, { name: string; picture: Picture }>();
+  equationCount = 0;
+
+  private readonly equations: Map<AnyNode, string>;
+  private readonly macros: Record<string, string>;
+  private readonly equationLabels: Record<string, string>;
+  /** Node to the label Typst knows it by, for headings and whatever a reference points to. */
+  private readonly labels = new Map<AnyNode, string>();
+  private readonly labelById = new Map<string, string>();
+  private readonly labelBySlug = new Map<string, string>();
+  private readonly footnotes = new Map<string, AnyNode>();
+  private readonly shownFootnotes = new Map<string, string>();
+  private readonly openFootnotes = new Set<string>();
+  private readonly unreadable = new Set<string>();
+  private nesting = 0;
+  private marks = 0;
+  /** Inside something that may not be split over pages by the document. */
+  private contained = 0;
+  private clamped = false;
+  /** Inside an item whose lines sit close together. */
+  private isTight = false;
+  private isHeading = false;
+  private hasControls = false;
+  /** Points across, never more than there really are. */
+  private room = PAGE.width;
+  /** Points, and only in a table cell. A word longer than the line has to break there. */
+  private sizeInCell: number | undefined;
+  private isBold = false;
+
+  constructor(
+    private readonly doc: MarkForgeDocument,
+    private readonly rejected: ReadonlySet<string>,
+    private readonly widthOf: LetterWidth,
+  ) {
+    const equations: { key: AnyNode; value: string; display: boolean }[] = [];
+    const wanted = new Set<string>();
+    const slug = createSlugger();
+    const targets: AnyNode[] = [];
+    visit(this.root, (n) => {
+      if (n.type === "math" || n.type === "inlineMath") {
+        equations.push({ key: n, value: text(n, "value"), display: n.type === "math" || n["display"] === true });
+      }
+      if (n.type === "equationBlock") {
+        const source = text(n, "source");
+        const read = n["notation"] === "tex" ? { ok: true as const, value: source } : ommlToTex(source);
+        if (read.ok) equations.push({ key: n, value: read.value, display: true });
+      }
+      if (n.type === "footnoteDefinition") this.footnotes.set(text(n, "identifier"), n);
+      if (n.type === "crossReference") wanted.add(text(n, "targetId"));
+      targets.push(n);
+    });
+    const shared = documentEquations(equations);
+    this.macros = shared.macros;
+    this.equations = shared.tex;
+    this.equationLabels = shared.labels;
+
+    for (const n of targets) {
+      const isHeading = n.type === "heading";
+      if (!isHeading && !(typeof n.id === "string" && wanted.has(n.id))) continue;
+      const label = `mf-${this.labels.size + 1}`;
+      this.labels.set(n, label);
+      if (typeof n.id === "string") this.labelById.set(n.id, label);
+      if (isHeading) this.labelBySlug.set(slug(textContent(n)), label);
+    }
+  }
+
+  private get root(): AnyNode {
+    return this.doc.body as unknown as AnyNode;
+  }
+
+  document(): string {
+    const parts = [this.titleBlock(), ...children(this.root).map((n) => this.block(n))];
+    const unused = [...this.footnotes].filter(([id]) => !this.shownFootnotes.has(id));
+    if (unused.length > 0) {
+      parts.push("mf-rule", ...unused.map(([, n]) => this.blocks(children(n))));
+      this.lose("footnoteDefinition", `${unused.length === 1 ? "One footnote is" : `${unused.length} footnotes are`} never referred to in the text, so ${unused.length === 1 ? "it is" : "they are"} printed at the end.`);
+    }
+    return parts.filter((p) => p !== "").map((p) => `${p};`).join("\n");
+  }
+
+  private lose(type: string, message: string, code: DiagnosticCodeValue = DiagnosticCode.RENDER_CONSTRUCT_DROPPED): void {
+    this.lost.push({ type, code, message });
+  }
+
+  /** A string argument, with its characters noted for the font check. */
+  private words(value: string): string {
+    for (const c of value) this.characters.add(c);
+    if (!this.hasControls && /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value)) {
+      this.hasControls = true;
+      this.lose("text", "The document contains control characters, often from copied terminal output. They do not print and were left out.", DiagnosticCode.INPUT_CONTROL_CHARACTERS);
+    }
+    return str(value);
+  }
+
+  /**
+   * Text that may break every few characters once it is too long to be a word. Not after each one:
+   * PDF readers based on pdf.js lose text in which every letter is followed by a break.
+   *
+   * In a table a word too long for its cell is broken where the line is full. Left to choose
+   * among invisible breaks, Typst runs a little past the edge, and there that is the next column.
+   */
+  private breakable(value: string, isCode = false): string {
+    if (this.sizeInCell === undefined) return value.replace(LONG_RUN, (run) => run.match(/(?:.\p{M}*){1,4}/gsu)!.join("\u200b"));
+    const line = this.room / (this.sizeInCell * (isCode ? CODE_SIZE : 1));
+    const style = { isBold: this.isBold, isCode };
+    return value.replace(/[^\s\u200b]+/gu, (run) => run.split(HYPHEN_BREAK).map((word) => {
+      let broken = "";
+      let used = 0;
+      for (const [letter] of word.matchAll(/.\p{M}*/gsu)) {
+        const width = this.widthOf(letter, style);
+        if (used > 0 && used + width > line) {
+          broken += "\n";
+          used = 0;
+        }
+        broken += letter;
+        used += width;
+      }
+      return broken;
+    }).join(""));
+  }
+
+  // --- Front matter ---------------------------------------------------------
+
+  /** Only for front matter. A Word file's properties are often left over from another document. */
+  private titleBlock(): string {
+    const [first, ...rest] = children(this.root);
+    if (first?.type !== "yaml" && first?.type !== "toml") return "";
+    const { title, authors = [], created, custom = {} } = this.doc.metadata ?? {};
+    const heading = rest.find((n) => n.type === "heading");
+    const isRepeated = title !== undefined && heading !== undefined && textContent(heading).trim() === title.trim();
+    const date = custom["date"] ?? created?.replace(/T.*$/, "");
+    return sequence([
+      title && !isRepeated ? `mf-title(${this.words(title)})` : "",
+      custom["subtitle"] ? `mf-byline(14pt, ${this.words(custom["subtitle"])})` : "",
+      authors.length > 0 ? `mf-byline(11pt, ${this.words(authors.join(", "))})` : "",
+      date ? `mf-byline(11pt, ${this.words(date)})` : "",
+      custom["abstract"] ? `mf-abstract(${this.words(custom["abstract"])})` : "",
+    ]).replace(/^\[\]$/, "");
+  }
+
+  // --- Blocks ---------------------------------------------------------------
+
+  private blocks(nodes: readonly AnyNode[]): string {
+    return sequence(nodes.map((n) => this.block(n)));
+  }
+
+  /** Content of a container. Past the limit the text stays and the container goes. */
+  private nested(write: () => string, wrap: (body: string) => string): string {
+    this.contained++;
+    this.nesting++;
+    const isTooDeep = this.nesting > MAX_NESTING;
+    if (isTooDeep && !this.clamped) {
+      this.clamped = true;
+      this.lose("nesting", `Lists and quotes more than ${MAX_NESTING} levels deep are shown without further indentation.`, DiagnosticCode.RENDER_DEPTH_CLAMPED);
+    }
+    const room = this.room;
+    this.room = Math.max(INDENT, room - INDENT);
+    const body = write();
+    this.room = room;
+    this.nesting--;
+    this.contained--;
+    return isTooDeep ? body : wrap(body);
+  }
+
+  private anchored(n: AnyNode, content: string): string {
+    const label = this.labels.get(n);
+    return label === undefined || content === "" ? content : labelled(content.startsWith("{") ? `block(${content})` : content, label);
+  }
+
+  private block(n: AnyNode): string {
+    return n.type === "heading" ? this.heading(n) : this.anchored(n, this.plainBlock(n));
+  }
+
+  private heading(n: AnyNode): string {
+    const level = Math.min(6, Math.max(1, Number(n["resolvedLevel"] ?? n["depth"] ?? 1) || 1));
+    const { isBold, sizeInCell } = this;
+    this.isHeading = true;
+    this.isBold = true;
+    if (sizeInCell !== undefined) this.sizeInCell = HEADING_SIZES[level - 1];
+    const content = this.phrasing(children(n));
+    this.isHeading = false;
+    this.isBold = isBold;
+    this.sizeInCell = sizeInCell;
+    return labelled(call("heading", { level: String(level) }, content), this.labels.get(n)!);
+  }
+
+  private plainBlock(n: AnyNode): string {
+    switch (n.type) {
+      case "root":
+      case "section":
+        return this.blocks(children(n));
+      case "paragraph":
+        return this.paragraph(children(n));
+      case "blockquote":
+        return this.nested(() => this.blocks(children(n)), (body) => `mf-quote(${body})`);
+      case "admonition": {
+        const alert = ALERTS[text(n, "kind")] ?? ALERTS["custom"]!;
+        const custom = text(n, "customKind");
+        const label = text(n, "title") || (n["kind"] === "custom" && custom ? custom[0]!.toUpperCase() + custom.slice(1) : alert.label);
+        return this.nested(() => this.blocks(children(n)), (body) => `mf-alert(rgb("${alert.color}"), ${this.words(label)}, ${body})`);
+      }
+      case "code":
+        return `mf-code(${this.words(this.breakable(text(n, "value")))})`;
+      case "list":
+        return this.list(n);
+      case "listItem":
+        return this.blocks(children(n));
+      case "thematicBreak":
+        return "mf-rule";
+      case "table":
+        return this.table(n);
+      case "figure": {
+        const caption = children(n).find((c) => c.type === "caption");
+        const content = children(n).filter((c) => c.type !== "caption");
+        this.contained++;
+        // The caption carries its own number, so Typst must not add another.
+        const out = call(
+          "figure",
+          { numbering: "none", supplement: "none", caption: caption ? this.phrasing(children(caption)) : undefined },
+          this.blocks(content),
+        );
+        this.contained--;
+        return out;
+      }
+      case "caption":
+        return `align(center, text(size: 9.5pt, style: "italic", fill: rgb("#44546a"), ${this.phrasing(children(n))}))`;
+      case "math":
+      case "equationBlock":
+        return this.equation(n, true);
+      case "footnoteDefinition":
+        // Printed where it is referred to.
+        return "";
+      case "descriptionList":
+        return this.blocks(children(n));
+      case "descriptionTerm":
+        return `block(below: 6pt, sticky: true, strong(${this.phrasing(children(n))}))`;
+      case "descriptionDetails":
+        return this.nested(() => this.blocks(children(n)), (body) => `pad(left: 18pt, ${body})`);
+      case "tableOfContents":
+        return this.contents(n);
+      case "pageBreak":
+      case "columnBreak":
+        if (this.contained === 0) return n.type === "pageBreak" ? "pagebreak(weak: true)" : "colbreak(weak: true)";
+        this.lose(n.type, "A page break inside a list, quote or table was left out.");
+        return "";
+      case "textBox":
+        return this.nested(() => this.blocks(children(n)), (body) => `block(width: 100%, stroke: 0.5pt + rgb("#bfbfbf"), inset: 8pt, ${body})`);
+      case "slide": {
+        const notes = children(n["notes"] as AnyNode | undefined);
+        return this.blocks([...children(n), ...(notes.length > 0 ? [{ type: "admonition", kind: "custom", title: "Speaker notes", children: notes } as AnyNode] : [])]);
+      }
+      case "sheet":
+        return sequence([call("heading", { level: "2" }, this.words(text(n, "name"))), this.blocks(children(n))]);
+      case "yaml":
+      case "toml":
+      case "definition":
+        // Used elsewhere: in the title block, and in the links that name it.
+        return "";
+      case "html":
+        return this.leftoverHtml(text(n, "value"), (t) => `par(${this.words(t)})`);
+      case "unknown":
+        return this.unknown(n);
+      default:
+        if (PHRASING.has(n.type)) return this.paragraph([n]);
+        // Reported and then walked: the arrangement is lost, the text is not.
+        this.lose(n.type, `Part of the document (${n.type}) has no equivalent in a PDF, so only its text is shown.`);
+        return this.blocks(children(n));
+    }
+  }
+
+  private paragraph(nodes: readonly AnyNode[]): string {
+    const [only] = nodes;
+    if (nodes.length === 1 && only!.type === "image") {
+      const picture = this.image(only!, true);
+      return picture.startsWith("emph(") ? `par(${picture})` : picture;
+    }
+    const content = this.phrasing(nodes);
+    if (content === "[]") return "";
+    // The first letter that has a direction decides, as it does on the web.
+    const letter = /[\p{L}]/u.exec(nodes.map(textContent).join(""))?.[0];
+    const isRightToLeft = letter !== undefined && /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}]/u.test(letter);
+    return isRightToLeft ? `{ set text(dir: rtl); par(${content}); }` : `par(${content})`;
+  }
+
+  private list(n: AnyNode): string {
+    const items = children(n);
+    if (items.length === 0) return "";
+    const isLoose = n["spread"] === true || items.some((i) => i["spread"] === true);
+    const hasTasks = items.some((i) => typeof i["checked"] === "boolean");
+    const wasTight = this.isTight;
+    this.isTight = !isLoose;
+    const list = this.nested(
+      () =>
+        items
+          .map((item) => {
+            const parts = children(item).map((c) => (c.type === "paragraph" && !isLoose ? this.phrasing(children(c)) : this.block(c)));
+            const body = this.anchored(item, sequence(parts));
+            if (!hasTasks) return body;
+            // Typst has one marker for a whole list, so the marker becomes part of the item.
+            const mark = item["checked"] === true ? "\u2611" : item["checked"] === false ? "\u2610" : "\u2022";
+            return `grid(columns: (14pt, 1fr), ${this.words(mark)}, ${body})`;
+          })
+          .join(", "),
+      (body) => {
+        const tight = String(!isLoose);
+        if (n["ordered"] === true && !hasTasks) {
+          const start = Number(items[0]!["restartsAt"] ?? n["start"] ?? 1);
+          return call("enum", { tight, start: Number.isSafeInteger(start) && start >= 0 && start !== 1 ? String(start) : undefined }, body);
+        }
+        return call("list", { tight, ...(hasTasks ? { marker: "none", "body-indent": "0pt" } : {}) }, body);
+      },
+    );
+    this.isTight = wasTight;
+    // Typst puts a tight list right under the line before it, which is right only inside an item.
+    return wasTight ? list : `block(${list})`;
+  }
+
+  private contents(n: AnyNode): string {
+    const from = Math.max(1, Number(n["minLevel"] ?? 1) || 1);
+    const to = Math.min(6, Math.max(from, Number(n["maxLevel"] ?? 3) || 3));
+    let target = `selector(heading.where(level: ${from}))`;
+    for (let level = from + 1; level <= to; level++) target += `.or(heading.where(level: ${level}))`;
+    return `mf-contents(${target})`;
+  }
+
+  private table(n: AnyNode): string {
+    const rows = children(n);
+    const align = (n["align"] ?? []) as (string | null)[];
+    const headerRows = Math.min(rows.length, Math.max(0, Number(n["headerRowCount"] ?? (rows.some((r) => children(r).some((c) => c["isHeader"] === true)) ? 0 : 1)) || 0));
+    const headerColumns = Number(n["headerColCount"] ?? 0) || 0;
+
+    // Every cell is given its place, because Typst fills holes left by merged cells differently.
+    const taken = new Set<string>();
+    const cells: { x: number; y: number; width: number; height: number; node: AnyNode }[] = [];
+    let columns = 1;
+    let isClipped = false;
+    rows.forEach((row, y) => {
+      let x = 0;
+      for (const node of children(row)) {
+        while (taken.has(`${x},${y}`)) x++;
+        if (x >= MAX_COLUMNS) {
+          isClipped = true;
+          break;
+        }
+        const wanted = Math.max(1, Number(node["colSpan"] ?? 1) || 1);
+        let width = 1;
+        while (width < wanted && x + width < MAX_COLUMNS && !taken.has(`${x + width},${y}`)) width++;
+        if (width < wanted) isClipped = true;
+        const height = Math.min(rows.length - y, Math.max(1, Number(node["rowSpan"] ?? 1) || 1));
+        for (let dy = 0; dy < height; dy++) for (let dx = 0; dx < width; dx++) taken.add(`${x + dx},${y + dy}`);
+        cells.push({ x, y, width, height, node });
+        columns = Math.max(columns, x + width);
+        x += width;
+      }
+    });
+    if (isClipped) this.lose("table", `A table is wider than ${MAX_COLUMNS} columns or has cells that overlap, so part of it was narrowed.`, DiagnosticCode.RENDER_TABLE_CLAMPED);
+
+    const isHeading = (cell: (typeof cells)[number]): boolean => cell.y < headerRows || cell.x < headerColumns || cell.node["isHeader"] === true;
+    const { widths, size, inset } = columnWidths(cells.map((cell) => ({ cells: [cell.node], column: cell.x, colSpan: cell.width, isBold: isHeading(cell) })), columns, this.room, this.widthOf);
+
+    this.contained++;
+    const { room, sizeInCell, isBold } = this;
+    const written = cells.map((cell) => {
+      const isHeader = isHeading(cell);
+      this.room = Math.max(1, widths.slice(cell.x, cell.x + cell.width).reduce((a, b) => a + b, 0) - 2 * inset);
+      this.sizeInCell = size;
+      this.isBold = isHeader;
+      const content = this.cell(cell.node);
+      const side = align[cell.x];
+      return {
+        ...cell,
+        code: call(
+          "table.cell",
+          {
+            x: String(cell.x),
+            y: String(cell.y),
+            colspan: cell.width > 1 ? String(cell.width) : undefined,
+            rowspan: cell.height > 1 ? String(cell.height) : undefined,
+            align: side === "left" || side === "right" || side === "center" ? side : undefined,
+            fill: isHeader ? 'rgb("#e7ecf4")' : undefined,
+          },
+          isHeader ? `strong(${content})` : content,
+        ),
+      };
+    });
+    this.contained--;
+    this.room = room;
+    this.sizeInCell = sizeInCell;
+    this.isBold = isBold;
+
+    const canRepeat = headerRows > 0 && headerRows < rows.length && written.every((c) => c.y >= headerRows || c.y + c.height <= headerRows);
+    const header = canRepeat ? written.filter((c) => c.y < headerRows) : [];
+    const body = written.filter((c) => !header.includes(c)).map((c) => c.code);
+    const table = call(
+      "table",
+      { columns: array(widths.map((w) => `${Math.round(w * 10) / 10}fr`)), align: "left" },
+      ...(header.length > 0 ? [`table.header(${header.map((c) => c.code).join(", ")})`] : []),
+      ...body,
+    );
+    return size === TABLE_SIZES[0].size ? table : `mf-small-table(${size}pt, ${inset}pt, ${table})`;
+  }
+
+  private cell(n: AnyNode): string {
+    const inner = children(n);
+    if (inner.every((c) => PHRASING.has(c.type))) return this.phrasing(inner);
+    return inner.length === 1 && inner[0]!.type === "paragraph" ? this.phrasing(children(inner[0])) : this.blocks(inner);
+  }
+
+  // --- Words ----------------------------------------------------------------
+
+  private phrasing(nodes: readonly AnyNode[]): string {
+    return sequence(nodes.map((n) => this.inline(n)));
+  }
+
+  private inline(n: AnyNode): string {
+    const mark = MARKS[n.type];
+    if (mark !== undefined) {
+      // Marks inside marks change nothing a reader can see after the first few.
+      this.marks++;
+      const { isBold } = this;
+      this.isBold ||= n.type === "strong";
+      const content = this.phrasing(children(n));
+      this.isBold = isBold;
+      this.marks--;
+      return this.marks >= MAX_MARKS || content === "[]" ? content : `${mark}(${content})`;
+    }
+    switch (n.type) {
+      case "text": {
+        const value = replaceReferences(text(n, "value"), this.equationLabels).replace(/\s*\n\s*/g, " ");
+        return value === "" ? "" : this.words(this.breakable(value));
+      }
+      case "inlineCode":
+        return `raw(${this.words(this.breakable(text(n, "value").replace(/\n/g, " "), true))})`;
+      case "break":
+        return "linebreak()";
+      case "inlineMath":
+        return this.equation(n, n["display"] === true);
+      case "link":
+        return this.link(text(n, "url"), this.phrasing(children(n)));
+      case "image":
+        return this.image(n, false);
+      case "footnoteReference":
+        return this.footnote(n);
+      case "crossReference": {
+        const label = this.labelById.get(text(n, "targetId"));
+        const content = this.phrasing(children(n));
+        const shown = content === "[]" ? this.words(text(n, "label") || "see") : content;
+        return label === undefined ? shown : `link(<${label}>, ${shown})`;
+      }
+      case "citation": {
+        const keys = Array.isArray(n["keys"]) ? (n["keys"] as string[]) : [];
+        const parts = [text(n, "prefix"), keys.map((k) => `@${k}`).join("; "), text(n, "suffix")].filter((p) => p !== "");
+        return children(n).length > 0 ? this.phrasing(children(n)) : this.words(`[${parts.join(" ")}]`);
+      }
+      case "deletion":
+        // Tracked changes are shown as accepted, which is what the document says now.
+        return "";
+      case "insertion":
+      case "comment":
+      case "linkReference":
+        return this.phrasing(children(n));
+      case "imageReference":
+        return this.description(text(n, "alt"));
+      case "html":
+        return /^<br\b/i.test(text(n, "value")) ? "linebreak()" : this.leftoverHtml(text(n, "value"), (t) => this.words(t));
+      case "unknown":
+        return this.unknown(n);
+      default:
+        this.lose(n.type, `Part of the document (${n.type}) has no equivalent in a PDF, so only its text is shown.`);
+        return n["value"] !== undefined && children(n).length === 0 ? this.words(text(n, "value")) : this.phrasing(children(n));
+    }
+  }
+
+  private link(url: string, content: string): string {
+    const shown = content === "[]" ? this.words(this.breakable(url)) : content;
+    if (url.startsWith("#")) {
+      const slug = safeDecode(url.slice(1));
+      const label = this.labelBySlug.get(slug) ?? this.labelBySlug.get(slug.toLowerCase());
+      return label === undefined ? shown : `link(<${label}>, ${shown})`;
+    }
+    const scheme = /^\s*([a-z][a-z0-9+.-]*):/i.exec(url)?.[1]?.toLowerCase();
+    if (scheme !== undefined && !["http", "https", "mailto", "tel", "ftp"].includes(scheme)) {
+      this.lose("link", `A link to "${short(url)}" was turned into plain text, because that kind of address can be unsafe to open.`, DiagnosticCode.RENDER_LINK_BLOCKED);
+      return shown;
+    }
+    if (url.trim() === "" || url.length > MAX_URL) return shown;
+    return `link(${str(url)}, ${shown})`;
+  }
+
+  private footnote(n: AnyNode): string {
+    const id = text(n, "identifier");
+    const definition = this.footnotes.get(id);
+    if (!definition || this.openFootnotes.has(id)) {
+      this.lose("footnoteReference", `The footnote mark [^${id}] ${definition ? "refers to itself" : "has no note to go with it"}, so it is shown as text.`);
+      return this.words(`[^${id}]`);
+    }
+    const shown = this.shownFootnotes.get(id);
+    if (shown !== undefined) return `footnote(<${shown}>)`;
+    const label = `mf-note-${this.shownFootnotes.size + 1}`;
+    this.shownFootnotes.set(id, label);
+    this.openFootnotes.add(id);
+    const isHeading = this.isHeading;
+    this.isHeading = false;
+    this.contained++;
+    const parts = children(definition);
+    // A first paragraph would start below its number instead of beside it.
+    const body = sequence(parts.map((c, i) => (i === 0 && c.type === "paragraph" ? this.phrasing(children(c)) : this.block(c))));
+    this.contained--;
+    this.openFootnotes.delete(id);
+    this.isHeading = isHeading;
+    const note = labelled(`footnote(${body})`, label);
+    // A table of contents repeats the heading, and would repeat and renumber its notes too.
+    return isHeading ? `mf-not-in-contents(${note})` : note;
+  }
+
+  private equation(n: AnyNode, display: boolean): string {
+    const tex = this.equations.get(n);
+    if (tex === undefined) {
+      this.lose(n.type, "An equation could not be read, so only its characters are shown.", DiagnosticCode.RENDER_EQUATION_AS_TEXT);
+      return this.words(text(n, "source").replace(/<[^>]*>/g, ""));
+    }
+    // TeX prints nothing for these either. Every equation already knows the commands.
+    if (isOnlyDefinitions(tex)) return "";
+    const result = texToTypst(tex, { display, macros: this.macros });
+    let reason = result.ok ? "the PDF writer could not lay it out" : result.reason;
+    if (result.ok) {
+      const plain = display ? `$ ${result.value} $` : `$${result.value}$`;
+      const code = result.tag === undefined ? plain : `mf-numbered(${str(result.tag)}, ${plain})`;
+      if (!this.rejected.has(code)) {
+        this.risky.add(code);
+        this.equationCount++;
+        for (const c of result.value.normalize("NFKC")) this.characters.add(c);
+        for (const note of result.notes) this.lose(n.type, `In the equation "${short(tex)}", ${note}.`, DiagnosticCode.RENDER_EQUATION_CONVERTED);
+        return code;
+      }
+      reason = "the PDF writer could not lay it out";
+    }
+    this.lose(n.type, `The equation "${short(tex)}" is shown as its source, because ${reason}.`, DiagnosticCode.RENDER_EQUATION_AS_TEXT);
+    return display ? `mf-code(${this.words(this.breakable(`$$\n${tex.trim()}\n$$`))})` : `raw(${this.words(this.breakable(`$${tex}$`))})`;
+  }
+
+  private image(n: AnyNode, isAlone: boolean): string {
+    const alt = text(n, "alt");
+    const id = text(n, "resourceId");
+    const resource = id === "" ? undefined : this.doc.resources?.[id];
+    // Whoever could not load it has already said so.
+    if (!resource?.data) {
+      if (id !== "") this.lose("image", `A picture${alt ? ` ("${short(alt)}")` : ""} has no data in the document, so its description is shown instead.`, DiagnosticCode.IMAGE_NOT_LOADED);
+      return this.description(alt || text(n, "url"));
+    }
+    const picture = this.picture(id);
+    if (!("problem" in picture)) {
+      const size = fitted(picture.picture, { ...(typeof n["widthPx"] === "number" ? { widthPx: n["widthPx"] } : {}), ...(typeof n["heightPx"] === "number" ? { heightPx: n["heightPx"] } : {}) }, PAGE);
+      const code = drawPicture(picture.name, size, alt);
+      if (!this.rejected.has(code)) {
+        this.risky.add(code);
+        // Inside a list or a table cell there is less room than on the page.
+        const fits = this.contained === 0 ? code : `layout(room => { scale(calc.min(1, room.width / ${size.width}pt) * 100%, origin: top + left, reflow: true, ${code}) })`;
+        return isAlone ? fits : `box(${fits})`;
+      }
+    }
+    if (!this.unreadable.has(id)) {
+      this.unreadable.add(id);
+      const kind = resource.mediaType.replace(/^image\/(?:x-)?/, "").replace(/\+xml$/, "").toUpperCase();
+      const { problem, advice } = "problem" in picture ? picture : UNREADABLE;
+      this.lose("image", `${/^[AEFHILMNORSX]/.test(kind) ? "An" : "A"} ${kind} picture${alt ? ` ("${short(alt)}")` : ""} ${problem}, so its description is shown instead. ${advice}`, DiagnosticCode.IMAGE_FORMAT_UNSUPPORTED);
+    }
+    return this.description(alt);
+  }
+
+  private picture(id: string): { name: string; picture: Picture } | { problem: string; advice: string } {
+    const known = this.pictures.get(id);
+    if (known) return known;
+    const picture = readPicture(this.doc.resources[id]!);
+    if ("problem" in picture) return picture;
+    const entry = { name: `mf-picture-${this.pictures.size + 1}`, picture };
+    this.pictures.set(id, entry);
+    return entry;
+  }
+
+  private description(alt: string): string {
+    return alt === "" ? "" : `emph(${this.words(`[${alt}]`)})`;
+  }
+
+  /** HTML the reader could not turn into anything. The words in it are still the author's. */
+  private leftoverHtml(html: string, write: (t: string) => string): string {
+    const shown = html.replace(/<!--[\s\S]*?(?:-->|$)/g, "").replace(/<(script|style)\b[\s\S]*?(?:<\/\1>|$)/gi, "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+    // A comment never prints, and a closing tag was reported with its opening one.
+    if (/^(?:<\/[^>]*>\s*)*$/.test(html.replace(/<!--[\s\S]*?(?:-->|$)/g, "").trim())) return "";
+    this.lose("html", `HTML in the document ("${short(html)}") cannot be laid out in a PDF${shown === "" ? " and was left out" : ", so only its text is shown"}.`);
+    return shown === "" ? "" : write(shown);
+  }
+
+  private unknown(n: AnyNode): string {
+    if (n["renderHint"] === "drop") return "";
+    this.lose("unknown", `Part of the original file (${text(n, "construct") || "unnamed"}) could not be read, so it is missing from the PDF.`);
+    return "";
+  }
+}
+
+/** Points for every column, and the largest text in which no word has to break. */
+function columnWidths(placed: Parameters<typeof columnNeeds>[0], columns: number, room: number, widthOf: LetterWidth): { widths: number[]; size: number; inset: number } {
+  const { word, line } = columnNeeds(placed, columns, (letter, style) => widthOf(letter, style) * (style.isCode ? CODE_SIZE : 1));
+  for (const { size, inset } of TABLE_SIZES) {
+    // Half a point for rounding.
+    const points = (ems: number): number => ems * size + 2 * inset + 0.5;
+    const min = word.map((ems) => points(Math.min(ems, LONGEST_WORD)));
+    const isLast = size === TABLE_SIZES.at(-1)!.size;
+    if (!isLast && min.reduce((a, b) => a + b, 0) > room) continue;
+    return { widths: shareRoom(min, line.map((ems, i) => Math.max(min[i]!, points(ems))), room), size, inset };
+  }
+  throw new Error("render-pdf: no table size left to try");
+}
+
+const LONG_RUN = new RegExp(`[^\\s\\u200b]{${LONG_TEXT},}`, "gu");
+
+function safeDecode(s: string): string {
+  try {
+    return decodeURIComponent(s);
+    // degradation: benign. A stray % is part of the name.
+  } catch {
+    return s;
+  }
 }

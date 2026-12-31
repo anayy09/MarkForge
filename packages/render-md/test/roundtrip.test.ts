@@ -12,8 +12,8 @@ import { selectType, textContent, validateDocument, type AnyNode } from "@markfo
 const SEED = 20260731;
 
 
-/** One `fmt` pass: parse to IR, render back to Markdown. */
-const fmt = (src: string): string => renderMarkdown(parseMarkdown(src).document).markdown;
+/** Parse to IR, render back to Markdown. Not `fmt`, which edits the source: see format.test.ts. */
+const rewrite = (src: string): string => renderMarkdown(parseMarkdown(src).document).markdown;
 
 describe("md → ir → md", () => {
   it("produces a document that validates against the schema", () => {
@@ -24,7 +24,7 @@ describe("md → ir → md", () => {
   });
 
   it("preserves headings, emphasis, and code", () => {
-    const out = fmt("# Title\n\nSome **bold** and _italic_ and `code`.\n");
+    const out = rewrite("# Title\n\nSome **bold** and _italic_ and `code`.\n");
     expect(out).toContain("# Title");
     expect(out).toContain("**bold**");
     expect(out).toContain("_italic_");
@@ -32,25 +32,25 @@ describe("md → ir → md", () => {
   });
 
   it("preserves ordered lists as ordered", () => {
-    const out = fmt("1. one\n2. two\n");
+    const out = rewrite("1. one\n2. two\n");
     expect(out).toMatch(/^1\. one$/m);
     expect(out).toMatch(/^2\. two$/m);
   });
 
   it("preserves a list's start number", () => {
-    const out = fmt("5. five\n6. six\n");
+    const out = rewrite("5. five\n6. six\n");
     expect(out).toMatch(/^5\. five$/m);
   });
 
   it("preserves nested lists", () => {
-    const out = fmt("- top\n  - nested\n- back\n");
+    const out = rewrite("- top\n  - nested\n- back\n");
     const doc = parseMarkdown(out).document;
     expect(selectType(doc.body, "list").length).toBeGreaterThanOrEqual(2);
   });
 
   it("preserves GFM tables including alignment", () => {
     const src = "| a | b |\n| :- | --: |\n| 1 | 2 |\n";
-    const out = fmt(src);
+    const out = rewrite(src);
     expect(out).toContain("| :-");
     expect(out).toContain("-: |");
     const doc = parseMarkdown(out).document;
@@ -58,33 +58,33 @@ describe("md → ir → md", () => {
   });
 
   it("preserves front matter", () => {
-    const out = fmt("---\ntitle: Test\n---\n\n# Body\n");
+    const out = rewrite("---\ntitle: Test\n---\n\n# Body\n");
     expect(out.startsWith("---\ntitle: Test\n---")).toBe(true);
   });
 
   it("preserves footnotes", () => {
-    const out = fmt("Text[^1]\n\n[^1]: The note.\n");
+    const out = rewrite("Text[^1]\n\n[^1]: The note.\n");
     expect(out).toContain("[^1]");
     expect(out).toContain("The note.");
   });
 
   it("preserves strikethrough", () => {
-    expect(fmt("~~gone~~\n")).toContain("~~gone~~");
+    expect(rewrite("~~gone~~\n")).toContain("~~gone~~");
   });
 
   it("preserves math", () => {
-    const out = fmt("$$\nx = 1\n$$\n");
+    const out = rewrite("$$\nx = 1\n$$\n");
     expect(out).toContain("x = 1");
   });
 
   it("preserves fenced code with its language", () => {
-    const out = fmt("```python\nprint(1)\n```\n");
+    const out = rewrite("```python\nprint(1)\n```\n");
     expect(out).toContain("```python");
     expect(out).toContain("print(1)");
   });
 
   it("keeps interior whitespace inside code fences", () => {
-    const out = fmt("```\na    b\n```\n");
+    const out = rewrite("```\na    b\n```\n");
     expect(out).toContain("a    b");
   });
 
@@ -105,14 +105,14 @@ describe("md → ir → md", () => {
 
   it("always ends with exactly one trailing newline", () => {
     for (const src of ["# a", "# a\n", "# a\n\n\n"]) {
-      const out = fmt(src);
+      const out = rewrite(src);
       expect(out.endsWith("\n")).toBe(true);
       expect(out.endsWith("\n\n")).toBe(false);
     }
   });
 });
 
-describe("fmt idempotency", () => {
+describe("rewriting reaches a fixed point", () => {
   const CASES: [name: string, source: string][] = [
     ["heading", "# Title\n"],
     ["paragraph", "Just some text.\n"],
@@ -151,19 +151,16 @@ describe("fmt idempotency", () => {
     ["task list", "- [ ] todo\n- [x] done\n"],
   ];
 
-  // The property that makes `fmt --check` trustworthy: one pass reaches a fixed
-  // point. If it took two, `--check` would report a file as needing changes
-  // immediately after formatting it, and nobody would trust the tool again.
-  it.each(CASES)("fmt(fmt(%s)) === fmt(%s)", (_name, source) => {
-    const once = fmt(source);
-    const twice = fmt(once);
+  it.each(CASES)("rewrite(rewrite(%s)) === rewrite(%s)", (_name, source) => {
+    const once = rewrite(source);
+    const twice = rewrite(once);
     expect(twice).toBe(once);
   });
 
   it("reaches a fixed point on all cases in a single pass", () => {
     for (const [name, source] of CASES) {
-      const once = fmt(source);
-      expect(fmt(once), `${name} needed more than one pass`).toBe(once);
+      const once = rewrite(source);
+      expect(rewrite(once), `${name} needed more than one pass`).toBe(once);
     }
   });
 
@@ -193,8 +190,8 @@ describe("fmt idempotency", () => {
     fc.assert(
       fc.property(fc.array(block, { minLength: 1, maxLength: 5 }), (blocks) => {
         const source = blocks.join("\n\n") + "\n";
-        const once = fmt(source);
-        const twice = fmt(once);
+        const once = rewrite(source);
+        const twice = rewrite(once);
         expect(twice).toBe(once);
       }),
       { numRuns: 400, seed: SEED },
@@ -205,9 +202,9 @@ describe("fmt idempotency", () => {
     // Two passes can agree by accident if a rule alternates with period 2. Three
     // is cheap insurance against that specific failure mode.
     for (const [, source] of CASES) {
-      const a = fmt(source);
-      const b = fmt(a);
-      const c = fmt(b);
+      const a = rewrite(source);
+      const b = rewrite(a);
+      const c = rewrite(b);
       expect(b).toBe(a);
       expect(c).toBe(a);
     }
@@ -224,22 +221,23 @@ describe("lossy constructs are reported, never silent", () => {
     expect(diagnostics.lossy().some((d) => d.code === "MF-RENDER-0003")).toBe(true);
   });
 
-  it("round-trips an unknown construct rather than dropping it", () => {
+  // It used to write `raw` back out, which put XML and our own comments in people's documents.
+  it("writes only the readable text of a construct it does not know", () => {
     const doc = parseMarkdown("text\n").document;
     (doc.body.children as unknown as AnyNode[]).push({
       type: "unknown",
       construct: "w:smartTag",
-      raw: "<!-- preserved -->",
-    } as never);
+      raw: "readable text",
+    } as never, { type: "unknown", construct: "w:object", raw: "<w:object/>" } as never);
     const { markdown, diagnostics } = renderMarkdown(doc);
-    expect(markdown).toContain("<!-- preserved -->");
+    expect(markdown).toBe("text\n\nreadable text\n");
     expect(diagnostics.lossy().length).toBeGreaterThan(0);
   });
 
   it("preserves text content through the round trip", () => {
     const src = "# Title\n\nBody text here.\n\n- item one\n- item two\n";
     const before = textContent(parseMarkdown(src).document.body);
-    const after = textContent(parseMarkdown(fmt(src)).document.body);
+    const after = textContent(parseMarkdown(rewrite(src)).document.body);
     expect(after).toBe(before);
   });
 });

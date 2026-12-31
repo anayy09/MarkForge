@@ -2,167 +2,176 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Diagnostic, MarkForgeDocument } from "@markforge/ir";
-import type { BrowserInputFormat, BrowserOutputFormat } from "@markforge/browser";
-import { engine } from "@/lib/engine";
+import type { BrowserInputFormat } from "@markforge/browser";
+import { EngineLoadError, TimeLimitError, engine, isAbort } from "@/lib/engine";
+import type { ConvertRequest, ConvertResponse, Progress } from "@/lib/engine-protocol";
 import {
-  docxOverrides,
   htmlOverrides,
   markdownOverrides,
+  wordOptions,
   type FlavorData,
   type Format,
   type OutputFormat,
+  type PageSize,
   type Settings,
 } from "@/lib/formats";
-import type { PdfRenderer } from "@/lib/pdf";
+import type { Picture } from "@/lib/pictures";
+import type { Template } from "@/lib/storage";
 
 export interface Source {
   name: string;
+  /** The name with its folder, when it came from one. Pictures are found relative to it. */
+  path: string;
   from: Format;
   bytes: Uint8Array;
   /** Decoded text, for the formats the source pane can show. */
   text: string | null;
-  /** Set when the document was read by /api/read rather than in this tab. */
-  serverRead?: boolean;
+  /** True once the user has typed in it, which is when replacing it would lose something. */
+  edited?: boolean;
+  pictures: Picture[];
   /**
-   * Present only for a server-read source. The route returns the parsed and inferred
-   * document, so this side of the pipeline has already happened and re-running it here is
-   * both impossible (no reader) and wrong (it would infer twice).
+   * Present only for a document the server read. Everything after reading runs here.
    */
   document?: MarkForgeDocument;
-  /** Diagnostics from that server-side parse and inference, carried forward. */
-  diagnostics?: Diagnostic[];
+  documentDiagnostics?: Diagnostic[];
 }
 
-export interface Conversion {
-  bytes: Uint8Array;
+export interface Conversion extends ConvertResponse {
   text: string | null;
-  document: MarkForgeDocument;
-  diagnostics: Diagnostic[];
-  explanation: string | undefined;
   to: OutputFormat;
-  /** Wall-clock milliseconds, rounded. Shown because it is small and people do not expect that. */
+  from: Format;
   ms: number;
 }
 
 export type Status =
   | { kind: "empty" }
-  | { kind: "loading"; what: string }
-  | { kind: "converting" }
+  | { kind: "converting"; progress?: Progress }
   | { kind: "ok" }
-  | { kind: "error"; message: string };
+  | { kind: "error"; message: string; detail?: string };
 
-const DEBOUNCE_MS = 220;
+export interface ConversionContext {
+  flavors: FlavorData;
+  region: PageSize;
+  template: Template | null;
+  remotePictures: boolean;
+}
+
+/** The engine request for one document under the current settings. Shared with batches. */
+export function requestFor(
+  source: Pick<Source, "path" | "from" | "bytes" | "pictures" | "document" | "documentDiagnostics">,
+  to: OutputFormat,
+  settings: Settings,
+  { flavors, region, template, remotePictures }: ConversionContext,
+): ConvertRequest {
+  const markdown = markdownOverrides(flavors, settings.markdown);
+  const html = htmlOverrides(settings.html);
+  return {
+    kind: "convert",
+    bytes: source.bytes,
+    from: source.from as BrowserInputFormat,
+    to,
+    path: source.path,
+    pictures: source.pictures,
+    remotePictures,
+    ...(source.document
+      ? { document: source.document, documentDiagnostics: source.documentDiagnostics ?? [] }
+      : {}),
+    options: {
+      ...(Object.keys(markdown).length ? { markdown } : {}),
+      ...(Object.keys(html).length ? { html } : {}),
+      ...(to === "docx" ? { docx: wordOptions(settings.docx, region, template !== null) } : {}),
+      ...(to === "docx" && template ? { referenceDoc: template.bytes } : {}),
+      ...(settings.infer ? {} : { infer: false as const }),
+      ...(source.from === "md" && (settings.tidyAssistant || settings.keepLineBreaks)
+        ? { markdownInput: { cleanAssistantText: settings.tidyAssistant, keepLineBreaks: settings.keepLineBreaks } }
+        : {}),
+    },
+  };
+}
+
+/** Longer for a long document: each pause in typing starts a conversion of all of it. */
+const debounceFor = (bytes: number) => (bytes > 200_000 ? 900 : 220);
 
 /**
  * One conversion, kept current with the inputs.
  *
  * The previous result stays on screen while a new one runs, so changing an option does not
- * blank the output pane and then refill it. Errors replace the status but not the result: a
- * document that failed to convert to PDF should still show the Markdown that worked.
+ * blank the output pane and then refill it. A newer run stops the older one.
  */
 export function useConversion(
   source: Source | null,
   to: OutputFormat,
   settings: Settings,
-  flavors: FlavorData,
-  pdfRenderer: PdfRenderer | null,
+  context: ConversionContext,
+  includeDocument: boolean,
+  /** False holds the conversion back, for a PDF whose download has not been agreed to. */
+  enabled: boolean,
 ) {
   const [result, setResult] = useState<Conversion | null>(null);
   const [status, setStatus] = useState<Status>({ kind: "empty" });
+  const [attempt, setAttempt] = useState(0);
+  const { flavors, region, template, remotePictures } = context;
+  const shown = useRef<Source | null>(null);
 
-  // Guards against an older conversion resolving after a newer one and overwriting it.
-  const runId = useRef(0);
-
-  const run = useCallback(async () => {
-    if (!source) {
+  useEffect(() => {
+    if (!source || !enabled || source.bytes.length === 0) {
       setResult(null);
       setStatus({ kind: "empty" });
       return;
     }
+    // A different document, as opposed to an edit of this one. Its predecessor's result under
+    // its name would be wrong.
+    if (shown.current?.path !== source.path || shown.current.from !== source.from) setResult(null);
+    shown.current = source;
 
-    const id = ++runId.current;
+    const controller = new AbortController();
+    setStatus({ kind: "converting" });
 
-    if (to === "pdf" && !pdfRenderer) {
-      setStatus({ kind: "error", message: "needs-pdf-compiler" });
-      return;
-    }
-
-    try {
-      setStatus((s) => (s.kind === "ok" ? { kind: "converting" } : { kind: "loading", what: "engine" }));
-      const mf = await engine();
-      if (id !== runId.current) return;
-
-      setStatus({ kind: "converting" });
+    const run = async () => {
       const started = performance.now();
-
-      const md = markdownOverrides(flavors, settings.markdown);
-      const html = htmlOverrides(settings.html);
-      const docx = docxOverrides(settings.docx);
-
-      const renderOptions = {
-        ...(Object.keys(md).length ? { markdown: md } : {}),
-        ...(Object.keys(html).length ? { html } : {}),
-        ...(Object.keys(docx).length ? { docx } : {}),
-        ...(pdfRenderer ? { pdf: { render: pdfRenderer } } : {}),
-      };
-
-      let out: {
-        bytes: Uint8Array;
-        document: MarkForgeDocument;
-        diagnostics: Diagnostic[];
-        explanation?: string | undefined;
-      };
-
-      if (source.document) {
-        // Already parsed and inferred by /api/read. Only the render half runs here, through
-        // the same bundle every other conversion uses, so the output bytes are the CLI's.
-        const rendered = await mf.render(source.document, to, renderOptions);
-        out = {
-          bytes: rendered.bytes,
-          document: source.document,
-          diagnostics: [...(source.diagnostics ?? []), ...rendered.diagnostics.all()],
-        };
-      } else {
-        out = await mf.convertInBrowser(source.bytes, {
-          from: source.from as BrowserInputFormat,
-          to: to as BrowserOutputFormat,
-          path: source.name,
-          explain: true,
-          ...(settings.infer ? {} : { infer: false as const }),
-          ...renderOptions,
+      try {
+        const out = await engine.run(
+          {
+            ...requestFor(source, to, settings, { flavors, region, template, remotePictures }),
+            includeDocument,
+          },
+          {
+            signal: controller.signal,
+            onProgress: (progress) => setStatus({ kind: "converting", progress }),
+          },
+        );
+        setResult({
+          ...out,
+          text: to === "md" || to === "html" ? new TextDecoder().decode(out.bytes) : null,
+          to,
+          from: source.from,
+          ms: Math.round(performance.now() - started),
         });
+        setStatus({ kind: "ok" });
+      } catch (e) {
+        if (isAbort(e)) return;
+        setResult(null);
+        setStatus({ kind: "error", ...describe(e) });
       }
+    };
 
-      if (id !== runId.current) return;
+    const timer = setTimeout(() => void run(), debounceFor(source.bytes.length));
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [source, to, settings, flavors, region, template, remotePictures, includeDocument, enabled, attempt]);
 
-      const isText = to === "md" || to === "html";
-      setResult({
-        bytes: out.bytes,
-        text: isText ? new TextDecoder().decode(out.bytes) : null,
-        document: out.document,
-        diagnostics: out.diagnostics,
-        explanation: out.explanation,
-        to,
-        ms: Math.round(performance.now() - started),
-      });
-      setStatus({ kind: "ok" });
-    } catch (e) {
-      if (id !== runId.current) return;
-      // The engine refuses by name for unsupported combinations, and those messages are
-      // written for a person. Passing them through beats replacing them with "failed".
-      setStatus({ kind: "error", message: e instanceof Error ? e.message : String(e) });
-    }
-  }, [source, to, settings, flavors, pdfRenderer]);
-
-  useEffect(() => {
-    const t = setTimeout(() => void run(), DEBOUNCE_MS);
-    return () => clearTimeout(t);
-  }, [run]);
-
-  return { result, status, rerun: run };
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
+  return { result, status, retry };
 }
 
-/** `lossy` is not the same as `severity`, and the rail sorts on both. */
-export function lossyCount(diagnostics: readonly Diagnostic[]): number {
-  return diagnostics.filter((d) => d.lossy || d.severity === "error").length;
+/** What to say first, and the engine's own words for whoever wants them. */
+export function describe(e: unknown): { message: string; detail?: string } {
+  if (e instanceof TimeLimitError || e instanceof EngineLoadError) return { message: e.message };
+  const detail = (e instanceof Error ? e.message : String(e)).replace(/^markforge(?: \(\w+\))?:\s*/i, "");
+  return {
+    message: "This document could not be converted. It may be damaged, or hold something MarkForge does not understand yet.",
+    ...(detail ? { detail } : {}),
+  };
 }

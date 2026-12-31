@@ -21,7 +21,8 @@
     "@markforge/ir": "workspace:*",
     "@markforge/ooxml": "workspace:*",
     "@markforge/infer": "workspace:*",
-    "@markforge/render-md": "workspace:*"
+    "@markforge/render-md": "workspace:*",
+    "@markforge/math": "workspace:*"
   },
   "markforge": {
     "browserTier": "eager"

@@ -224,9 +224,9 @@ fixtures["messy-whitespace-as-structure.docx"] = docx({
 
 // --- 3. Manual numbering typed as literal text -----------------------------
 // The IEEE template's actual defect: second-order headings read "I.  Main text" as
-// literal characters, with no numbering definition anywhere. A converter must preserve
-// the text exactly; inventing a list from it is a decision this project has not made,
-// because "1998 was a difficult year" would become a list item.
+// literal characters, with no numbering definition anywhere. Runs of two or more
+// that count up are read as lists. "1998 was the year" and a lone "2. of the four sections"
+// are here because they must not be.
 fixtures["messy-manual-numbering.docx"] = docx({
   styles: stylesXml(NORMAL),
   numbering: null,

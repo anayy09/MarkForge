@@ -8,6 +8,7 @@
  */
 export {
   parseXml,
+  table,
   decodeEntities,
   encodeEntities,
   isElement,
@@ -30,10 +31,13 @@ export {
   OpcPackage,
   Part,
   RelType,
+  describeUnreadable,
   parseRelationships,
   resolveTarget,
 } from "./package.js";
 export type { Relationship } from "./package.js";
+
+export { checkDocxIntegrity, relationshipsPartFor } from "./integrity.js";
 
 export {
   resolveStyle,
@@ -52,5 +56,12 @@ export type {
   ThemeFonts,
 } from "./cascade.js";
 
-export { parseNumbering, resolveListItem, isOrderedFormat } from "./numbering.js";
-export type { ParsedNumbering, ListItemInfo } from "./numbering.js";
+export {
+  parseNumbering,
+  resolveListItem,
+  isOrderedFormat,
+  formatNumber,
+  DEEPEST_LEVEL,
+  ListCounter,
+} from "./numbering.js";
+export type { ParsedNumbering, ListItemInfo, ListNumber } from "./numbering.js";

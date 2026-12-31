@@ -131,16 +131,20 @@ describe("HTML to IR", () => {
     expect(selectType(fromHtml(`<img src="a.png">`).body, "image")[0]!["alt"]).toBeUndefined();
   });
 
-  it("turns a fragment link into a crossReference, not a link", () => {
+  // It was a crossReference, which has no place for the link's text: the IR was invalid.
+  it("keeps a link to a place in the page as a link", () => {
     const doc = fromHtml(`<a href="#intro">see</a>`);
-    expect(selectType(doc.body, "crossReference")).toHaveLength(1);
-    expect(selectType(doc.body, "link")).toHaveLength(0);
+    expect(selectType(doc.body, "link").map((l) => l["url"])).toEqual(["#intro"]);
+    expect(validateDocument(doc).valid).toBe(true);
   });
 
-  it("preserves an unknown element with a diagnostic", () => {
-    const { document, diagnostics } = parseHtmlDocument("<p>a</p><custom-widget>data</custom-widget>");
-    expect(selectType(document.body, "unknown")).toHaveLength(1);
-    expect(diagnostics.lossy().length).toBeGreaterThan(0);
+  // It was an `unknown` node with a warning. A browser shows such an element as text, and
+  // ordinary pages are full of them, so nothing is lost and there is nothing to warn about.
+  it("reads an element nobody has heard of as its content", () => {
+    const { document, diagnostics } = parseHtmlDocument("<p>a</p><custom-widget>data <b>x</b></custom-widget>");
+    expect(selectType(document.body, "unknown")).toHaveLength(0);
+    expect(textContent(document.body)).toBe("a\n\ndata x");
+    expect(diagnostics.size).toBe(0);
   });
 
   it("reads document metadata", () => {
@@ -167,17 +171,18 @@ describe("IR to HTML", () => {
     expect(html).not.toMatch(/style="font-size/);
   });
 
-  it("escapes text but passes raw html through", () => {
+  it("escapes text, and reads a tag written in Markdown as what it means", () => {
     const doc = parseMarkdown("Text with <b>raw</b> and & ampersand.\n").document;
     const { html } = renderHtml(doc, { fullDocument: false });
     expect(html).toContain("&amp;");
-    expect(html).toContain("<b>");
+    expect(html).toContain("<strong>raw</strong>");
   });
 
   it("emits stable, unique heading ids", () => {
     const html = roundTrip("<h1>Same</h1><h1>Same</h1>");
     expect(html).toContain('id="same"');
-    expect(html).toContain('id="same-2"');
+    // GitHub's rule, so that a link an author wrote for GitHub works here too.
+    expect(html).toContain('id="same-1"');
   });
 
   it("produces identical ids across runs", () => {
@@ -187,7 +192,7 @@ describe("IR to HTML", () => {
   });
 
   it("keeps rowspan and colspan on output", () => {
-    const html = roundTrip(`<table><tr><td rowspan="2">a</td><td colspan="2">b</td></tr></table>`);
+    const html = roundTrip(`<table><tr><td rowspan="2">a</td><td colspan="2">b</td></tr><tr><td>c</td><td>d</td></tr></table>`);
     expect(html).toContain('rowspan="2"');
     expect(html).toContain('colspan="2"');
   });
@@ -259,7 +264,8 @@ describe("html → ir → html round trip", () => {
   });
 
   it("preserves table spans across the round trip", () => {
-    const html = `<table><tr><td rowspan="3" colspan="2">big</td></tr></table>`;
+    // Three real rows: a span past the end of the table does not exist on the page either.
+    const html = `<table><tr><td rowspan="3" colspan="2">big</td><td>1</td></tr><tr><td>2</td></tr><tr><td>3</td></tr></table>`;
     const cells = selectType(fromHtml(roundTrip(html)).body, "tableCell");
     expect(cells[0]!["rowSpan"]).toBe(3);
     expect(cells[0]!["colSpan"]).toBe(2);

@@ -76,15 +76,14 @@ const DECLARATIONS = [
     fixture: "fixtures/docx/manuscript-footnotes-equations.docx",
     why:
       "Three footnote references must each have a definition, or the Markdown is invalid rather " +
-      "than degraded. One of the two OMML equations is inline in a sentence, and the IR has no " +
-      "inline OMML node, so it is an `unknown` carrying the markup — see docs/LIMITS.md.",
-    counts: { footnoteReference: 3, footnoteDefinition: 3, equationBlock: 1, unknown: 1 },
+      "than degraded. Both equations are read as TeX, the one in a sentence included.",
+    counts: { footnoteReference: 3, footnoteDefinition: 3, inlineMath: 2, unknown: 0 },
     text: [],
   },
   {
     fixture: "fixtures/docx/manuscript-endnotes-crossrefs.docx",
     why: "Endnotes take a different part from footnotes and were equally unread.",
-    counts: { footnoteReference: 2, footnoteDefinition: 2, equationBlock: 1 },
+    counts: { footnoteReference: 2, footnoteDefinition: 2, inlineMath: 1 },
     text: [],
   },
   {
@@ -197,7 +196,8 @@ if (failures.length === 0) ok(`${assertions} assertion(s) across ${DECLARATIONS.
     { path: "templates/academic-manuscript.docx" },
   );
   const resources = Object.values(document.resources ?? {});
-  if (resources.length >= 2) ok(`${resources.length} resource(s) collected`);
+  // Pictures the document shows. A picture stored twice, or stored and never shown, is not two.
+  if (resources.length >= 1) ok(`${resources.length} resource(s) collected`);
   else fail(`only ${resources.length} resource(s) collected — the probe cannot discriminate`);
 
   const withoutData = resources.filter((r) => typeof r.data !== "string" || r.data === "");

@@ -38,8 +38,7 @@ export interface MarkForgeConfig {
     /**
      * Flavour presets are data, not code (docs/SPEC.md section 4.1).
      */
-    flavor?:
-      "commonmark" | "gfm" | "mdx" | "docusaurus" | "mkdocs-material" | "obsidian" | "pandoc";
+    flavor?: "gfm" | "commonmark" | "obsidian";
     headings?: "atx" | "setext";
     bullet?: "-" | "*" | "+";
     emphasis?: "_" | "*";
@@ -47,10 +46,6 @@ export interface MarkForgeConfig {
     fence?: "`" | "~";
     fences?: boolean;
     listIndent?: "one" | "tab" | "mixed";
-    /**
-     * 0 disables reflow. Reflowing destroys diff stability, which docs/SPEC.md section 10.8 requires.
-     */
-    lineWidth?: number;
     frontMatter?: "preserve" | "yaml" | "toml" | "none";
     lint?: {
       config?: string;

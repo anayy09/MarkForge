@@ -22,6 +22,15 @@ in a second place. `TEMPLATES.md` §1 is the policy; these are the rows.
 | md/tables.md | authored | Apache-2.0 | MarkForge | — | §2.5: alignment markers and inline formatting inside cells |
 | html/spans-ground-truth.html | authored | Apache-2.0 | MarkForge | — | §2.5 ground truth: HTML states rowspan/colspan explicitly, so this is what the DOCX and PDF table paths are measured against. Also covers cells holding block content |
 | html/semantic-structure.html | authored | Apache-2.0 | MarkForge | — | HTML-to-IR mapping breadth: nested and start-offset lists, description lists, figure/figcaption binding, fenced code with a language class |
+| html/word-export.html | authored | Apache-2.0 | MarkForge | — | Saved from real Word as "Web Page", document information removed: lists as paragraphs with typed markers, conditional comments, an equation in a comment, a footnote, Windows-1252 text |
+| html/word-export-filtered.html | authored | Apache-2.0 | MarkForge | — | The same document saved from real Word as "Web Page, Filtered": no list information at all beyond indents and 7 point padding |
+| html/google-docs-clipboard.html | authored | Apache-2.0 | MarkForge | — | Written by hand in the shape Google Docs puts on the clipboard: a `<b>` of normal weight around everything, formatting in span styles, nested lists beside their item instead of inside it |
+| html/web-page.html | authored | Apache-2.0 | MarkForge | — | An ordinary site page: menus, footer, scripts, hidden text and buttons around an article written with bare divs, unclosed paragraphs and a KaTeX style equation |
+| office/workbook.xlsx | authored | Apache-2.0 | MarkForge | — | Saved by real Excel, document information removed: dates, shares, prices and fractions stored as bare numbers, a hidden sheet, row and column, merges across them, a stray far cell, links, half-bold text, an Excel table |
+| office/workbook.expected.md | authored | Apache-2.0 | MarkForge | — | What `workbook.xlsx` should read as, checked against the cells as Excel displayed them |
+| office/number-formats.json | authored | Apache-2.0 | MarkForge | — | Number formats with the text real Excel showed for each, so the formatter is held to Excel and not to our reading of the standard |
+| office/dates-1904.xlsx | authored | Apache-2.0 | MarkForge | — | Saved by real Excel with the 1904 date system, where every date reads four years early if the setting is ignored |
+| office/deck.pptx | authored | Apache-2.0 | MarkForge | — | Saved by real PowerPoint, document information removed: slides out of file order, notes on one later slide, a hidden slide, merged table cells, loose text boxes, a group, a list starting at 3, a picture |
 | md/generated-profile-source.md | authored | Apache-2.0 | MarkForge | — | Shared input for the §2.15 generated DOCX fixtures, so the same content can be compared across the different ways a library emits it |
 | agentify/clean/product-spec.md | authored | Apache-2.0 | MarkForge | — | §2.14(a) productSpec. Holds one half of each near-duplicate pair; the other half is in architecture.md |
 | agentify/clean/architecture.md | authored | Apache-2.0 | MarkForge | — | §2.14(a) decisionRecord. Restates two of the spec's constraints with near-zero lexical overlap, which is what makes §10.4 need embeddings rather than a text threshold |
@@ -94,6 +103,59 @@ does not apply.
 Categories still to come: §2.12 (tracked changes and comments), §2.2 (scanned documents), and
 the rest of `../docs/CORPUS.md` §2. Their absence is a stated gap, not an oversight — see
 `../docs/CORPUS.md` §5 and `../docs/STATUS.md`.
+| edge-cases/assistant-answer.md | authored | Apache-2.0 | MarkForge | — | Pasted AI answer: numbered steps interrupted by code, `\\( \\)` maths, symbols |
+| edge-cases/blocks.md | authored | Apache-2.0 | MarkForge | — | Front matter, quotes, alerts, code, footnotes cited twice, details, page break markers |
+| edge-cases/control-characters.md | authored | Apache-2.0 | MarkForge | — | ANSI colour and control characters, which XML cannot hold and Word refuses |
+| edge-cases/html.md | authored | Apache-2.0 | MarkForge | — | HTML blocks and inline tags as README files use them; none may vanish or leave a blank paragraph |
+| edge-cases/images.md | authored | Apache-2.0 | MarkForge | — | Relative, remote, reference, linked, HTML and `data:` images |
+| edge-cases/inline.md | authored | Apache-2.0 | MarkForge | — | Inline marks, every link form, entities, escapes, breaks |
+| edge-cases/lists.md | authored | Apache-2.0 | MarkForge | — | Items holding paragraphs, code, quotes and tables; mixed nesting; restarts; task lists |
+| edge-cases/math.md | authored | Apache-2.0 | MarkForge | — | Equations in every position and delimiter, beside prices |
+| edge-cases/money.md | authored | Apache-2.0 | MarkForge | — | Dollar amounts and shell variables that are not maths |
+| edge-cases/pic.png | authored | Apache-2.0 | MarkForge | — | The picture the image cases point at, generated |
+| edge-cases/tables.md | authored | Apache-2.0 | MarkForge | — | Alignment, wide tables, merged HTML table, breaks in cells |
+| edge-cases/unclosed-math.md | authored | Apache-2.0 | MarkForge | — | One unclosed `$$` once deleted the rest of the document |
+| edge-cases/unicode.md | authored | Apache-2.0 | MarkForge | — | CJK, Arabic, Hebrew, emoji and mathematical symbols |
+| edge-cases/word-refused.md | authored | Apache-2.0 | MarkForge | — | Every construct that once produced a file Word would not open |
+| docx/word-made-template.dotx | authored | Apache-2.0 | MarkForge | — | Saved by Word itself, with letterhead, page numbers, a list and a footnote: nine of ten such reference documents once produced a file Word would not open |
+| word/code.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. Code in Consolas with no style; indentation and blank lines were once removed |
+| word/code.md | authored | Apache-2.0 | MarkForge | — | What a person would write for code.docx; the reader is compared with it |
+| word/contract.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. Legal numbering (1.1.1) on three levels, which Markdown can only show as nested lists |
+| word/contract.md | authored | Apache-2.0 | MarkForge | — | What a person would write for contract.docx; the reader is compared with it |
+| word/curriculum-vitae.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. A table with its borders switched off that only sets columns side by side, lines set with tab stops, clauses labelled by hand |
+| word/curriculum-vitae.md | authored | Apache-2.0 | MarkForge | — | What a person would write for curriculum-vitae.docx; the reader is compared with it |
+| word/equations.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. One equation in a sentence and one on its own line, as Word builds them |
+| word/equations.md | authored | Apache-2.0 | MarkForge | — | What a person would write for equations.docx; the reader is compared with it |
+| word/form.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. Checkbox controls in a list and a text control in a sentence |
+| word/form.md | authored | Apache-2.0 | MarkForge | — | What a person would write for form.docx; the reader is compared with it |
+| word/letter.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. Shift+Enter in an address and a signature, blank lines as spacing; the lines were once glued together |
+| word/letter.md | authored | Apache-2.0 | MarkForge | — | What a person would write for letter.docx; the reader is compared with it |
+| word/links.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. A web link, a fragment, a bookmark on a heading and a link kept as a field code |
+| word/links.md | authored | Apache-2.0 | MarkForge | — | What a person would write for links.docx; the reader is compared with it |
+| word/list-styles.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. List Bullet 2 and List Continue, which nest by indent and not by level; a list that restarts |
+| word/list-styles.md | authored | Apache-2.0 | MarkForge | — | What a person would write for list-styles.docx; the reader is compared with it |
+| word/notes.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. Two footnotes and an endnote that share the number 1 in the file |
+| word/notes.md | authored | Apache-2.0 | MarkForge | — | What a person would write for notes.docx; the reader is compared with it |
+| word/numbered-headings.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. Headings numbered through a list definition, a generated table of contents, a cross-reference |
+| word/numbered-headings.md | authored | Apache-2.0 | MarkForge | — | What a person would write for numbered-headings.docx; the reader is compared with it |
+| word/pictures.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. A captioned, a small, a floating and a linked picture |
+| word/pictures.md | authored | Apache-2.0 | MarkForge | — | What a person would write for pictures.docx; the reader is compared with it |
+| word/quotes-and-breaks.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. Quote and Intense Quote, a drawn line, a page break and a section break |
+| word/quotes-and-breaks.md | authored | Apache-2.0 | MarkForge | — | What a person would write for quotes-and-breaks.docx; the reader is compared with it |
+| word/report.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. A small report as a person makes it: Title, headings, partly bold sentences, nested bullets, a right-aligned column |
+| word/report.md | authored | Apache-2.0 | MarkForge | — | What a person would write for report.docx; the reader is compared with it |
+| word/review.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. Tracked insertion and deletions, one of a whole paragraph, and a comment |
+| word/review.md | authored | Apache-2.0 | MarkForge | — | What a person would write for review.docx; the reader is compared with it |
+| word/steps-with-pictures.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. Numbered steps interrupted by a picture and a table; the number once restarted at 1 after each |
+| word/steps-with-pictures.md | authored | Apache-2.0 | MarkForge | — | What a person would write for steps-with-pictures.docx; the reader is compared with it |
+| word/symbols.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. Wingdings and Symbol characters, Chinese, Arabic, emoji, a no-break space |
+| word/symbols.md | authored | Apache-2.0 | MarkForge | — | What a person would write for symbols.docx; the reader is compared with it |
+| word/tables.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. A styled header row, a repeated header row, a line break and a pipe in cells, a caption above |
+| word/tables.md | authored | Apache-2.0 | MarkForge | — | What a person would write for tables.docx; the reader is compared with it |
+| word/text-boxes.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. A text box and a labelled shape, each stored twice; their words once disappeared |
+| word/text-boxes.md | authored | Apache-2.0 | MarkForge | — | What a person would write for text-boxes.docx; the reader is compared with it |
+| word/typed-by-hand.docx | authored | Apache-2.0 | MarkForge | — | Written by real Word. No styles at all: large bold headings, bullets and numbers typed as text, a year that is not a list |
+| word/typed-by-hand.md | authored | Apache-2.0 | MarkForge | — | What a person would write for typed-by-hand.docx; the reader is compared with it |
 
 ## Row format
 

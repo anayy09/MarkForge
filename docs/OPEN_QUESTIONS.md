@@ -833,7 +833,7 @@ Not open questions for the reviewer — recorded so they are not mistaken for ov
   tree: no loop, no `maxIterations`, nothing to oscillate.
 
   Measured before adopting it (`scripts/check-markdown-lint.mjs`, wired into `pnpm verify`):
-  41 rendered files, **zero violations**, no autofix pass. Seven rules are disabled and each
+  41 rendered files, **zero violations**, no autofix pass. Eight rules are disabled and each
   conflicts with a decision recorded elsewhere rather than being one the configuration could
   not meet. The interesting one is `MD029`, which wants every ordered list renumbered from 1
   and would therefore destroy `restartsAt` — the field the IR carries precisely so a list

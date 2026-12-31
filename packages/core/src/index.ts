@@ -6,15 +6,19 @@
  * leaks into shared code. Retrofitting this later reliably fails, because `node:fs`
  * and `process.env` accrete throughout a codebase in the meantime.
  */
+import type { OutputAsset } from "@markforge/render-md";
+import { attachImages, measureImages, type ImageOptions } from "./images.js";
 import {
   DiagnosticBag,
   DiagnosticCode,
+  textContent,
+  type AnyNode,
   type Diagnostic,
   type MarkForgeDocument,
 } from "@markforge/ir";
 import { parseDocx } from "@markforge/adapters-docx";
-import { parseMarkdown } from "@markforge/adapters-md";
-import { renderMarkdown, type MarkdownRenderOptions } from "@markforge/render-md";
+import { cleanAssistantText, decodeText, parseMarkdown, type MarkdownParseOptions } from "@markforge/adapters-md";
+import { DEFAULT_MD_OPTIONS, formatMarkdown, renderMarkdown, type MarkdownRenderOptions } from "@markforge/render-md";
 import { renderDocx, type DocxRenderOptions } from "@markforge/render-docx";
 import { parseHtmlDocument } from "@markforge/adapters-html";
 import { renderHtml, DEFAULT_STYLESHEET, type HtmlRenderOptions } from "@markforge/render-html";
@@ -66,6 +70,9 @@ export function formatFromPath(path: string): Format | undefined {
   switch (ext) {
     case "md":
     case "markdown":
+    // Plain text is Markdown with nothing marked up, and notes are often saved this way.
+    case "txt":
+    case "text":
       return "md";
     case "docx":
       return "docx";
@@ -81,6 +88,37 @@ export function formatFromPath(path: string): Format | undefined {
     default:
       return undefined;
   }
+}
+
+/** What to tell someone whose file `formatFromPath` does not recognise. */
+export function unknownFormatHelp(path: string): string {
+  const name = path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
+  const ext = name.includes(".") ? name.slice(name.lastIndexOf(".") + 1).toLowerCase() : "";
+  const resave: Record<string, string> = {
+    doc: "Word and save it as .docx",
+    rtf: "Word and save it as .docx",
+    odt: "LibreOffice or Word and save it as .docx",
+    pages: "Pages and export it as Word (.docx)",
+    ppt: "PowerPoint and save it as .pptx",
+    xls: "Excel and save it as .xlsx",
+  };
+  if (Object.hasOwn(resave, ext)) {
+    return `${name} is in a format MarkForge cannot read. Open it in ${resave[ext]}, then try again.`;
+  }
+  if (ext === "mdx") return `${name} is MDX, which holds program code as well as Markdown. MarkForge does not support it.`;
+  return `MarkForge does not know what kind of file ${name} is. It works with .md, .txt, .docx, .html, .pptx, .xlsx and .pdf files.`;
+}
+
+/**
+ * The folder a document's pictures go in: `report_media` for `report.docx`.
+ *
+ * Decided here because the name is written into the Markdown, and every surface has to write the
+ * same Markdown. Characters that would need escaping in a link become hyphens.
+ */
+export function imageFolderFor(path: string | undefined): string {
+  const name = (path ?? "").replace(/^.*[\\/]/s, "").replace(/\.[^.]*$/, "");
+  const safe = name.replace(/[^\p{L}\p{N}._-]+/gu, "-").replace(/^[-.]+|-+$/g, "");
+  return safe === "" ? "media" : `${safe}_media`;
 }
 
 /**
@@ -167,8 +205,15 @@ export interface ConvertOptions {
   /** Off means no heading promotion — evidence stays evidence. */
   infer?: InferOptions | false;
   markdown?: MarkdownRenderOptions;
+  /** How Markdown input is read. */
+  markdownInput?: Pick<MarkdownParseOptions, "cleanAssistantText" | "keepLineBreaks">;
   docx?: Omit<DocxRenderOptions, "referenceDoc"> & { referenceDoc?: Uint8Array };
   html?: HtmlRenderOptions;
+  /**
+   * How pictures named by URL are read. `data:` addresses always work; anything else needs the
+   * host to say what it may read. See `images.ts`.
+   */
+  images?: ImageOptions;
   /** The PDF writer. Absent means this build cannot write PDFs, and `render` says so by name. */
   pdf?: { render: PdfRenderer };
   /** Collect the inference decision log for `--explain`. */
@@ -183,6 +228,11 @@ export interface ConvertResult {
   diagnostics: Diagnostic[];
   decisions: Decision[];
   explanation?: string;
+  /**
+   * Files the output points at, with paths relative to it. Markdown cannot hold a picture, so
+   * a Word document with pictures becomes a `.md` and these. Empty for every other target.
+   */
+  assets: OutputAsset[];
 }
 
 /**
@@ -203,13 +253,14 @@ export async function parse(
   format: Format,
   path?: string,
   assist?: Assist,
+  markdownInput?: ConvertOptions["markdownInput"],
 ): Promise<{ document: MarkForgeDocument; diagnostics: DiagnosticBag }> {
   const opts = path !== undefined ? { path } : {};
   switch (format) {
     case "docx":
       return parseDocx(bytes, opts);
     case "md":
-      return parseMarkdown(bytes, opts);
+      return parseMarkdown(bytes, { ...opts, ...markdownInput });
     case "html":
       return parseHtmlDocument(bytes, opts);
     case "pptx":
@@ -284,11 +335,15 @@ export async function render(
   document: MarkForgeDocument,
   format: Format,
   options: ConvertOptions = {},
-): Promise<{ bytes: Uint8Array; diagnostics: DiagnosticBag }> {
+): Promise<{ bytes: Uint8Array; diagnostics: DiagnosticBag; assets?: OutputAsset[] }> {
   switch (format) {
     case "md": {
       const result = renderMarkdown(document, options.markdown ?? {});
-      return { bytes: new TextEncoder().encode(result.markdown), diagnostics: result.diagnostics };
+      return {
+        bytes: new TextEncoder().encode(result.markdown),
+        diagnostics: result.diagnostics,
+        assets: result.assets,
+      };
     }
     case "docx": {
       /*
@@ -350,12 +405,38 @@ export async function convert(
 ): Promise<ConvertResult> {
   const all = new DiagnosticBag(CORE);
 
-  const parsed = await parse(bytes, options.from, options.path, options.assist);
-  all.merge(parsed.diagnostics);
+  const parsed = await parse(bytes, options.from, options.path, options.assist, options.markdownInput);
+
+  // Markdown to Markdown is a tidy, not a translation, unless another kind of Markdown was asked
+  // for. The reader's notes are about what a translation leaves out, and a tidy leaves out nothing.
+  if (options.from === "md" && options.to === "md" && !isTranslation(options.markdown)) {
+    const source = decodeText(bytes, all);
+    const tidied = formatMarkdownSync(options.markdownInput?.cleanAssistantText ? cleanAssistantText(source) : source, options.markdown);
+    const diagnostics = [...all.all(), ...tidied.diagnostics];
+    parsed.document.diagnostics = diagnostics;
+    return {
+      bytes: new TextEncoder().encode(tidied.markdown), document: parsed.document, diagnostics, decisions: [], assets: [],
+      ...(options.explain ? { explanation: explainDecisions([]) } : {}),
+    };
+  }
+  return finishConversion(parsed.document, parsed.diagnostics.all(), options);
+}
+
+/**
+ * Everything after reading: headings, pictures, the writer. For a document that was read somewhere
+ * else, such as on a server, so that it is written exactly as `convert` would have written it.
+ */
+export async function finishConversion(
+  document: MarkForgeDocument,
+  noted: readonly Diagnostic[],
+  options: ConvertOptions & { to: Format; path?: string },
+): Promise<ConvertResult> {
+  const all = new DiagnosticBag(CORE);
+  for (const d of noted) all.add(d);
 
   let decisions: Decision[] = [];
   if (options.infer !== false) {
-    const inferred = inferAll(parsed.document, options.infer ?? {});
+    const inferred = inferAll(document, options.infer ?? {});
     all.merge(inferred.diagnostics);
     decisions = inferred.decisions;
 
@@ -366,7 +447,7 @@ export async function convert(
     if (inferred.ambiguous.length > 0) {
       if (options.assist?.headingTiebreak) {
         const resolved = await resolveAmbiguities(
-          parsed.document,
+          document,
           inferred.ambiguous,
           options.assist.headingTiebreak,
         );
@@ -375,56 +456,76 @@ export async function convert(
       } else {
         all.info(
           DiagnosticCode.LLM_DISABLED_AMBIGUITY_STANDS,
-          `${inferred.ambiguous.length} heading decision(s) were too close to call and the ` +
-            `highest-scoring candidate was used. This run had no tie-breaker, which is the ` +
-            `default: pass --llm to let a model choose among the candidates, and see ` +
-            `--explain for the scores.`,
+          `${inferred.ambiguous.length} line(s) could have been a heading at more than one level. The ` +
+            `most likely level was used, so check the headings in the result.`,
         );
       }
     }
   }
 
-  const rendered = await render(parsed.document, options.to, options);
+  measureImages(document);
+
+  // No writer repeats what a page carried at its edges, because the pages are not the same pages.
+  if (document.furniture.some((f) => textContent(f.content as unknown as AnyNode).trim() !== "")) {
+    all.info(DiagnosticCode.DOCX_FURNITURE_OMITTED, "The text at the top or bottom of each page (header and footer) was left out.");
+  }
+
+  // Word and PDF embed pictures, so their bytes have to be in the document before rendering.
+  // Markdown and HTML output keep the address the author wrote.
+  if (options.to === "docx" || options.to === "pdf") {
+    all.merge(await attachImages(document, options.images ?? {}));
+  }
+
+  const rendered = await render(document, options.to, {
+    ...options,
+    markdown: { imageDir: imageFolderFor(options.path), ...(options.markdown ?? {}) },
+  });
   all.merge(rendered.diagnostics);
 
   const diagnostics = all.all();
-  parsed.document.diagnostics = diagnostics;
+  document.diagnostics = diagnostics;
 
   const result: ConvertResult = {
-    bytes: rendered.bytes, document: parsed.document, diagnostics, decisions,
+    bytes: rendered.bytes, document, diagnostics, decisions,
+    assets: rendered.assets ?? [],
   };
   if (options.explain) result.explanation = explainDecisions(decisions);
   return result;
 }
 
+/** Whether these options ask for a different document and not the same one tidied. */
+const isTranslation = (options: MarkdownRenderOptions = {}): boolean =>
+  (options.flavor ?? DEFAULT_MD_OPTIONS.flavor) !== DEFAULT_MD_OPTIONS.flavor || (options.tables ?? DEFAULT_MD_OPTIONS.tables) !== DEFAULT_MD_OPTIONS.tables;
+
+/** Style settings that only mean something when the document is written anew. */
+const NOT_IN_PLACE = ["flavor", "listIndent", "tables"] as const;
+
 /**
- * `fmt`: read Markdown, normalise, write Markdown.
+ * `fmt`: tidy a Markdown file and change nothing it says. See `format.ts` in render-md.
  *
- * Idempotent by construction — the same parse and render the round-trip tests
- * exercise. `changed` is what `--check` reports, and it compares bytes rather than
- * trees so a whitespace-only difference still counts as a change.
+ * Only ever by editing the author's text. A setting such as `flavor` belongs to a conversion:
+ * writing the file anew for it dropped comments and link definitions from people's own files, so
+ * here it is left out and named.
  *
  * **The only synchronous entry point in this package, and it will not be generalised**
- * (OPEN_QUESTIONS §7j). Markdown-to-Markdown genuinely does no I/O, and `fmt` over a
- * thousand files should not pay for a thousand promises. The `Sync` suffix is the whole
- * point: it marks this as the exception rather than one of a matched pair, so there is no
- * "which variant does this belong in" question for anything added later. Every other
- * entry point — `parse`, `render`, `convert` — is async.
+ * (OPEN_QUESTIONS section 7j). Markdown to Markdown does no I/O, and `fmt` over a thousand files
+ * should not pay for a thousand promises. Every other entry point is async.
  */
 export function formatMarkdownSync(
   source: string,
   options: MarkdownRenderOptions = {},
 ): { markdown: string; changed: boolean; diagnostics: Diagnostic[] } {
   const all = new DiagnosticBag(CORE);
-  const parsed = parseMarkdown(source);
-  all.merge(parsed.diagnostics);
-  const rendered = renderMarkdown(parsed.document, options);
-  all.merge(rendered.diagnostics);
-  return {
-    markdown: rendered.markdown,
-    changed: rendered.markdown !== source,
-    diagnostics: all.all(),
-  };
+  const ignored = NOT_IN_PLACE.filter((key) => options[key] !== undefined && options[key] !== DEFAULT_MD_OPTIONS[key]);
+  if (ignored.length > 0) {
+    all.info(
+      DiagnosticCode.RENDER_CONSTRUCT_DROPPED,
+      `Tidied the file in place without using these settings, which need it written anew: ${ignored.join(", ")}. Convert it to a new file to use them.`,
+    );
+  }
+  const { bullet, emphasis, strong, fence, headings } = options;
+  const style = Object.fromEntries(Object.entries({ bullet, emphasis, strong, fence, headings }).filter(([, v]) => v !== undefined));
+  return { ...formatMarkdown(source, style), diagnostics: all.all() };
 }
 
 /**
@@ -458,3 +559,6 @@ export type { Decision, AmbiguousDecision, HeadingTiebreaker, TiebreakAnswer } f
 export { explainDecisions } from "@markforge/infer";
 export type { PageImage, RecognizedPage, Recognizer } from "@markforge/adapters-ocr";
 export type { MarkForgeConfig } from "./generated/config.js";
+export { attachImages, inspectImage, type ImageOptions, type ImageResolver } from "./images.js";
+export type { OutputAsset } from "@markforge/render-md";
+export type { DocumentLook, PageSetup } from "@markforge/render-docx";

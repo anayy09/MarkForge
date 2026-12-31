@@ -1,6 +1,5 @@
-import { parse, type Format } from "@markforge/core";
-import { inferAll } from "@markforge/infer";
-import { DiagnosticBag, DiagnosticCode, type Diagnostic } from "@markforge/ir";
+import { createRateLimit, isSameOrigin, readBody, readFailure } from "@/lib/read-guard";
+import { readInProcess } from "@/server/read-process";
 
 /**
  * The one thing the browser cannot do: read a PDF, a PPTX or an XLSX.
@@ -10,13 +9,13 @@ import { DiagnosticBag, DiagnosticCode, type Diagnostic } from "@markforge/ir";
  * keeps them out of the eager chunk on size grounds, which is a decision recorded in one
  * array rather than an accident of bundling.
  *
- * ## Why this returns the IR and not rendered bytes
+ * ## Why this returns the document and not a finished file
  *
- * `convert` in `@markforge/core` is parse, then infer, then render. This route does the
- * first two and hands the document back, so the client can call `render` from the bundle
- * that surface parity was measured on. Rendering here would introduce a fourth renderer
- * nothing measures, and it could not produce a PDF at all without the Typst NAPI binding
- * this app deliberately does not carry.
+ * `convert` in `@markforge/core` is reading, then everything after it. This route does the
+ * reading and hands the document back, and the page finishes it with `finishConversion` from the
+ * bundle that surface parity was measured on. Writing here would introduce another writer
+ * nothing measures, and it could not produce a PDF at all without the Typst binding this app
+ * deliberately does not carry.
  *
  * ## What this route does not do
  *
@@ -33,86 +32,42 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-/** Vercel refuses a request body above 4.5 MB before any of this runs. Stated, not discovered. */
-export const MAX_BODY_BYTES = 4 * 1024 * 1024;
+const SERVER_ONLY: readonly string[] = ["pdf", "pptx", "xlsx"];
 
-const SERVER_ONLY: readonly Format[] = ["pdf", "pptx", "xlsx"];
+/** Under the platform's own limit, so that the user gets a sentence and not a blank error. */
+const TIME_LIMIT_MS = 45_000;
+
+const allowed = createRateLimit();
 
 const fail = (status: number, error: string) =>
   Response.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
 
 export async function POST(request: Request): Promise<Response> {
-  const url = new URL(request.url);
-  const from = url.searchParams.get("from") ?? "";
-  const filename = url.searchParams.get("filename") ?? `document.${from}`;
+  // Everything that can be refused is refused before the body is read.
+  if (!isSameOrigin(request)) return fail(403, "This address only answers the MarkForge page.");
 
-  if (!(SERVER_ONLY as readonly string[]).includes(from)) {
-    return fail(
-      400,
-      `markforge: ${from || "that format"} is read in your browser, not here. This route exists ` +
-        `only for ${SERVER_ONLY.join(", ")}.`,
-    );
+  const client = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+  if (!allowed(client, Date.now())) {
+    return fail(429, "That was a lot of files in a short time. Wait a minute, then try again.");
   }
 
-  const body = new Uint8Array(await request.arrayBuffer());
-  if (body.length === 0) return fail(400, "Empty body. POST the document bytes.");
-  if (body.length > MAX_BODY_BYTES) {
-    return fail(
-      413,
-      `That file is ${body.length.toLocaleString("en-US")} bytes and the limit here is ` +
-        `${MAX_BODY_BYTES.toLocaleString("en-US")}. Use the command line for anything larger; ` +
-        `it has no such cap.`,
-    );
+  const from = new URL(request.url).searchParams.get("from") ?? "";
+  if (!SERVER_ONLY.includes(from)) {
+    return fail(400, "This kind of file is read on your own device and does not need the server.");
   }
+
+  const body = await readBody(request);
+  if (body === null) return fail(413, "This file is over 4 MB, which is more than the server accepts.");
+  if (body.length === 0) return fail(400, "This file is empty.");
 
   try {
-    // The reader is a platform capability rather than an opt-in, which is the same reasoning
-    // the CLI records for its own. Imported dynamically so a PPTX request never loads pdf.js.
-    const assist =
-      from === "pdf"
-        ? {
-            readPdf: async (bytes: Uint8Array, options: { path?: string }) =>
-              (await import("@markforge/adapters-pdf")).readPdf(bytes, options),
-          }
-        : undefined;
-
-    const parsed = await parse(body, from as Format, filename, assist);
-    const inferred = inferAll(parsed.document, {});
-
-    const diagnostics: Diagnostic[] = [
-      ...parsed.diagnostics.all(),
-      ...inferred.diagnostics.all(),
-      ...ambiguityNotice(inferred.ambiguous.length),
-    ];
-    parsed.document.diagnostics = diagnostics;
-
-    return Response.json(
-      { document: parsed.document, diagnostics },
-      { headers: { "Cache-Control": "no-store" } },
-    );
+    return Response.json(await readInProcess(body, from, TIME_LIMIT_MS), {
+      headers: { "Cache-Control": "no-store" },
+    });
   } catch (e) {
-    // The engine refuses by name, and those messages are written for a person: a scan with no
-    // recogniser, an encrypted PDF, a corrupt container. 422 rather than 500, because the
-    // request was fine and the document was not.
-    return fail(422, e instanceof Error ? e.message : String(e));
+    // The kind of error only. Its message can quote the document.
+    console.error(`read ${from} failed: ${e instanceof Error ? e.name : typeof e}`);
+    const { status, error } = readFailure(e);
+    return fail(status, error);
   }
-}
-
-/**
- * The diagnostic `convert` emits when headings were too close to call and nothing broke the tie.
- *
- * Reproduced here rather than skipped. Leaving it out would mean a PDF read on the server
- * carried one fewer diagnostic than the same document read anywhere else, which is a
- * difference in what the tool tells you about your document, not an implementation detail.
- */
-function ambiguityNotice(count: number): Diagnostic[] {
-  if (count === 0) return [];
-  const bag = new DiagnosticBag({ kind: "rule", name: "@markforge/web", version: "0.1.0" });
-  bag.info(
-    DiagnosticCode.LLM_DISABLED_AMBIGUITY_STANDS,
-    `${count} heading decision(s) were too close to call and the highest-scoring candidate ` +
-      `was used. No surface but the command line can reach a model, so there was no ` +
-      `tie-breaker here and there is no setting that would add one.`,
-  );
-  return bag.all();
 }

@@ -45,6 +45,7 @@ import {
   convertInSandbox,
 } from "./lib/browser-bundle.mjs";
 import { PDF_UNCOVERED as SHARED_PDF_UNCOVERED } from "./lib/pdf-coverage.mjs";
+import { shippedCoverage, uncoveredIn } from "./lib/font-coverage.mjs";
 
 const REPO = fileURLToPath(new URL("..", import.meta.url));
 const CLI = join(REPO, "packages/cli/dist/index.js");
@@ -85,9 +86,8 @@ const OUTPUTS = ["md", "html", "docx", "pdf"];
 /**
  * Fixtures excluded from the **pdf** column, with the reason each is excluded.
  *
- * Not a convenience list, and §4c proves it: a fixture may only sit here if the shipped font
- * set genuinely cannot render it, measured by rendering it and finding a face we do not ship.
- * Park a covered fixture here and the control fails.
+ * Not a convenience list, and section 4 proves it: a fixture may only sit here if it holds a
+ * character that no shipped font draws. Park a covered fixture here and the check fails.
  *
  * `unicode-edge-cases.md` carries CJK, emoji, Arabic and Hebrew. `fonts/` ships Libertinus
  * Serif and DejaVuSansMono, which cover none of them, so the Node compiler resolves those
@@ -510,22 +510,14 @@ for (const [surface, pkg] of [["HTTP", "http"], ["MCP", "mcp"], ["browser", "bro
 //
 // A per-format exemption is a hole in a gate, so it needs the same treatment as
 // `check-gate-parity.mjs` gives `ONE_SIDED`: the entry must be *justified by measurement*,
-// not by assertion. A fixture may sit in PDF_UNCOVERED only if rendering it actually reaches
-// a font we do not ship — park a covered fixture there and this fails.
+// not by assertion. A fixture may sit in PDF_UNCOVERED only if it holds a character no shipped
+// font draws. The font files are asked, not a rendered PDF: a PDF shows a foreign font only on a
+// machine that has one, so a Linux runner without CJK or emoji fonts called the exemption dead.
 !JSON_OUT && console.log("\n4. Every PDF exemption is justified by measurement");
 {
-  const shippedFamilies = new Set(
-    (await import(pathToFileURL(join(REPO, "packages/typst-node/dist/index.js")).href))
-      .SHIPPED_FONT_FAMILIES,
-  );
-  const facesIn = (pdfBytes) => {
-    const s = Buffer.from(pdfBytes).toString("latin1");
-    return [...new Set(s.match(/\/BaseFont\s*\/[A-Z]{6}\+[A-Za-z0-9\-]+/g) ?? [])].map((x) =>
-      x.replace(/^\/BaseFont\s*\/[A-Z]{6}\+/, ""),
-    );
-  };
-  const foreign = (pdfBytes) =>
-    facesIn(pdfBytes).filter((f) => ![...shippedFamilies].some((fam) => f.startsWith(fam)));
+  const { SHIPPED_BODY_FONTS } = await import(pathToFileURL(join(REPO, "packages/typst-node/dist/index.js")).href);
+  const drawn = shippedCoverage(join(REPO, "fonts"), SHIPPED_BODY_FONTS);
+  const undrawable = (path) => uncoveredIn(readFileSync(join(REPO, path), "utf8"), drawn);
 
   for (const entry of PDF_UNCOVERED) {
     const input = INPUTS.find((i) => basename(i.path) === entry.fixture);
@@ -536,26 +528,22 @@ for (const [surface, pkg] of [["HTTP", "http"], ["MCP", "mcp"], ["browser", "bro
     // can see the whole set. Failing here instead just punished the shared list for being
     // shared.
     if (!input) continue;
-    const out = viaCli(input.path, "pdf", `uncovered-${entry.fixture.replace(/\W/g, "_")}`);
-    const substituted = foreign(out);
-    if (substituted.length > 0) {
-      ok(`${entry.fixture} genuinely needs ${substituted.join(", ")}, which fonts/ does not ship`);
+    const missing = undrawable(input.path);
+    if (missing.length > 0) {
+      ok(`${entry.fixture} holds ${missing.length} character(s) that fonts/ cannot draw`);
     } else {
       fail(
-        `${entry.fixture} is exempt from the pdf column but renders entirely in the shipped ` +
-          `set — the exemption buys nothing and should be deleted`,
+        `${entry.fixture} is exempt from the pdf column, but fonts/ draws every character in it. ` +
+          `The exemption buys nothing and should be deleted`,
       );
     }
   }
 
   // The positive half: a covered fixture must NOT look exempt, or the predicate above would
   // accept anything.
-  const covered = viaCli("fixtures/md/clean-report.md", "pdf", "uncovered-control");
-  if (foreign(covered).length === 0) {
-    ok("a covered fixture reports no substituted font, so the predicate discriminates");
-  } else {
-    fail(`clean-report.md reports substituted fonts ${foreign(covered).join(", ")} — predicate is wrong`);
-  }
+  const covered = undrawable("fixtures/md/clean-report.md");
+  if (covered.length === 0) ok("fonts/ draws every character of a covered fixture, so the predicate discriminates");
+  else fail(`clean-report.md holds ${covered.length} character(s) that fonts/ cannot draw, so the predicate is wrong`);
 }
 
 // ---------------------------------------------------------------- report

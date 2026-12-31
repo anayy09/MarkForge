@@ -1,10 +1,12 @@
 # MarkForge
 
-A Markdown toolkit for document conversion and agent context generation, built on a single
-document model.
+Turns Markdown into Word files that need no cleanup, and Word files into Markdown you can paste
+anywhere. It also reads and writes HTML and PDF, and builds agent context files from a folder of
+documents.
 
-- **Convert** between Markdown, DOCX, HTML, and PDF with named styles, preserved list
-  numbering, and reported losses — output that needs no manual cleanup.
+- **Convert** between Markdown, DOCX, HTML, and PDF. Equations become real Word equations and come
+  back as TeX, lists keep their numbers, pictures travel both ways, and anything that cannot be
+  kept is said.
 - **Compile agent context** from a folder of mixed documents into `AGENTS.md`, `CLAUDE.md`,
   and related files, where every generated sentence traces back to a source.
 
@@ -64,19 +66,40 @@ markforge agentify ./specs --targets claude-md,agents-md
 | PPTX | ● | — |
 | XLSX | ● | — |
 
-Markdown output supports seven flavour presets — CommonMark, GFM, MDX, Docusaurus, MkDocs
-Material, Obsidian, and Pandoc — selected with `--md-flavor`.
+Markdown is written for GitHub by default. `--md-flavor` also takes `commonmark` and `obsidian`.
 
-DOCX output is written entirely in named styles against a reference document, so changing a
-heading font is one edit rather than one per heading. Three reference templates ship in
-[`templates/`](templates/); supply your own with `--reference-doc`.
+### Word output
+
+```sh
+markforge convert report.md -o report.docx --look academic --page-size a4 --toc --page-numbers
+markforge convert report.md -o report.docx --reference-doc house-style.docx
+```
+
+Three looks are built in: `report` (the default), `academic` and `minimal`. Any Word file can be the
+template instead: its styles, headers, footers and numbering are kept. Everything is written in
+named styles, so changing a heading font is one edit rather than one per heading.
+
+Front matter becomes a title block, `[TOC]` a table of contents, and `> [!NOTE]` a callout. Pictures
+beside the Markdown file are embedded; pictures on the web are downloaded only with
+`--allow-remote-images`.
+
+### Markdown from Word
+
+Pictures are written to `<name>_media/` beside the Markdown, or into it with `--images embed`.
+Reviewer comments are left out unless `--keep-comments` is given.
+
+### Tidying Markdown
+
+`markforge fmt` fixes spacing, blank lines and table padding, and leaves everything else as its
+author wrote it. It touches `.md` and `.markdown` files only.
 
 ## Conversion fidelity
 
-Round-trip fidelity is measured across a 32-fixture corpus and published in
+Round-trip fidelity is measured across the corpus and published in
 [docs/FIDELITY.md](docs/FIDELITY.md), alongside a comparison against Pandoc on the same corpus
 in [docs/SCOREBOARD.md](docs/SCOREBOARD.md). Both are generated from the measurements, and CI
-fails on regression.
+fails on regression. Every Word file the suite writes is checked against the rules Word enforces, and
+201 constructs are followed to Word and back one by one.
 
 Anything a target format cannot express produces a diagnostic naming the construct. `--strict`
 turns any loss into a non-zero exit, so a lossy conversion can fail a pipeline rather than pass
@@ -125,11 +148,10 @@ writes PDF when the page supplies a Typst WASM compiler via the `@markforge/brow
 point.
 
 **Web app** — [`apps/web`](apps/web/README.md) is that browser build with a user interface:
-conversion, every diagnostic, the intermediate representation, the seven Markdown flavours side
-by side, and the six fidelity metrics run against your own document. It is not a seventh
-interface. It loads the same bundle the surface-parity gate measures, so the bytes it produces
-are the bytes `markforge convert` produces. Markdown, DOCX and HTML never leave the tab; PDF,
-PPTX and XLSX input need a server and the app asks before sending anything.
+paste or drop a document, see the Word file before downloading it, choose a look or your own
+template, convert several files at once. It loads the same bundle the surface-parity gate measures,
+so the bytes it produces are the bytes `markforge convert` produces. Markdown, DOCX and HTML never
+leave the tab; PDF, PPTX and XLSX input need a server and the app asks before sending anything.
 
 ```sh
 pnpm build:web && pnpm dev:web
@@ -145,6 +167,14 @@ conversion pipeline runs without any network access.
 When explicitly enabled, a model may do exactly two things: break a tie between heading levels
 the deterministic scorer has already declared too close to call, choosing from that candidate
 set, and transcribe a scanned page that has no text layer.
+
+The key and the address come from the environment: `MODEL_API_KEY` and `MODEL_API_BASE_URL`, or
+`--llm-base-url`. A `.env` file is not read by itself, because a folder of documents from someone else
+could hold one. To use yours, start Node with it:
+
+```sh
+node --env-file=.env packages/cli/dist/index.js convert scan.pdf -o scan.md --llm
+```
 
 ```sh
 export MODEL_API_KEY=...
@@ -179,10 +209,9 @@ document produces a minimal change in the generated files.
 
 ## Configuration
 
-A single `markforge.config.ts` controls Markdown flavour, DOCX reference document and style
-mapping, PDF options, whitespace rules, and lint rules. Generate a starting point with
-`markforge init`. The schema is at
-[`schema/markforge.config.v0.schema.json`](schema/markforge.config.v0.schema.json).
+`markforge.config.json` beside your documents sets the Markdown style, the Word reference document,
+its style mapping, and how structure is inferred. `markforge init` writes a starting point, and
+[docs/SPEC.md](docs/SPEC.md) section 7 lists the settings that take effect.
 
 ## Documentation
 
@@ -222,13 +251,11 @@ than hand-written.
 
 Known limitations are documented in [docs/LIMITS.md](docs/LIMITS.md), including format
 constraints, uncalibrated figures, and capabilities that were specified and deliberately not
-built. Two worth noting up front:
+built. Three worth noting up front:
 
-- **PDF output covers Latin and monospace text.** The shipped font set is Libertinus Serif and
-  DejaVu Sans Mono. Documents requiring CJK, emoji, or Arabic are reported rather than rendered
-  with a substituted system font.
-- **Style profiles do not yet reach the PDF renderer.** All profiles currently produce the same
-  PDF typography.
+- **Reading a PDF keeps text only.** Bold, links and tables are not recovered.
+- **PDF output has one look.** The looks and templates apply to Word output.
+- **Checked in Microsoft Word on Windows.** LibreOffice, Google Docs and Word for Mac are untested.
 
 ## Licence
 

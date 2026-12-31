@@ -117,9 +117,8 @@ try {
   // repository. `scripts/lib/font-coverage.mjs` reads the cmaps instead, so the answer is the
   // same everywhere.
   !JSON_OUT && console.log("\n2. Declared exceptions are real, and are the only ones");
-  // Body faces only. `SHIPPED_FONTS` would include DejaVuSansMono, which covers Arabic that
-  // Libertinus does not — and Typst will not set prose in a mono face, so counting it made
-  // `rtl-arabic.md` look drawable while every machine still substituted for it.
+  // The faces the text style lists as fallbacks. A face that is supplied but not listed would not
+  // count: Typst goes to the machine's own fonts before it tries one nobody named.
   const covered = shippedCoverage(join(REPO, "fonts"), SHIPPED_BODY_FONTS);
   ok(`the shipped body faces draw ${covered.size} code point(s) between them`);
 
