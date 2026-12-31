@@ -20,7 +20,7 @@
     "@markforge/ir": "workspace:*"
   },
   "optionalDependencies": {
-    "tesseract.js": "^6.0.1"
+    "tesseract.js": "^7.0.0"
   },
   "optionalDependenciesComment": "tesseract.js is optional and lazily imported: it is a WASM bundle plus a language model that has to be fetched, so an install must not depend on it and a Markdown conversion must not load it. See docs/adr/0017-ocr-recognizer-boundary.md.",
   "markforge": {
