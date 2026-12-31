@@ -10,7 +10,8 @@
  * It also checks the promise in SPEC section 1.3 from the outside: every distinctive word of
  * each edge case is in the DOCX, or a diagnostic says something was lost.
  *
- * Not a substitute for opening the files in Word; see `scripts/word_check.py`.
+ * The rules are those of ADR-0024. Not a substitute for opening the files in Word; see
+ * `scripts/word_check.py`.
  */
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -34,6 +35,7 @@ const resolve = async (url) => {
 };
 
 console.log("\n1. The package is one Word opens");
+// Negative control: a package broken on purpose must be reported.
 const control = OpcPackage.open((await convert(new TextEncoder().encode("# A\n\ntext"), { from: "md", to: "docx", path: "a.md" })).bytes);
 control.set("word/document.xml", control.text("word/document.xml").replace("<w:body>", '<w:body><w:p><w:hyperlink r:id="rId999"/></w:p>'));
 if (checkDocxIntegrity(control.toBytes()).length > 0) ok("control: a dangling relationship id is reported");

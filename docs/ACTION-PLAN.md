@@ -109,7 +109,7 @@ Defaults below are my recommendation. Work starts on them unless you say otherwi
 
 ### W. Markdown to Word: files that fail and content that is lost (milestone 1)
 
-**Word refuses the file**
+#### Word refuses the file
 
 - [ ] **W-1** (critical, S) **[2x]** The same footnote cited twice. Two references share one id. Emit a
       cross-reference to the first, or repeat the note. `render-docx:711`
@@ -126,7 +126,7 @@ Defaults below are my recommendation. Work starts on them unless you say otherwi
 - [ ] **W-6** (critical, S) An embedded image followed by a new link or a footnote. Ids collide. Use one
       id allocator for the whole file. `render-docx:579`
 
-**Content disappears with no warning**
+#### Content disappears with no warning
 
 - [ ] **W-7** (critical, M) **[2x]** All raw HTML blocks vanish with their text: `<p align=center>`,
       `<div>`, `<details>`, `<h1>`, `<img>`. Most README headers are written this way. Parse them, and
@@ -191,7 +191,7 @@ Word came back as valid TeX. It uses `temml` 0.14.1 (MIT licence, no dependencie
 converters of our own, about 68 KB compressed, loaded only when a document contains maths. The
 ready-made alternatives were narrower, wrong on some input, or under a licence we should avoid.
 
-**Broken today**
+#### Broken today
 
 - [ ] **E-1** (critical, S) **[2x]** Word to Word with a display equation gives a file Word refuses to
       open. One missing namespace. Do first. `render-docx:58`
@@ -214,7 +214,7 @@ ready-made alternatives were narrower, wrong on some input, or under a licence w
 - [ ] **E-13** (medium, S) A `math` code fence stays code, and GitHub's backtick form keeps its backticks.
 - [ ] **E-14** (medium, M) Old MathType objects leave an internal comment. Keep their picture.
 
-**Missing**
+#### Missing
 
 - [ ] **E-15** (medium, M) Equation numbers with working `\label` and `\eqref`.
 - [ ] **E-16** (medium, S) `\newcommand` shared across the whole document.
@@ -231,7 +231,7 @@ line and the reason. Never drop it and never write an empty equation.
 
 ### M. Word to Markdown (milestone 4)
 
-**Content lost or changed**
+#### Content lost or changed
 
 - [ ] **M-1** (critical, S) **[2x]** **Shift+Enter glues lines together** and leaves a stray `\` with blank
       lines: `Regards,` and `Jane Doe` become `Regards,Jane Doe\`. The most direct cause of messy
@@ -247,7 +247,7 @@ line and the reason. Never drop it and never write an empty equation.
 - [ ] **M-7** (critical, S) Moved text (tracked) appears twice, with internal comments around it.
 - [ ] **M-8** (critical, S) Content in custom XML wrappers is cut at 200 characters and written as live HTML.
 
-**Visible mess**
+#### Visible mess
 
 - [ ] **M-9** (high, S) **[2x]** Codes such as `&#x20;` and `&#x74;` in the text, whenever bold or italic
       includes a space at its edge. Move spaces outside the marks.
@@ -312,7 +312,7 @@ line and the reason. Never drop it and never write an empty equation.
 
 ### A. The web app (milestone 6)
 
-**Broken or misleading**
+#### Broken or misleading
 
 - [ ] **A-1** (critical, S) **Fixes would not reach returning visitors.** The engine is cached for a year
       under a fixed file name. Put a content hash in the name. `apps/web/next.config.ts:90`.
@@ -330,7 +330,7 @@ line and the reason. Never drop it and never write an empty equation.
 - [ ] **A-8** (medium, S) `.txt` is refused; `.doc` gets no advice on what to do.
 - [ ] **A-9** (medium, S) On a phone the toolbar scrolls sideways and an empty panel fills the screen.
 
-**Missing**
+#### Missing
 
 - [ ] **A-10** (critical, S) **Paste or type Markdown.** There is no way in except a file.
 - [ ] **A-11** (high, M) **Preview of the Word file.** Today only "3,168 bytes" is shown.
@@ -345,7 +345,7 @@ line and the reason. Never drop it and never write an empty equation.
 
 ### S. Security and robustness
 
-**Urgent (milestone 1)**
+#### Urgent (milestone 1)
 
 - [ ] **S-1** (critical, M) **[2x]** **Exporting to PDF runs document text as code.** A crafted Markdown file
       can print the contents of files in the working folder into the PDF. Ordinary text such as
@@ -365,7 +365,7 @@ line and the reason. Never drop it and never write an empty equation.
 - [ ] **S-8** (medium, S) The preview loads remote images although the page says nothing leaves the tab.
       Ask first.
 
-**Hardening (milestone 7)**
+#### Hardening (milestone 7)
 
 - [ ] **S-9** (high, M) A 351-byte spreadsheet can use 12 s and 390 MB; stray far cells in real files do
       the same. Clamp table sizes and cap total cells.

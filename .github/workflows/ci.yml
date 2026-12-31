@@ -205,6 +205,11 @@ jobs:
       - name: The HTTP API retains no document (SPEC §8)
         run: node scripts/check-http-retention.mjs
 
+      # The round trip suites cannot see a file that only MarkForge can read. Word refused five
+      # kinds of output while every test passed, so the package itself is checked.
+      - name: Every DOCX is one Word would open, and nothing vanishes from it silently
+        run: node scripts/check-docx-integrity.mjs
+
       # SPEC §1.3: every degradation carries a diagnostic. That was an invariant nobody
       # could check, and one instance means it was never held. Every catch block now
       # declares what it does with the failure, and an unannotated one fails here.

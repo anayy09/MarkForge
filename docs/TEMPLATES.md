@@ -10,7 +10,7 @@ already use for your letters or reports.
 This document covers three things: what is taken from a reference document, the templates we
 ship, and how to use one we cannot ship.
 
-### What is taken from it
+## What is taken from it
 
 | Part | What happens |
 | --- | --- |

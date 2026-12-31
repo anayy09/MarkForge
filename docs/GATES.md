@@ -46,6 +46,7 @@ convenience.
 | `check-http-retention.mjs` | The HTTP API retains no document: filesystem delta, retrieval routes, minted ids, and cross-request contamination, each against a retaining control | **control**, every run + `80f4aeb` — all four probes catch a deliberately retaining control server | ✔ | ✔ |
 | `check-surface-parity.mjs` | CLI, HTTP, MCP, and browser produce identical bytes for 30 conversions, and --strict exits 2 on a partial LLM failure | **control**, every run + `70c8744` — the --llm-against-a-dead-endpoint probe exited 0 with ok:true | ✔ | ✔ |
 | `check-degradation.mjs` | Every catch block declares what it does with the failure, and every emits MF-XXX-0000 annotation names a code the diagnostics table defines | **control**, every run + `dadcb35` — the annotation search found its own annotation, and a wrong MF-PDF-0004 sat under it | ✔ | ✔ |
+| `check-docx-integrity.mjs` | Every DOCX written from the Markdown fixtures, with and without a reference document, obeys the package rules Word enforces, and no word of an edge case disappears without a diagnostic | **control**, every run + `7420338` — 191 faults in 25 inputs, among them every file made with a shipped template | ✔ | ✔ |
 | `check-merge-predicate.mjs` | CORPUS §2.14.1's merge predicate agrees with every corpus answer key, and a known-true restatement is not called different facts | **control**, every run + `dadcb35` — the first implementation called a known-true restatement different facts | ✔ | ✔ |
 | `check-fixture-contamination.mjs` | No graded fixture appears in the prompt that grades it: verbatim containment, a shared six-content-word run, and the signature predicate | **control**, every run + `dadcb35` — §2.16's three graded cases were all worked examples inside the adjudicator prompt | ✔ | ✔ |
 | `check-test-collection.mjs` | Every test file is collected and every skip is declared, so a suite cannot silently shrink on a clean clone | **control**, every run + `dadcb35` — 611 tests locally against 606 on a clean clone, 5 of them unannounced | ✔ | ✔ |
@@ -66,4 +67,4 @@ convenience.
 | `check-gates.mjs` | Every gate that runs has a row here, every row runs, every row can fail, and docs/GATES.md matches the ledger | **control**, every run — its first run reported itself as an undocumented gate | ✔ | ✔ |
 | `fetch-ocr-assets.mjs` | Not a gate. Downloads tesseract language data and the found scan so the fidelity job measures the set the committed baselines describe | n/a — not a gate | — | ✔ |
 
-33 gates, 10 with a recorded failing commit, all with a negative control that runs every invocation.
+34 gates, 11 with a recorded failing commit, all with a negative control that runs every invocation.

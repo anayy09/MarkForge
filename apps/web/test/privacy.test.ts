@@ -1,3 +1,4 @@
+/** What the page may send, show and store (ADR-0026). */
 import { describe, expect, it } from "vitest";
 import type { Diagnostic, MarkForgeDocument } from "@markforge/ir";
 import { isRichPaste } from "@/lib/clipboard";

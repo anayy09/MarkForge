@@ -1,3 +1,4 @@
+/** Whole pages, and what Word and Google Docs write, read as a browser reads them (ADR-0025). */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { textContent, validateDocument, type AnyNode } from "@markforge/ir";

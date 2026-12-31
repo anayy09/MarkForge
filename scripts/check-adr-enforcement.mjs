@@ -91,7 +91,7 @@ for (const file of adrs) {
   let allFound = true;
   let relevant = false;
   for (const target of targets) {
-    const path = /^(scripts|packages)\//.test(target) ? target.split(/\s/)[0] : null;
+    const path = /^(scripts|packages|apps)\//.test(target) ? target.split(/\s/)[0] : null;
     if (path) {
       if (!existsSync(join(REPO, path))) {
         fail(`${file} names ${path}, which does not exist`);

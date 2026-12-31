@@ -34,6 +34,9 @@ behalf and is open to reversal at review.
 | [0021](0021-markdown-flavor-presets.md) | Markdown flavour presets are built, as data, and gated on distinctness | Accepted |
 | [0022](0022-resource-bytes-in-the-ir.md) | The IR carries resource bytes, because a description of an image is not an image | Accepted |
 | [0023](0023-equations-are-tex-with-word-markup-alongside.md) | Equations are TeX in the document, with Word's markup kept alongside | Accepted |
+| [0024](0024-how-word-carries-what-it-has-no-element-for.md) | How Word carries what it has no element for, and how our Word files look | Accepted |
+| [0025](0025-html-is-read-by-a-standard-parser.md) | HTML is read by a standard parser, and what we write is made safe | Accepted |
+| [0026](0026-the-page-converts-in-a-worker.md) | The web page converts in a worker and previews what it made | Accepted |
 
 ## Records that deviate from the brief
 

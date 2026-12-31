@@ -29,6 +29,8 @@ generated files keep their do-not-edit banner, and that no build output is commi
 | `check-adr-enforcement.mjs` | none | Every ADR names the check that enforces it, and that check exists and runs. An ADR with no enforcing check is a comment |
 | `check-status-claims.mjs` | none | Every state cell in `docs/STATUS.md` is produced by a named check or explicitly marked unverified |
 | `check-target-docs.mjs` | none | `docs/TARGETS.md`'s tables are generated from `targets/*.json`, and each `honestyNote` is validated against the profile it describes |
+| `check-docx-integrity.mjs` | built packages | Every Markdown fixture and edge case, written with no reference document and with each shipped one, is a package Word would open; and no word of an edge case disappears without a diagnostic (ADR-0024) |
+| `word_check.py` | Windows, Word, `pywin32` | Not a check in CI. Opens DOCX files in a private Word instance with repair off, and writes what Word sees, a PDF and page images. Run before a release |
 | `check-degradation.mjs` | none | Every `catch` block in every package declares what it does with the failure. An unannotated one fails |
 | `check-merge-predicate.mjs` | built packages | CORPUS §2.14.1's merge predicate, applied to every pair a corpus key makes a claim about |
 | `check-test-collection.mjs` | none | Every test file is reachable by the runner's include pattern, none reads the filesystem at module scope, and every conditional skip is declared with its reason |

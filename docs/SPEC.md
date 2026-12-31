@@ -661,7 +661,7 @@ follows from (a) and (b) rather than needing a convergence argument. Exposed sta
 `markforge fmt`, which brief §5.4 rightly notes is a useful product by itself, and as
 `formatMarkdownSync` — the one synchronous entry point in `@markforge/core` (§7j).
 
-### 4.2 DOCX renderer (ADR-0004)
+### 4.2 DOCX renderer (ADR-0004, ADR-0024)
 
 Built on `docx@9.7.1`. Two hard rules from brief §5.1:
 
@@ -1412,6 +1412,8 @@ fidelity a product feature reachable from `check` and `diff`, not a test helper.
 
 Dependency rule, CI-enforced: `adapters-*` and `render-*` may depend on `ir`, `ooxml`, and
 `core`, and **MUST NOT** depend on `llm`, on each other, or on `cli`.
+
+Web page (ADR-0026): the engine runs in a worker. HTML input is parsed by `parse5` (ADR-0025).
 
 Browser build (ADR-0015): `ir`, `adapters-md`, `adapters-html`, `adapters-docx`,
 `render-md`, `render-html`, `render-docx`, `infer`, and `fidelity` run fully in-browser.
