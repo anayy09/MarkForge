@@ -68,7 +68,7 @@
     "json-schema-to-typescript": "^17.0.2",
     "mammoth": "^1.13.1",
     "markdownlint": "^0.42.2",
-    "pdfjs-dist": "^4.10.38",
+    "pdfjs-dist": "^6.5.438",
     "typescript": "^5.7.2",
     "vitest": "^2.1.8",
     "word-to-markdown": "0.3.0"

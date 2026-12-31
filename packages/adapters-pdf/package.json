@@ -18,7 +18,7 @@
   ],
   "dependencies": {
     "@markforge/ir": "workspace:*",
-    "pdfjs-dist": "^4.10.38"
+    "pdfjs-dist": "^6.5.438"
   },
   "markforge": {
     "browserTier": "deferred"
