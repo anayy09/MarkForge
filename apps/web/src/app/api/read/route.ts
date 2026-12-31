@@ -1,6 +1,18 @@
 import { parse, type Format } from "@markforge/core";
 import { inferAll } from "@markforge/infer";
-import { DiagnosticBag, DiagnosticCode, type Diagnostic } from "@markforge/ir";
+import {
+  DiagnosticBag,
+  DiagnosticCode,
+  type Diagnostic,
+  type MarkForgeDocument,
+} from "@markforge/ir";
+import {
+  createRateLimit,
+  isSameOrigin,
+  readBody,
+  readFailure,
+  withTimeLimit,
+} from "@/lib/read-guard";
 
 /**
  * The one thing the browser cannot do: read a PDF, a PPTX or an XLSX.
@@ -33,69 +45,71 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-/** Vercel refuses a request body above 4.5 MB before any of this runs. Stated, not discovered. */
-export const MAX_BODY_BYTES = 4 * 1024 * 1024;
-
 const SERVER_ONLY: readonly Format[] = ["pdf", "pptx", "xlsx"];
+
+/** Under the platform's own limit, so that the user gets a sentence and not a blank error. */
+const TIME_LIMIT_MS = 45_000;
+
+const allowed = createRateLimit();
 
 const fail = (status: number, error: string) =>
   Response.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
 
 export async function POST(request: Request): Promise<Response> {
-  const url = new URL(request.url);
-  const from = url.searchParams.get("from") ?? "";
-  const filename = url.searchParams.get("filename") ?? `document.${from}`;
+  // Everything that can be refused is refused before the body is read.
+  if (!isSameOrigin(request)) return fail(403, "This address only answers the MarkForge page.");
 
+  const client = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+  if (!allowed(client, Date.now())) {
+    return fail(429, "That was a lot of files in a short time. Wait a minute, then try again.");
+  }
+
+  const from = new URL(request.url).searchParams.get("from") ?? "";
   if (!(SERVER_ONLY as readonly string[]).includes(from)) {
-    return fail(
-      400,
-      `markforge: ${from || "that format"} is read in your browser, not here. This route exists ` +
-        `only for ${SERVER_ONLY.join(", ")}.`,
-    );
+    return fail(400, "This kind of file is read on your own device and does not need the server.");
   }
 
-  const body = new Uint8Array(await request.arrayBuffer());
-  if (body.length === 0) return fail(400, "Empty body. POST the document bytes.");
-  if (body.length > MAX_BODY_BYTES) {
-    return fail(
-      413,
-      `That file is ${body.length.toLocaleString("en-US")} bytes and the limit here is ` +
-        `${MAX_BODY_BYTES.toLocaleString("en-US")}. Use the command line for anything larger; ` +
-        `it has no such cap.`,
-    );
-  }
+  const body = await readBody(request);
+  if (body === null) return fail(413, "This file is over 4 MB, which is more than the server accepts.");
+  if (body.length === 0) return fail(400, "This file is empty.");
 
   try {
-    // The reader is a platform capability rather than an opt-in, which is the same reasoning
-    // the CLI records for its own. Imported dynamically so a PPTX request never loads pdf.js.
-    const assist =
-      from === "pdf"
-        ? {
-            readPdf: async (bytes: Uint8Array, options: { path?: string }) =>
-              (await import("@markforge/adapters-pdf")).readPdf(bytes, options),
-          }
-        : undefined;
-
-    const parsed = await parse(body, from as Format, filename, assist);
-    const inferred = inferAll(parsed.document, {});
-
-    const diagnostics: Diagnostic[] = [
-      ...parsed.diagnostics.all(),
-      ...inferred.diagnostics.all(),
-      ...ambiguityNotice(inferred.ambiguous.length),
-    ];
-    parsed.document.diagnostics = diagnostics;
-
-    return Response.json(
-      { document: parsed.document, diagnostics },
-      { headers: { "Cache-Control": "no-store" } },
-    );
+    return Response.json(await withTimeLimit(read(body, from as Format), TIME_LIMIT_MS), {
+      headers: { "Cache-Control": "no-store" },
+    });
   } catch (e) {
-    // The engine refuses by name, and those messages are written for a person: a scan with no
-    // recogniser, an encrypted PDF, a corrupt container. 422 rather than 500, because the
-    // request was fine and the document was not.
-    return fail(422, e instanceof Error ? e.message : String(e));
+    // The kind of error only. Its message can quote the document.
+    console.error(`read ${from} failed: ${e instanceof Error ? e.name : typeof e}`);
+    const { status, error } = readFailure(e);
+    return fail(status, error);
   }
+}
+
+async function read(
+  body: Uint8Array,
+  from: Format,
+): Promise<{ document: MarkForgeDocument; diagnostics: Diagnostic[] }> {
+  // The reader is a platform capability rather than an opt-in, which is the same reasoning
+  // the CLI records for its own. Imported dynamically so a PPTX request never loads pdf.js.
+  const assist =
+    from === "pdf"
+      ? {
+          readPdf: async (bytes: Uint8Array, options: { path?: string }) =>
+            (await import("@markforge/adapters-pdf")).readPdf(bytes, options),
+        }
+      : undefined;
+
+  // The file's own name is not sent, so it cannot end up in a server log.
+  const parsed = await parse(body, from, `document.${from}`, assist);
+  const inferred = inferAll(parsed.document, {});
+
+  const diagnostics: Diagnostic[] = [
+    ...parsed.diagnostics.all(),
+    ...inferred.diagnostics.all(),
+    ...ambiguityNotice(inferred.ambiguous.length),
+  ];
+  parsed.document.diagnostics = diagnostics;
+  return { document: parsed.document, diagnostics };
 }
 
 /**
@@ -110,9 +124,8 @@ function ambiguityNotice(count: number): Diagnostic[] {
   const bag = new DiagnosticBag({ kind: "rule", name: "@markforge/web", version: "0.1.0" });
   bag.info(
     DiagnosticCode.LLM_DISABLED_AMBIGUITY_STANDS,
-    `${count} heading decision(s) were too close to call and the highest-scoring candidate ` +
-      `was used. No surface but the command line can reach a model, so there was no ` +
-      `tie-breaker here and there is no setting that would add one.`,
+    `${count} line${count === 1 ? "" : "s"} could have been a heading at more than one level. The ` +
+      `most likely level was used, so check the headings in the result.`,
   );
   return bag.all();
 }

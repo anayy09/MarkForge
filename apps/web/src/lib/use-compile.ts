@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
-import type { BrowserCompileResult } from "@/lib/engine";
-import { engine } from "@/lib/engine";
+import type { BrowserCompileResult } from "@markforge/browser";
+import { engine, isAbort } from "@/lib/engine";
 import type { TargetSummary } from "@/lib/data";
 
 /** One document the user handed over. `bytes` is all the compiler ever sees. */
@@ -13,7 +13,6 @@ export interface CompileSource {
 
 export type CompileStatus =
   | { kind: "idle" }
-  | { kind: "loading" }
   | { kind: "compiling" }
   | { kind: "ok"; ms: number }
   | { kind: "error"; message: string };
@@ -30,13 +29,12 @@ export type CompileStatus =
  * What the caller does with that is the caller's business, and `CompileWorkbench` does fire
  * it on source and target changes behind a short timer — the inputs there arrive in bursts
  * (five files at once, a checkbox tick) and coalescing them is the reason the timer exists.
- * Superseded runs are dropped by `runId` rather than cancelled, since there is nothing in the
- * engine to cancel.
+ * A newer run stops the older one.
  */
 export function useCompile() {
   const [result, setResult] = useState<BrowserCompileResult | null>(null);
   const [status, setStatus] = useState<CompileStatus>({ kind: "idle" });
-  const runId = useRef(0);
+  const current = useRef<AbortController | null>(null);
 
   const run = useCallback(
     async (sources: CompileSource[], profiles: TargetSummary[], targets: string[]) => {
@@ -46,28 +44,20 @@ export function useCompile() {
         return;
       }
 
-      const id = ++runId.current;
+      const controller = new AbortController();
+      current.current?.abort();
+      current.current = controller;
       try {
-        setStatus({ kind: "loading" });
-        const mf = await engine();
-        if (id !== runId.current) return;
-
         setStatus({ kind: "compiling" });
         const started = performance.now();
-
-        // The profiles go through untouched. They were resolved and schema-validated in Node
-        // by prepare-assets.mjs, and anything this app did to them on the way would be an
-        // unvalidated edit arriving after the only validator in the pipeline.
-        const out = await mf.compileAgentContext(sources, {
-          profiles: profiles as unknown as Parameters<typeof mf.compileAgentContext>[1]["profiles"],
-          targets,
-        });
-
-        if (id !== runId.current) return;
+        const out = await engine.run(
+          { kind: "compile", sources, profiles, targets },
+          { signal: controller.signal },
+        );
         setResult(out);
         setStatus({ kind: "ok", ms: Math.round(performance.now() - started) });
       } catch (e) {
-        if (id !== runId.current) return;
+        if (isAbort(e)) return;
         setStatus({ kind: "error", message: e instanceof Error ? e.message : String(e) });
       }
     },
@@ -75,7 +65,7 @@ export function useCompile() {
   );
 
   const reset = useCallback(() => {
-    runId.current += 1;
+    current.current?.abort();
     setResult(null);
     setStatus({ kind: "idle" });
   }, []);
