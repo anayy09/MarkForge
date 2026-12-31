@@ -1,22 +1,15 @@
 /**
- * @markforge/adapters-md — Markdown to IR.
+ * @markforge/adapters-md: Markdown to IR.
  *
- * Built on `mdast-util-from-markdown` with the GFM, frontmatter, and math
- * extensions, because ADR-0001 chose extended mdast as the IR foundation: the
- * mapping is close to identity for standard constructs, and identity mappings do
+ * Built on `mdast-util-from-markdown`, because ADR-0001 chose extended mdast as the IR
+ * foundation: the mapping is close to identity for standard constructs, and identity mappings do
  * not lose things.
  *
- * The interesting work is the constructs mdast has no node for. Those become
- * `unknown` nodes with a lossy diagnostic rather than being dropped, so
- * `md → ir → md` can put them back (SPEC §3.2) instead of quietly eating them.
+ * The interesting work is what Markdown leaves half-said. A reference link is resolved here, so
+ * no renderer needs a definition table. HTML is read here, so no renderer needs to know that a
+ * README centres its logo with `<p align="center">`. What a reader would never have seen, such
+ * as a comment or a link definition, leaves nothing behind, not even an empty paragraph.
  */
-import { fromMarkdown } from "mdast-util-from-markdown";
-import { gfmFromMarkdown } from "mdast-util-gfm";
-import { gfm } from "micromark-extension-gfm";
-import { frontmatterFromMarkdown } from "mdast-util-frontmatter";
-import { frontmatter } from "micromark-extension-frontmatter";
-import { mathFromMarkdown } from "mdast-util-math";
-import { math } from "micromark-extension-math";
 import { parseHtmlDocument } from "@markforge/adapters-html";
 import {
   DiagnosticBag,
@@ -25,17 +18,41 @@ import {
   contentHashOfBytes,
   emptyDocument,
   normalize,
+  textContent,
   visit,
   type AnyNode,
   type MarkForgeDocument,
   type Provenance,
 } from "@markforge/ir";
+import { cleanAssistantText } from "./clean.js";
+import { decodeText } from "./encoding.js";
+import { readFrontMatter } from "./front-matter.js";
+import {
+  NOT_CONVERTIBLE,
+  NOT_TEXT,
+  VOID_ELEMENTS,
+  imageSize,
+  isPageBreakComment,
+  isPageBreakTag,
+  mergeText,
+  resolveInline,
+  tokenizeHtml,
+  trimAroundBreaks,
+  type HtmlToken,
+  type InlineReport,
+} from "./html.js";
+import { parseMdast } from "./syntax.js";
 
 const ADAPTER = { kind: "adapter" as const, name: "@markforge/adapters-md", version: "0.1.0" };
 
 export interface MarkdownParseOptions {
   path?: string;
   normalize?: boolean;
+  /**
+   * Tidy text copied from an AI assistant: citation markers go, and `**Note:**text` becomes bold
+   * instead of literal asterisks. Off by default, because it changes what the file says.
+   */
+  cleanAssistantText?: boolean;
 }
 
 export interface MarkdownParseResult {
@@ -43,18 +60,21 @@ export interface MarkdownParseResult {
   diagnostics: DiagnosticBag;
 }
 
-/**
- * mdast node types that map straight onto IR node types. Listed explicitly rather
- * than passed through, so a new mdast node type shows up as `unknown` with a
- * diagnostic instead of silently entering the IR unvalidated.
- */
-const PASSTHROUGH = new Set([
-  "root", "paragraph", "heading", "blockquote", "list", "listItem", "code",
-  "thematicBreak", "definition", "table", "tableRow", "tableCell",
-  "footnoteDefinition", "text", "emphasis", "strong", "inlineCode", "break",
-  "link", "image", "linkReference", "imageReference", "delete",
-  "footnoteReference", "html", "yaml", "toml", "math", "inlineMath",
-]);
+interface Position {
+  line: number;
+  column: number;
+  offset: number;
+}
+
+interface Context {
+  source: string;
+  diagnostics: DiagnosticBag;
+  positions: Map<AnyNode, Position>;
+  definitions: Map<string, AnyNode>;
+  inline: InlineReport;
+  htmlBlocks: number;
+  inCell: boolean;
+}
 
 export function parseMarkdown(
   source: string | Uint8Array,
@@ -62,18 +82,28 @@ export function parseMarkdown(
 ): MarkdownParseResult {
   const diagnostics = new DiagnosticBag(ADAPTER);
   const bytes = typeof source === "string" ? new TextEncoder().encode(source) : source;
-  const text = typeof source === "string" ? source : new TextDecoder().decode(source);
+  let text = (typeof source === "string" ? source : decodeText(source, diagnostics)).replace(/^\ufeff/, "");
+  if (options.cleanAssistantText) text = cleanAssistantText(text);
 
-  const tree = fromMarkdown(text, {
-    extensions: [gfm(), frontmatter(["yaml", "toml"]), math()],
-    mdastExtensions: [
-      gfmFromMarkdown(),
-      frontmatterFromMarkdown(["yaml", "toml"]),
-      mathFromMarkdown(),
-    ],
-  });
-
+  let parsed = parseMdast(text);
   const doc = emptyDocument();
+  const first = parsed.tree.children?.[0];
+  if (first?.type === "yaml" || first?.type === "toml") {
+    const front = readFrontMatter(first.type, String(first["value"] ?? ""));
+    // Two rules with a sentence between them. Reading that as front matter would hide it.
+    if (front === undefined) parsed = parseMdast(text, { frontMatter: false });
+    else {
+      doc.metadata = front.metadata;
+      if (front.problem !== undefined) {
+        diagnostics.info(
+          DiagnosticCode.MD_FRONTMATTER_UNPARSEABLE,
+          `The settings block at the top of the file is not valid YAML (${front.problem}). Its simple ` +
+            `"name: value" lines were used; check the rest.`,
+        );
+      }
+    }
+  }
+
   const sourceId = "s0";
   doc.sources[sourceId] = {
     sourceId,
@@ -84,292 +114,682 @@ export function parseMarkdown(
     adapter: { name: ADAPTER.name, version: ADAPTER.version },
   };
 
-  // Source positions are captured against node identity during conversion, then
-  // keyed by id once ids exist. Keeping them means a diagnostic can point at a line
-  // in the user's file rather than at the file as a whole.
-  const positions = new Map<AnyNode, MarkdownPosition>();
-  const body = convert(tree as unknown as AnyNode, diagnostics, positions);
+  const ctx: Context = {
+    source: text,
+    diagnostics,
+    positions: new Map(),
+    definitions: new Map(),
+    inline: { comments: 0, unpaired: [], dropped: [] },
+    htmlBlocks: 0,
+    inCell: false,
+  };
+  visit(parsed.tree, (n) => {
+    // The first definition of a label is the one that counts, as in every Markdown renderer.
+    if (n.type === "definition" && !ctx.definitions.has(String(n["identifier"]))) ctx.definitions.set(String(n["identifier"]), n);
+  });
+
+  const body: AnyNode = { type: "root", children: convertFlow(parsed.tree.children ?? [], ctx) };
   doc.body = body as unknown as MarkForgeDocument["body"];
+  body.children = checkFootnotes(body, diagnostics);
+  removeControlCharacters(body, diagnostics);
+  report(ctx, parsed.unclosedMath);
 
-  assignIds(doc.body as unknown as AnyNode);
-  if (typeof doc.body.id === "string") doc.id = doc.body.id;
-  if (typeof doc.body.contentHash === "string") doc.contentHash = doc.body.contentHash;
-
-  attachProvenance(doc, sourceId, positions);
-
+  finish(doc, sourceId, ctx.positions);
   if (options.normalize !== false) {
-    const result = normalize(doc.body as unknown as AnyNode, doc.sidecar);
+    const result = normalize(body, doc.sidecar);
     diagnostics.merge(result.diagnostics);
-    assignIds(doc.body as unknown as AnyNode);
-    if (typeof doc.body.id === "string") doc.id = doc.body.id;
-    if (typeof doc.body.contentHash === "string") doc.contentHash = doc.body.contentHash;
-    attachProvenance(doc, sourceId, positions);
+    finish(doc, sourceId, ctx.positions);
   }
 
   doc.diagnostics = diagnostics.all();
   return { document: doc, diagnostics };
 }
 
-interface MarkdownPosition {
-  line: number;
-  column: number;
-  offset: number;
+function finish(doc: MarkForgeDocument, sourceId: string, positions: Map<AnyNode, Position>): void {
+  assignIds(doc.body as unknown as AnyNode);
+  if (typeof doc.body.id === "string") doc.id = doc.body.id;
+  if (typeof doc.body.contentHash === "string") doc.contentHash = doc.body.contentHash;
+  attachProvenance(doc, sourceId, positions);
 }
 
-/** Recursively maps an mdast tree onto IR nodes, stripping mdast-only fields. */
-function convert(
-  node: AnyNode,
-  diagnostics: DiagnosticBag,
-  positions: Map<AnyNode, MarkdownPosition>,
-): AnyNode {
-  /*
-   * GFM alerts: a blockquote whose first line is `[!NOTE]` is an admonition.
-   *
-   * `render-md` has emitted this shape for `admonition` nodes since Phase 2, and nothing read
-   * it back — so an admonition round-tripped to a blockquote and the type was destroyed on
-   * every loop. Found by the flavour-distinctness gate, which could not separate Docusaurus,
-   * GFM, and Obsidian because the probe's admonition never became an `admonition` node in the
-   * first place: the three presets differ only in how they *spell* a type nothing produced.
-   *
-   * The marker is consumed rather than kept as text, which is what makes the round trip
-   * lossless: re-rendering writes it back in whichever spelling the target flavour uses.
-   */
-  if (node.type === "blockquote" && Array.isArray(node.children)) {
-    const first = node.children[0] as AnyNode | undefined;
-    const firstText = first?.type === "paragraph" ? (first.children?.[0] as AnyNode | undefined) : undefined;
-    const value = typeof firstText?.["value"] === "string" ? firstText["value"] : "";
-    const marker = /^\[!([A-Za-z]+)\]\s*\n?/.exec(value);
-    if (marker) {
-      const rest = value.slice(marker[0].length);
-      const trimmed: AnyNode[] = [...(node.children as AnyNode[])];
-      if (rest.trim() === "") {
-        trimmed.shift();
-      } else {
-        trimmed[0] = {
-          ...(first as AnyNode),
-          children: [{ type: "text", value: rest }, ...((first?.children ?? []).slice(1) as AnyNode[])],
-        };
-      }
-      const admonition: AnyNode = {
-        type: "admonition",
-        kind: (marker[1] as string).toLowerCase(),
-        children: trimmed.map((c) => convert(c, diagnostics, positions)),
-      };
-      recordPosition(node, admonition, positions);
-      return admonition;
-    }
+// ------------------------------------------------------------------------------- blocks
+
+function convertFlow(nodes: AnyNode[], ctx: Context): AnyNode[] {
+  const spans = structuralSpans(nodes);
+  const out: AnyNode[] = [];
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i]!;
+    const end = spans.get(i) ?? i;
+    const converted = node.type === "html" ? convertHtml(nodes.slice(i, end + 1), ctx) : convertBlock(node, ctx);
+    for (const c of converted) if (!ctx.positions.has(c)) record(node, c, ctx);
+    for (const c of converted) appendBlock(out, c);
+    i = node.type === "html" ? end : i;
   }
-
-  if (!PASSTHROUGH.has(node.type)) {
-    // A6: never drop. An unknown construct survives with its source text so a
-    // renderer can put it back verbatim (SPEC §3.2).
-    diagnostics.degraded(
-      DiagnosticCode.MD_UNKNOWN_CONSTRUCT,
-      node.type,
-      `Markdown construct "${node.type}" has no IR node type; preserved as an unknown ` +
-        `node so it survives the round trip rather than being dropped.`,
-    );
-    const preserved: AnyNode = {
-      type: "unknown",
-      construct: node.type,
-      raw: typeof node["value"] === "string" ? node["value"] : "",
-    };
-    recordPosition(node, preserved, positions);
-    return preserved;
-  }
-
-  const out: AnyNode = { type: node.type };
-  recordPosition(node, out, positions);
-
-  /*
-   * SPEC §2.7.1 makes `rowSpan`, `colSpan`, and `isHeader` **required** on every cell, and
-   * records that four adapters once omitted them so every table they produced failed
-   * validation — fixed by routing cell construction through `tableCell()` in `@markforge/ir`.
-   *
-   * This adapter never took that route. It copies mdast nodes field by field, and mdast has
-   * no such fields, so **every Markdown document containing a table produced an invalid IR**.
-   * `markforge check fixtures/md/clean-report.md` says INVALID and `pnpm verify` is green,
-   * because no gate validates a Markdown-parsed table — the fixture-backed validation tests
-   * all start from DOCX or HTML.
-   *
-   * Supplied here rather than by calling `tableCell()` because the surrounding loop copies
-   * mdast fields onto `out` afterwards, and a constructed node would be overwritten by it.
-   */
-  if (node.type === "tableCell") {
-    out["rowSpan"] = 1;
-    out["colSpan"] = 1;
-    out["isHeader"] = false;
-  }
-
-  // mdast carries `position` on every node. It is excluded from node ids by
-  // construction (ADR-0014) but keeping it would bloat the IR and make diffs noisy,
-  // so it is dropped here rather than carried and ignored.
-  //
-  // `data` goes with it, for a sharper reason: remark plugins hang hast rendering hints
-  // there (remark-math writes `hName`, `hProperties`, and a *copy of the value* as
-  // `hChildren`), the IR schema declares no such field, and `unevaluatedProperties: false`
-  // rejects it. Every `$…$` in every Markdown fixture produced an invalid IR.
-  for (const [key, value] of Object.entries(node)) {
-    if (key === "type" || key === "children" || key === "position" || key === "data") continue;
-    if (value === undefined || value === null) continue;
-    out[key] = value;
-  }
-
-  // Headings need both depth and resolvedLevel. In Markdown they always agree —
-  // the syntax caps at 6 and carries no deeper level — but the IR requires both so
-  // that a DOCX heading at outline level 7 has somewhere to put the truth.
-  if (node.type === "heading") {
-    const depth = typeof node["depth"] === "number" ? node["depth"] : 1;
-    out["depth"] = depth;
-    out["resolvedLevel"] = depth;
-  }
-
-  // GFM tables carry alignment on the table; mdast puts `align` on the table node
-  // as an array, and the IR keeps it there, so no translation is needed.
-  //
-  // The header row does need translating. In GFM the first row *is* the header —
-  // that is what the delimiter line means — but mdast records no count, so the IR
-  // has to say so explicitly or every renderer emits a table with no <thead> and no
-  // repeated header when it breaks across pages.
-  if (node.type === "table" && Array.isArray(node.children) && node.children.length > 0) {
-    out["headerRowCount"] = 1;
-  }
-
-  if (Array.isArray(node.children)) {
-    // flatMap, not map: recovering an embedded HTML block can yield several block
-    // nodes where mdast had one `html` node.
-    out.children = node.children.flatMap((c) =>
-      convertNodes(c as AnyNode, diagnostics, positions),
-    );
-  }
-
   return out;
 }
 
+/** Joins a definition written after a blank line to its term, and runs of definitions to each other. */
+function appendBlock(out: AnyNode[], block: AnyNode): void {
+  const last = out.at(-1);
+  if (block.type === "descriptionList" && last?.type === "descriptionList") {
+    last.children = [...(last.children ?? []), ...(block.children ?? [])];
+    return;
+  }
+  const first = block.type === "paragraph" ? block.children?.[0] : undefined;
+  if (first?.type === "text" && /^:[ \t]+\S/.test(String(first["value"])) && (last?.type === "paragraph" || last?.type === "descriptionList")) {
+    const details = splitLines(block.children ?? []).map(definitionOf);
+    if (last.type === "descriptionList") last.children = [...(last.children ?? []), ...details];
+    else out[out.length - 1] = { type: "descriptionList", children: [{ type: "descriptionTerm", children: last.children ?? [] }, ...details] };
+    return;
+  }
+  out.push(block);
+}
+
+function convertBlock(node: AnyNode, ctx: Context): AnyNode[] {
+  switch (node.type) {
+    case "paragraph":
+      return convertParagraph(convertInline(node, ctx));
+
+    case "heading": {
+      // Both numbers, because a Word heading at outline level 7 has a level Markdown cannot say.
+      const depth = Number(node["depth"] ?? 1);
+      return [{ type: "heading", depth, resolvedLevel: depth, children: convertInline(node, ctx) }];
+    }
+
+    case "blockquote":
+      return [toAlert(convertFlow(node.children ?? [], ctx))];
+
+    case "list":
+      return [{
+        type: "list",
+        ordered: node["ordered"] === true,
+        ...(typeof node["start"] === "number" ? { start: node["start"] } : {}),
+        spread: node["spread"] === true,
+        children: (node.children ?? []).map((item) => {
+          const out: AnyNode = {
+            type: "listItem",
+            ...(typeof item["checked"] === "boolean" ? { checked: item["checked"] } : {}),
+            spread: item["spread"] === true,
+            children: convertFlow(item.children ?? [], ctx),
+          };
+          record(item, out, ctx);
+          return out;
+        }),
+      }];
+
+    case "code": {
+      const value = String(node["value"] ?? "");
+      if (String(node["lang"] ?? "").toLowerCase() === "math" && value.trim() !== "") return [{ type: "math", value: value.trim() }];
+      return [{
+        type: "code",
+        ...(node["lang"] ? { lang: node["lang"] } : {}),
+        ...(node["meta"] ? { meta: node["meta"] } : {}),
+        value,
+      }];
+    }
+
+    case "table":
+      return [convertTable(node, ctx)];
+
+    case "footnoteDefinition":
+      return [{
+        type: "footnoteDefinition",
+        identifier: node["identifier"],
+        ...(node["label"] ? { label: node["label"] } : {}),
+        children: convertFlow(node.children ?? [], ctx),
+      }];
+
+    // Already used, by the references to it.
+    case "definition":
+      return [];
+
+    case "thematicBreak":
+      return [{ type: "thematicBreak" }];
+
+    case "math": case "yaml": case "toml":
+      return [{ type: node.type, value: node["value"] ?? "" }];
+
+    default:
+      ctx.diagnostics.degraded(
+        DiagnosticCode.MD_UNKNOWN_CONSTRUCT,
+        node.type,
+        `A part of the Markdown (${node.type}) is of a kind this version does not know. Its text was kept as it is.`,
+      );
+      return [{ type: "unknown", construct: node.type, raw: String(node["value"] ?? textContent(node)) }];
+  }
+}
+
+function convertTable(node: AnyNode, ctx: Context): AnyNode {
+  ctx.inCell = true;
+  const rows = (node.children ?? []).map((row) => {
+    const cells = (row.children ?? []).map((cell) => {
+      const out: AnyNode = { type: "tableCell", rowSpan: 1, colSpan: 1, isHeader: false, children: convertInline(cell, ctx) };
+      record(cell, out, ctx);
+      return out;
+    });
+    const out: AnyNode = { type: "tableRow", children: cells };
+    record(row, out, ctx);
+    return out;
+  });
+  ctx.inCell = false;
+  // The first row is the header: that is what the line of dashes under it says.
+  return { type: "table", ...(node["align"] ? { align: node["align"] } : {}), ...(rows.length > 0 ? { headerRowCount: 1 } : {}), children: rows };
+}
+
+const TOC_MARKER = /^(?:\[toc\]|\[\[_?toc_?\]\])$/i;
+const PAGE_BREAK = /^\\(?:newpage|pagebreak|clearpage)(?:\[\d\])?$/;
+
+/** A paragraph, or the block some tools let you write as one. */
+function convertParagraph(children: AnyNode[]): AnyNode[] {
+  if (children.every(isBlank)) return [];
+  const only = children.length === 1 ? children[0]! : undefined;
+  if (only?.type === "inlineMath" && only["display"] === true) return [{ type: "math", value: only["value"] }];
+  // GitLab's `[[_TOC_]]` arrives as two brackets around emphasis.
+  if (children.length === 3 && children[1]!.type === "emphasis" && textContent({ type: "paragraph", children }) === "[[TOC]]") {
+    return [{ type: "tableOfContents", marker: "[[_TOC_]]" }];
+  }
+  if (only?.type === "text" && TOC_MARKER.test(String(only["value"]).trim())) {
+    return [{ type: "tableOfContents", marker: String(only["value"]).trim() }];
+  }
+
+  const text = children.filter((c) => c.type === "text").map((c) => String(c["value"])).join("\0");
+  if (!/\\(?:newpage|pagebreak|clearpage)|\n:[ \t]/.test(text)) return [{ type: "paragraph", children }];
+
+  const lines = splitLines(children);
+  const literal = (line: AnyNode[]): string => (line.length === 1 && line[0]!.type === "text" ? String(line[0]!["value"]).trim() : "");
+  if (lines.some((line) => PAGE_BREAK.test(literal(line)))) {
+    const out: AnyNode[] = [];
+    let open: AnyNode[][] = [];
+    const flush = (): void => {
+      if (open.length > 0) out.push(...convertParagraph(joinLines(open)));
+      open = [];
+    };
+    for (const line of lines) {
+      if (!PAGE_BREAK.test(literal(line))) {
+        open.push(line);
+        continue;
+      }
+      flush();
+      out.push({ type: "pageBreak" });
+    }
+    flush();
+    return out;
+  }
+
+  const isDefinition = (line: AnyNode[]): boolean => line[0]?.type === "text" && /^:[ \t]+/.test(String(line[0]["value"]));
+  const start = lines.findIndex(isDefinition);
+  if (start < 1) return [{ type: "paragraph", children }];
+  const items: AnyNode[] = lines.slice(0, start).map((line) => ({ type: "descriptionTerm", children: line }));
+  for (const line of lines.slice(start)) {
+    const last = items.at(-1)!;
+    if (isDefinition(line)) items.push(definitionOf(line));
+    // A wrapped line belongs to the definition above it.
+    else last.children = [{ type: "paragraph", children: joinLines([last.children![0]!.children!, line]) }];
+  }
+  return [{ type: "descriptionList", children: items }];
+}
+
+function definitionOf(line: AnyNode[]): AnyNode {
+  const [first, ...rest] = line;
+  const text = first?.type === "text" ? { ...first, value: String(first["value"]).replace(/^:[ \t]+/, "") } : first;
+  return { type: "descriptionDetails", children: [{ type: "paragraph", children: text ? [text, ...rest] : rest }] };
+}
+
+/** Splits phrasing at the line ends its author typed. Those inside a mark stay where they are. */
+function splitLines(children: AnyNode[]): AnyNode[][] {
+  const lines: AnyNode[][] = [[]];
+  for (const child of children) {
+    if (child.type !== "text") {
+      lines.at(-1)!.push(child);
+      continue;
+    }
+    String(child["value"]).split("\n").forEach((value, i) => {
+      if (i > 0) lines.push([]);
+      if (value !== "") lines.at(-1)!.push({ ...child, value });
+    });
+  }
+  return lines.filter((line) => line.length > 0);
+}
+
+const joinLines = (lines: AnyNode[][]): AnyNode[] =>
+  mergeText(lines.flatMap((line, i): AnyNode[] => (i === 0 ? line : [{ type: "text", value: "\n" }, ...line])));
+
+const ALERT = /^\[!([A-Za-z][\w-]*)\][+-]?[ \t]*/;
+const ALERT_KINDS = new Set(["note", "tip", "warning", "caution", "important"]);
+
+/** `> [!NOTE]` is an alert. A title after the marker is Obsidian's, and so is any other kind. */
+function toAlert(children: AnyNode[]): AnyNode {
+  const [first, ...rest] = children;
+  const lead = first?.type === "paragraph" ? first.children?.[0] : undefined;
+  const marker = lead?.type === "text" ? ALERT.exec(String(lead["value"])) : null;
+  if (!first || !lead || !marker) return { type: "blockquote", children };
+
+  const kind = marker[1]!.toLowerCase();
+  const known = ALERT_KINDS.has(kind);
+  const value = String(lead["value"]).slice(marker[0].length);
+  // A line end straight after the marker means there is no title.
+  const [titleLine, ...lines] = splitLines([{ ...lead, value: value.startsWith("\n") ? `\0${value}` : value }, ...first.children!.slice(1)]);
+  const title = textContent({ type: "paragraph", children: titleLine ?? [] }).replace("\0", "").trim();
+  const body = joinLines(lines);
+  return {
+    type: "admonition",
+    kind: known ? kind : "custom",
+    ...(known ? {} : { customKind: marker[1]! }),
+    ...(title !== "" ? { title } : {}),
+    children: body.every(isBlank) ? rest : [{ ...first, children: body }, ...rest],
+  };
+}
+
+const isBlank = (node: AnyNode): boolean =>
+  node.type === "break" || (node.type === "text" && String(node["value"]).trim() === "");
+
+// ----------------------------------------------------------------------------- phrasing
+
+function convertInline(parent: AnyNode, ctx: Context): AnyNode[] {
+  const children = (parent.children ?? []).flatMap((child) => {
+    if (child.type === "html") return [child];
+    const converted = convertPhrase(child, ctx);
+    for (const c of converted) record(child, c, ctx);
+    return converted;
+  });
+  return resolveInline(children, ctx.inline);
+}
+
+function convertPhrase(node: AnyNode, ctx: Context): AnyNode[] {
+  const titled = (from: AnyNode): Record<string, unknown> => (from["title"] ? { title: from["title"] } : {});
+  switch (node.type) {
+    case "text": case "inlineCode":
+      return [{ type: node.type, value: node["value"] ?? "" }];
+    case "break":
+      return [{ type: "break" }];
+    case "inlineMath": {
+      const value = String(node["value"] ?? "");
+      // In a table cell `\|` is how a bar is written, in maths as in everything else.
+      return [{ type: "inlineMath", value: ctx.inCell ? value.replace(/\\\|/g, "|") : value, ...(node["display"] ? { display: true } : {}) }];
+    }
+    case "emphasis": case "strong": case "delete": case "highlight": case "subscript": case "superscript": {
+      const children = convertInline(node, ctx);
+      return children.length === 0 ? [] : [{ type: node.type, children }];
+    }
+    case "footnoteReference":
+      return [{ type: "footnoteReference", identifier: node["identifier"], ...(node["label"] ? { label: node["label"] } : {}) }];
+    case "link":
+      return [{ type: "link", url: node["url"] ?? "", ...titled(node), children: convertInline(node, ctx) }];
+    case "image":
+      return [{ type: "image", url: node["url"] ?? "", alt: node["alt"] ?? "", ...titled(node) }];
+    case "linkReference": {
+      const target = ctx.definitions.get(String(node["identifier"]));
+      if (!target) return convertInline(node, ctx);
+      return [{ type: "link", url: target["url"] ?? "", ...titled(target), children: convertInline(node, ctx) }];
+    }
+    case "imageReference": {
+      const target = ctx.definitions.get(String(node["identifier"]));
+      if (!target) return [{ type: "text", value: String(node["alt"] ?? "") }];
+      return [{ type: "image", url: target["url"] ?? "", alt: node["alt"] ?? "", ...titled(target) }];
+    }
+    default:
+      ctx.diagnostics.degraded(
+        DiagnosticCode.MD_UNKNOWN_CONSTRUCT,
+        node.type,
+        `A part of the Markdown (${node.type}) is of a kind this version does not know. Its text was kept as it is.`,
+      );
+      return [{ type: "text", value: String(node["value"] ?? textContent(node)) }];
+  }
+}
+
+// -------------------------------------------------------------------------- HTML blocks
+
+/** Elements that shape what is inside them, so they have to be read together with it. */
+const STRUCTURAL = new Set(
+  "table thead tbody tfoot tr td th caption ul ol li dl dt dd blockquote figure figcaption pre h1 h2 h3 h4 h5 h6 a b strong i em".split(" "),
+);
+
 /**
- * Block-level HTML elements worth reading as structure rather than as text.
+ * Finds HTML elements whose content is Markdown: index of the opening block to the closing one.
  *
- * Each one is here because `@markforge/adapters-html` recovers it into real IR —
- * verified, not assumed. `table` is the one that matters most: GFM pipe syntax cannot
- * express a merged cell, so `@markforge/render-md` writes merged tables as HTML, and
- * without this the round trip would return that table as an opaque string.
- *
- * Deliberately excludes `div`, `span`, and comments. A `div` carries no semantics
- * worth recovering, and comments are how an `unknown` node preserves its source
- * across a round trip (SPEC §3.2) — parsing those back would break that.
+ * An HTML block ends at a blank line, so `<td>`, a fenced block and `</td>` arrive as three
+ * siblings. A `<div>` or `<details>` needs no pairing: it only wraps, and its content reads the
+ * same without it. One pass with a stack, so a page of unclosed tags stays linear.
  */
-const RECOVERABLE_HTML_BLOCKS = new Set([
-  "table", "ul", "ol", "dl", "blockquote", "figure",
+function structuralSpans(nodes: AnyNode[]): Map<number, number> {
+  const spans = new Map<number, number>();
+  if (nodes.filter((n) => n.type === "html").length < 2) return spans;
+  const open: { name: string; at: number }[] = [];
+  nodes.forEach((node, i) => {
+    if (node.type !== "html") return;
+    for (const token of tokenizeHtml(String(node["value"]))) {
+      if (!STRUCTURAL.has(token.name)) continue;
+      if (token.kind === "open") open.push({ name: token.name, at: i });
+      else if (token.kind === "close") {
+        const at = open.findLastIndex((o) => o.name === token.name);
+        if (at === -1) continue;
+        const start = open[at]!.at;
+        open.length = at;
+        if (start !== i) spans.set(start, Math.max(spans.get(start) ?? 0, i));
+      }
+    }
+  });
+  // Outermost only, and spans that overlap become one.
+  const merged = new Map<number, number>();
+  let start = -1;
+  let end = -1;
+  for (const [s, e] of [...spans].sort((a, b) => a[0] - b[0])) {
+    if (s > end) start = s;
+    end = Math.max(end, e);
+    merged.set(start, end);
+  }
+  return merged;
+}
+
+/** Marks where a Markdown block sits in the HTML around it, in private-use characters. */
+const slot = (i: number): string => `<p>\ue000${i}\ue001</p>`;
+const SLOTS = /^\s*(?:\ue000\d+\ue001\s*)+$/;
+
+function convertHtml(parts: AnyNode[], ctx: Context): AnyNode[] {
+  const slots: AnyNode[][] = [];
+  const fill = (nodes: AnyNode[]): string => slot(slots.push(nodes) - 1);
+  const images: HtmlToken[] = [];
+  let html = "";
+  let visible = false;
+
+  for (const part of parts) {
+    if (part.type !== "html") {
+      html += fill(convertFlow([part], ctx));
+      visible = true;
+      continue;
+    }
+    const raw = String(part["value"]);
+    const tokens = tokenizeHtml(raw);
+    // `<your-api-key>` alone on a line is an HTML block to Markdown and a sentence to its author.
+    if (tokens.every((t) => t.kind === "text")) {
+      const escaped = raw.replace(/<(?=[A-Za-z/!?])/g, "\\<");
+      const reread = convertFlow(parseMdast(escaped, { frontMatter: false }).tree.children ?? [], { ...ctx, source: escaped, positions: new Map() });
+      html += fill(reread);
+      visible = true;
+      continue;
+    }
+    for (let i = 0; i < tokens.length; i++) {
+      const token = tokens[i]!;
+      if (token.kind === "comment") {
+        if (isPageBreakComment(token.raw)) {
+          html += fill([{ type: "pageBreak" }]);
+          visible = true;
+        } else ctx.inline.comments++;
+        continue;
+      }
+      if (token.kind === "text") {
+        html += token.raw.replace(/<(?=[A-Za-z/])/g, "&lt;");
+        visible ||= token.raw.trim() !== "";
+        continue;
+      }
+      if (NOT_TEXT.has(token.name) || NOT_CONVERTIBLE.has(token.name)) {
+        if (token.kind === "open" && NOT_CONVERTIBLE.has(token.name)) ctx.inline.dropped.push(token.name);
+        if (token.kind === "open" && tokens[i + 1]?.kind === "close") i++;
+        continue;
+      }
+      if (isPageBreakTag(token)) {
+        html += fill([{ type: "pageBreak" }]);
+        visible = true;
+        if (token.name === "br" || token.name === "hr") continue;
+      }
+      if (token.kind === "open" && token.name === "img") {
+        if (!token.attrs["src"]) continue;
+        images.push(token);
+      }
+      visible ||= token.name === "img" || token.name === "hr";
+      html += rewriteTag(token);
+    }
+  }
+  if (!visible) return [];
+
+  const { document, diagnostics } = parseHtmlDocument(html, { path: "embedded.html" });
+  const root = document.body as unknown as AnyNode;
+  const found: AnyNode[] = [];
+  visit(root, (n) => {
+    if (n.type === "image") found.push(n);
+  });
+  if (found.length === images.length) found.forEach((image, i) => Object.assign(image, { ...imageSize(images[i]!.attrs), ...pick(image, "widthPx", "heightPx") }));
+
+  const filled = new Set<number>();
+  const blocks = adopt(root, slots, filled);
+  if (filled.size !== slots.length) {
+    // The HTML has no place for a block where the author put one. Keep everything, in order.
+    if (parts.length > 1) return parts.flatMap((part) => (part.type === "html" ? convertHtml([part], ctx) : convertFlow([part], ctx)));
+    slots.forEach((nodes, i) => {
+      if (!filled.has(i)) blocks.push(...nodes);
+    });
+  }
+  for (const d of diagnostics.all()) if (d.severity !== "info") ctx.diagnostics.add(d);
+  ctx.htmlBlocks++;
+  return blocks;
+}
+
+function pick(node: AnyNode, ...keys: string[]): Record<string, unknown> {
+  return Object.fromEntries(keys.filter((k) => node[k] !== undefined).map((k) => [k, node[k]]));
+}
+
+/** Spells a few elements as ones every HTML reader agrees on. */
+function rewriteTag(token: HtmlToken): string {
+  const closing = token.kind === "close";
+  switch (token.name) {
+    case "summary": return closing ? "</strong></p>" : "<p><strong>";
+    case "details": case "center": return closing ? "</div>" : "<div>";
+    case "kbd": case "samp": case "tt": return closing ? "</code>" : "<code>";
+    case "ins": return closing ? "</u>" : "<u>";
+    case "var": case "cite": case "dfn": return closing ? "</em>" : "<em>";
+    case "picture": case "source": case "input": case "label": case "button": return "";
+    default: return token.raw;
+  }
+}
+
+const PHRASING_PARENT = new Set([
+  "paragraph", "heading", "emphasis", "strong", "delete", "link", "underline", "highlight", "subscript", "superscript",
+  "smallCaps", "caption", "descriptionTerm", "crossReference", "insertion", "deletion",
+]);
+const PHRASING = new Set([
+  "text", "emphasis", "strong", "delete", "inlineCode", "break", "link", "image", "underline", "highlight", "subscript",
+  "superscript", "smallCaps", "inlineMath", "footnoteReference", "crossReference", "insertion", "deletion",
 ]);
 
-/**
- * Converts one mdast node, expanding a recoverable HTML block into IR.
- *
- * Real-world Markdown carries HTML for everything Markdown cannot say, and treating
- * it as an opaque string is a silent content loss: the text is not searchable, the
- * table has no cells, and a DOCX renderer emits the markup as literal prose. Where
- * the HTML adapter can read the block, reading it is strictly better.
- */
-function convertNodes(
-  node: AnyNode,
-  diagnostics: DiagnosticBag,
-  positions: Map<AnyNode, MarkdownPosition>,
-): AnyNode[] {
-  if (node.type !== "html") return [convert(node, diagnostics, positions)];
+/** Takes a tree the HTML reader made into this document: slots filled, loose text in paragraphs. */
+function adopt(parent: AnyNode, slots: AnyNode[][], filled: Set<number>): AnyNode[] {
+  const inPhrasing = PHRASING_PARENT.has(parent.type);
+  const out: AnyNode[] = [];
+  let loose: AnyNode[] = [];
+  const flush = (): void => {
+    const children = trimAroundBreaks(mergeText(loose));
+    loose = [];
+    if (!children.every(isBlank)) out.push({ type: "paragraph", children });
+  };
+  const takeSlots = (text: string): AnyNode[] | undefined => {
+    if (!SLOTS.test(text)) return undefined;
+    const indexes = [...text.matchAll(/\ue000(\d+)\ue001/g)].map((m) => Number(m[1]));
+    const nodes = indexes.flatMap((i) => slots[i] ?? []);
+    if (inPhrasing && !nodes.every((n) => n.type === "paragraph")) return [];
+    for (const i of indexes) filled.add(i);
+    return inPhrasing ? nodes.flatMap((n, i): AnyNode[] => [...(i > 0 ? [{ type: "break" }] : []), ...(n.children ?? [])]) : nodes;
+  };
 
-  const raw = typeof node["value"] === "string" ? node["value"] : "";
-  const tag = balancedBlockTag(raw);
-  if (tag === undefined) return [convert(node, diagnostics, positions)];
+  for (const child of parent.children ?? []) {
+    const { id: _id, contentHash: _hash, ...node } = child as AnyNode & { id?: unknown; contentHash?: unknown };
+    const taken = node.type === "text" || node.type === "paragraph" ? takeSlots(textContent(node as AnyNode)) : undefined;
+    if (taken) {
+      if (inPhrasing) loose.push(...taken);
+      else {
+        flush();
+        out.push(...taken);
+      }
+      continue;
+    }
+    if (Array.isArray(node.children)) node.children = adopt(node as AnyNode, slots, filled);
+    let adopted = node as AnyNode;
+    if (node.type === "crossReference") adopted = { type: "link", url: `#${String(node["targetKey"] ?? "")}`, children: node.children ?? [] };
+    if (node.type === "insertion") adopted = { type: "underline", children: node.children ?? [] };
+    if (node.type === "deletion") adopted = { type: "delete", children: node.children ?? [] };
+    if (node.type === "unknown") adopted = { type: "text", value: String(node["raw"] ?? "") };
 
-  const { document: parsed, diagnostics: nested } = parseHtmlDocument(raw, {
-    path: "embedded.html",
-  });
-  const recovered = (parsed.body as unknown as AnyNode).children as AnyNode[] | undefined;
-  if (!recovered || recovered.length === 0) return [convert(node, diagnostics, positions)];
-
-  diagnostics.merge(nested);
-  diagnostics.info(
-    DiagnosticCode.MD_EMBEDDED_HTML_RECOVERED,
-    `Embedded <${tag}> block parsed as structure rather than kept as raw HTML, so its ` +
-      `content is in the IR. Nothing was lost; a Markdown renderer writes it back out.`,
-  );
-  for (const r of recovered) recordPosition(node, r, positions);
-  return recovered;
-}
-
-/**
- * Returns the tag name if the string is exactly one balanced recoverable block.
- *
- * The balance check is what keeps this safe. A CommonMark HTML block ends at a blank
- * line, so `<div>\n\ntext\n\n</div>` reaches mdast as *three* nodes — an opening tag,
- * a paragraph, a closing tag. Parsing a fragment that only opens a tag would swallow
- * the rest of the document into it, so anything that does not open and close within
- * the one node is left exactly as it is today.
- */
-function balancedBlockTag(raw: string): string | undefined {
-  const html = raw.trim();
-  const open = /^<([a-zA-Z][a-zA-Z0-9]*)(?=[\s/>])/.exec(html);
-  if (!open) return undefined;
-  const tag = open[1]!.toLowerCase();
-  if (!RECOVERABLE_HTML_BLOCKS.has(tag)) return undefined;
-  if (!new RegExp(`</${tag}\\s*>$`, "i").test(html)) return undefined;
-
-  // One block, not several siblings: `<ul>…</ul><ul>…</ul>` would pass the ends-with
-  // test while the first tag closes early, so require the opening tag to be the only
-  // unclosed one until the very end.
-  let depth = 0;
-  const tagPattern = new RegExp(`<(/?)${tag}(?=[\\s/>])[^>]*>`, "gi");
-  for (let m = tagPattern.exec(html); m !== null; m = tagPattern.exec(html)) {
-    depth += m[1] === "/" ? -1 : 1;
-    if (depth === 0 && tagPattern.lastIndex !== html.length) return undefined;
+    if (PHRASING.has(adopted.type)) loose.push(adopted);
+    else if (inPhrasing) {
+      // `<a><h3>...</h3></a>`: a link holds words, so the heading in it can only be a line of them.
+      const words = (adopted.children ?? []).every((c) => PHRASING.has(c.type)) && adopted.children?.length ? adopted.children : [{ type: "text", value: textContent(adopted) }];
+      loose.push(...(loose.every(isBlank) ? [] : [{ type: "break" } as AnyNode]), ...words);
+    } else {
+      flush();
+      if (adopted.type === "paragraph" && (adopted.children ?? []).every(isBlank)) continue;
+      out.push(adopted);
+    }
   }
-  return depth === 0 ? tag : undefined;
+  if (inPhrasing) return trimAroundBreaks(mergeText(loose));
+  if (parent.type === "tableCell") {
+    // A simple cell holds its text directly, which is also what a pipe table produces.
+    if (out.length === 0) {
+      const inline = trimAroundBreaks(mergeText(loose));
+      return inline.length > 0 ? inline : [{ type: "paragraph", children: [] }];
+    }
+  }
+  flush();
+  return out;
+}
+
+// ------------------------------------------------------------------------------- checks
+
+/** Drops repeated notes, and says which notes nobody can reach. */
+function checkFootnotes(body: AnyNode, diagnostics: DiagnosticBag): AnyNode[] {
+  const definitions = new Map<string, AnyNode>();
+  const repeated = new Set<AnyNode>();
+  visit(body, (n) => {
+    if (n.type !== "footnoteDefinition") return;
+    const id = String(n["identifier"]);
+    if (definitions.has(id)) repeated.add(n);
+    else definitions.set(id, n);
+  });
+  if (definitions.size === 0) return body.children ?? [];
+
+  const cited = new Set<string>();
+  const follow = (node: AnyNode): void => {
+    if (node.type === "footnoteReference") {
+      const id = String(node["identifier"]);
+      if (cited.has(id)) return;
+      cited.add(id);
+      for (const c of definitions.get(id)?.children ?? []) follow(c);
+    }
+    for (const c of node.children ?? []) if (c.type !== "footnoteDefinition") follow(c);
+  };
+  follow(body);
+
+  const label = (n: AnyNode): string => String(n["label"] ?? n["identifier"]);
+  for (const [id, n] of definitions) {
+    if (cited.has(id)) continue;
+    diagnostics.degraded(
+      DiagnosticCode.MD_FOOTNOTE_UNUSED,
+      "footnote",
+      `The footnote [^${label(n)}] is written but nothing in the text cites it, so it has no place in the document. ` +
+        `Add [^${label(n)}] where it belongs, or remove it.`,
+    );
+  }
+  for (const n of repeated) {
+    diagnostics.degraded(
+      DiagnosticCode.MD_FOOTNOTE_UNUSED,
+      "footnote",
+      `The footnote [^${label(n)}] is written twice. Only the first one was used; give the second a different name.`,
+    );
+  }
+  return (body.children ?? []).filter((n) => !repeated.has(n));
+}
+
+const TERMINAL_CODE = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)|[@-Z\\-_])/g;
+const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
+
+function removeControlCharacters(body: AnyNode, diagnostics: DiagnosticBag): void {
+  let removed = 0;
+  const strip = (match: string): string => {
+    removed += 1;
+    // A form feed or vertical tab separated two words.
+    return match === "\f" || match === "\v" ? " " : "";
+  };
+  visit(body, (n) => {
+    for (const key of ["value", "alt", "title", "url"]) {
+      const value = n[key];
+      if (typeof value === "string") n[key] = value.replace(TERMINAL_CODE, strip).replace(CONTROL, strip);
+    }
+  });
+  if (removed === 0) return;
+  diagnostics.degraded(
+    DiagnosticCode.INPUT_CONTROL_CHARACTERS,
+    "control characters",
+    `Removed ${removed} invisible control character(s), such as the colour codes in copied terminal output. ` +
+      `Documents cannot hold them, and Word refuses a file that does.`,
+  );
+}
+
+function report(ctx: Context, unclosedMath: number[]): void {
+  const { diagnostics, inline } = ctx;
+  for (const line of unclosedMath) {
+    diagnostics.info(
+      DiagnosticCode.MD_UNCLOSED_MATH,
+      `An equation opens on line ${line} and is never closed, so it was kept as ordinary text. Add the closing ` +
+        `delimiter if it is meant to be an equation.`,
+    );
+  }
+  if (ctx.htmlBlocks > 0) {
+    diagnostics.info(DiagnosticCode.MD_EMBEDDED_HTML_RECOVERED, `Read ${ctx.htmlBlocks} block(s) of HTML in the Markdown and converted what they show.`);
+  }
+  const names = (list: string[]): string => [...new Set(list)].sort().map((n) => `<${n}>`).join(", ");
+  if (inline.unpaired.length > 0) {
+    diagnostics.info(
+      DiagnosticCode.MD_HTML_UNSUPPORTED,
+      `Ignored HTML tags with no matching partner: ${names(inline.unpaired)}. The text around them was kept.`,
+    );
+  }
+  if (inline.dropped.length > 0) {
+    diagnostics.lost(
+      DiagnosticCode.MD_HTML_UNSUPPORTED,
+      "html",
+      `Left out ${inline.dropped.length} embedded item(s) that a document cannot hold: ${names(inline.dropped)}.`,
+    );
+  }
+  if (inline.comments > 0) {
+    diagnostics.info(DiagnosticCode.MD_HTML_UNSUPPORTED, `Left out ${inline.comments} hidden HTML comment(s). They are not part of what a reader sees.`);
+  }
+  const missing = new Set<string>();
+  for (const m of ctx.source.replace(/```[\s\S]*?```|`[^`\n]*`/g, "").matchAll(/(?<![\w\])\\!])!?\[[^\[\]\n]+\]\[([^\[\]\n]+)\]/g)) {
+    const label = m[1]!;
+    if (!/^\d+$/.test(label) && !ctx.definitions.has(label.toLowerCase().replace(/\s+/g, " ").trim())) missing.add(label);
+  }
+  for (const label of missing) {
+    diagnostics.info(
+      DiagnosticCode.MD_UNRESOLVED_REFERENCE,
+      `A link or picture refers to [${label}], but the file gives no address for it, so it was kept as text.`,
+    );
+  }
 }
 
 /**
- * Copies mdast's source position onto the IR node's entry in the position map.
+ * Remembers where in the file a node came from.
  *
- * The position is *not* copied onto the node itself: `position` is excluded from
- * node ids by construction (ADR-0014), but carrying it would still bloat the IR and
- * make every `.mfir.json` diff noisy with coordinates nobody reads. The side table
- * keeps the information available without putting it in the tree.
+ * In a side table rather than on the node: carrying positions would make every `.mfir.json` diff
+ * noisy with coordinates nobody reads.
  */
-function recordPosition(
-  source: AnyNode,
-  target: AnyNode,
-  positions: Map<AnyNode, MarkdownPosition>,
-): void {
-  const pos = source["position"] as
-    | { start?: { line?: number; column?: number; offset?: number } }
-    | undefined;
-  const start = pos?.start;
-  if (!start || typeof start.line !== "number") return;
-  positions.set(target, {
-    line: start.line,
-    column: start.column ?? 1,
-    offset: start.offset ?? 0,
-  });
+function record(source: AnyNode, target: AnyNode, ctx: Context): void {
+  const start = (source["position"] as { start?: Partial<Position> } | undefined)?.start;
+  if (typeof start?.line !== "number") return;
+  ctx.positions.set(target, { line: start.line, column: start.column ?? 1, offset: start.offset ?? 0 });
 }
 
-/** A4: every node gets provenance, with a real line and column where mdast gave one. */
-function attachProvenance(
-  doc: MarkForgeDocument,
-  sourceId: string,
-  positions: Map<AnyNode, MarkdownPosition>,
-): void {
+/** A4: every node gets provenance. One made during conversion points at the block it is in. */
+function attachProvenance(doc: MarkForgeDocument, sourceId: string, positions: Map<AnyNode, Position>): void {
   const provenance: Record<string, Provenance> = {};
-  visit(doc.body as unknown as AnyNode, (n) => {
-    if (typeof n.id !== "string") return;
-    // Nodes created by normalisation (a merged text run, say) have no source
-    // position of their own. They fall back to the start of the file rather than
-    // being left without provenance: rule A4 requires an entry to exist, and a
-    // weak-but-true locator beats making provenance optional in practice.
-    const pos = positions.get(n) ?? { line: 1, column: 1, offset: 0 };
-    provenance[n.id] = {
-      sourceId,
-      producedBy: ADAPTER,
-      locator: { kind: "markdown", ...pos },
-    };
-  });
+  const walk = (node: AnyNode, inherited: Position): void => {
+    const position = positions.get(node) ?? inherited;
+    if (typeof node.id === "string") {
+      provenance[node.id] = { sourceId, producedBy: ADAPTER, locator: { kind: "markdown", ...position } };
+    }
+    for (const c of node.children ?? []) walk(c, position);
+  };
+  walk(doc.body as unknown as AnyNode, { line: 1, column: 1, offset: 0 });
   doc.provenance = provenance;
 }
+
+export { cleanAssistantText } from "./clean.js";
+export { decodeText } from "./encoding.js";
+export { parseMdast, type MdastParse } from "./syntax.js";
