@@ -81,6 +81,16 @@ const EXCEPTIONS = [
     missing: "producer",
     why: "SPEC §2.3 states it is produced by `infer` only, never by an adapter, as an optional grouping layer for agentify §10 and TOC generation. An adapter producing one would be the defect.",
   },
+  ...["definition", "linkReference", "imageReference"].map((type) => ({
+    type,
+    missing: "producer",
+    why: "The Markdown reader resolves references to links and images, because a renderer handed a reference had no address for it and lost the link. The types stay legal so a caller can build a document that uses them.",
+  })),
+  {
+    type: "html",
+    missing: "producer",
+    why: "Readers turn HTML into the nodes it stands for, because, passed on as a string it was dropped by the Word writer, text included. The type stays legal for a caller that wants to place HTML in HTML or Markdown output.",
+  },
   /*
    * `unknown` was exempted here on its first draft, on the reasoning that a renderer with a
    * `case` for it would be claiming it can express a construct the IR could not model. The

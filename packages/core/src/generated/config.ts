@@ -38,8 +38,7 @@ export interface MarkForgeConfig {
     /**
      * Flavour presets are data, not code (docs/SPEC.md section 4.1).
      */
-    flavor?:
-      "commonmark" | "gfm" | "mdx" | "docusaurus" | "mkdocs-material" | "obsidian" | "pandoc";
+    flavor?: "gfm" | "commonmark" | "obsidian";
     headings?: "atx" | "setext";
     bullet?: "-" | "*" | "+";
     emphasis?: "_" | "*";

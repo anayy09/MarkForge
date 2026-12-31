@@ -1,36 +1,26 @@
 #!/usr/bin/env node
 /**
- * Seven flavour presets, one construct-dense document, seven byte-distinct renders.
+ * Each flavour preset renders one construct-dense document differently, and what a flavour
+ * cannot express is said rather than dropped.
  *
  * **Enforces ADR-0021.** Named here because `check-adr-enforcement.mjs` requires the check and
- * the decision to reference each other: an ADR naming a file that merely exists is a claim
- * about a filename resolving, not about enforcement, which is the shape ADR-0012 was caught in.
+ * the decision to reference each other.
  *
  * ## Why the gate is distinctness rather than coverage
  *
- * `markdown.flavor` was in the config schema from Phase 0, enumerating seven values, and read
- * by nothing: `flavor: "commonmark"` produced GFM. The obvious way to "close" §2.13 would have
- * been seven fixtures — one per flavour — which would have passed while every one of them
- * round-tripped identically, because the setting did nothing. Seven files agreeing is
- * indistinguishable from seven files being ignored.
+ * `markdown.flavor` was once in the config schema, enumerating seven values, and read by
+ * nothing. One fixture per flavour would have passed while every one of them rendered the same,
+ * because files agreeing is indistinguishable from files being ignored. So the gate is the
+ * *difference*: a preset that ties with another is a duplicate name, and is struck.
  *
- * So the gate is the *difference*: render one document through all seven presets and require
- * seven distinct byte strings. **A preset that ties with another is not shipped** — it is a
- * duplicate name implying a distinction that does not exist, and it is struck rather than
- * quietly kept.
- *
- * The probe carries a footnote, display and inline math, an admonition, a table, and front
- * matter, because that set is what separates the seven: CommonMark has no table or footnote
- * syntax, MDX cannot take raw HTML, and admonitions differ across Docusaurus (`:::note`),
- * MkDocs (`!!! note`), Obsidian (`> [!note]`), and Pandoc (a fenced div).
+ * The probe carries front matter, a footnote, maths, an alert, a table, a task list, struck and
+ * highlighted text, a wikilink and an embed, because that set is what separates the presets.
  *
  * ## The second reason this fixture exists
  *
- * CommonMark genuinely **cannot** express a footnote. Every other no-silent-loss check in this
- * repository runs against a target that can hold the construct and merely renders it
- * differently; this is the first that runs against one that cannot. Section 2 asserts the
- * diagnostic, not only the bytes — a render that quietly dropped `[^1]` would still produce
- * distinct output and pass section 1 on its own.
+ * CommonMark genuinely cannot hold most of those. Every other no-silent-loss check runs against
+ * a target that can, so section 2 asserts the diagnostics and the retained text, not only the
+ * bytes: a render that quietly dropped `[^1]` would still be distinct.
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -58,11 +48,13 @@ const doc = parseMarkdown(source, { path: PROBE }).document;
 const ids = Object.keys(FLAVORS).sort();
 const renders = new Map();
 
-// ------------------------------------------------------------------ 1. seven distinct renders
+// ------------------------------------------------------------------ 1. distinct renders
 !JSON_OUT && console.log("\n1. Every preset renders the probe differently");
 {
-  if (ids.length === 7) ok(`${ids.length} presets declared (SPEC §4.1 names seven)`);
-  else fail(`${ids.length} presets declared; SPEC §4.1 names seven`);
+  const declared = JSON.parse(readFileSync(join(REPO, "schema/markforge.config.v0.schema.json"), "utf8"))
+    .properties.markdown.properties.flavor.enum;
+  if (JSON.stringify([...declared].sort()) === JSON.stringify(ids)) ok(`${ids.length} presets, the same ones the config schema offers`);
+  else fail(`the config schema offers ${declared.join(", ")} and the presets are ${ids.join(", ")}`);
 
   for (const id of ids) {
     const { markdown } = renderMarkdown(doc, { flavor: id });
@@ -87,7 +79,7 @@ const renders = new Map();
   if (byOutput.size === ids.length) ok(`${byOutput.size} distinct render(s) from ${ids.length} preset(s)`);
 
   // Vacuity: a probe that exercised nothing would render identically everywhere and the loop
-  // above would report one group of seven — caught, but for the wrong reason. A probe that
+  // above would report one group of all of them — caught, but for the wrong reason. A probe that
   // rendered to almost nothing would also be useless.
   const shortest = Math.min(...[...renders.values()].map((m) => m.length));
   if (shortest > 200) ok(`the shortest render is ${shortest} bytes, so the probe carries real content`);
@@ -120,6 +112,16 @@ const renders = new Map();
     fail("the footnote's text is absent from the CommonMark output — that is a drop, not a degradation");
   }
 
+  // What it has no syntax for must not appear in that syntax, and must be mentioned.
+  for (const [what, syntax] of [["pipe table", /^\| /m], ["maths", /\$[^\n]*\$/], ["alert", /\[!NOTE\]/i], ["strikethrough", /~~/], ["task box", /\[[ x]\] /]]) {
+    if (!syntax.test(markdown)) ok(`no ${what} syntax is written into CommonMark`);
+    else fail(`CommonMark output contains ${what} syntax, which its readers show as characters`);
+  }
+  for (const code of ["MF-RENDER-0004", "MF-RENDER-0007", "MF-RENDER-0008"]) {
+    if (all.some((d) => d.code === code)) ok(`CommonMark output is explained by ${code}`);
+    else fail(`CommonMark output has no ${code} diagnostic`);
+  }
+
   // And the shape that would be *invalid* rather than degraded.
   if (!markdown.includes("[^1]")) ok("no dangling [^1] marker is emitted into a flavour that cannot resolve it");
   else fail("CommonMark output contains [^1], which a CommonMark reader shows literally with no definition");
@@ -132,13 +134,18 @@ const renders = new Map();
   else fail(`GFM reported ${gfmReported.length} footnote diagnostic(s) for a construct it can express`);
 }
 
-// ------------------------------------------------------------------ 3. negative control
-!JSON_OUT && console.log("\n3. Negative control — the comparison must be able to fail");
+// ------------------------------------------------------------------ 3. what must survive
+!JSON_OUT && console.log("\n3. Obsidian's own syntax survives");
+for (const kept of ["[[Retention schedule]]", "![[seal.png]]", "> [!note]"]) {
+  if (renders.get("obsidian").includes(kept)) ok(`${kept} is written as the author wrote it`);
+  else fail(`the Obsidian render has lost or escaped ${kept}`);
+}
+
+// ------------------------------------------------------------------ 4. negative control
+!JSON_OUT && console.log("\n4. Negative control — the comparison must be able to fail");
 {
-  const a = renders.get("docusaurus");
-  const b = renders.get("mkdocs-material");
-  if (a !== b) ok("two presets with different admonition syntax produce different bytes");
-  else fail("negative control: docusaurus and mkdocs-material rendered identically");
+  if (renders.get("gfm") !== renders.get("obsidian")) ok("two presets with different alert syntax produce different bytes");
+  else fail("negative control: gfm and obsidian rendered identically");
 
   // Two renders of the *same* preset must agree, or "distinct" would be measuring
   // nondeterminism rather than flavour.
@@ -147,7 +154,7 @@ const renders = new Map();
   else fail("negative control: one preset produced different bytes on two runs");
 
   // An unknown flavour must throw rather than silently falling back to GFM, which is exactly
-  // how the setting spent five phases doing nothing.
+  // how the setting once did nothing.
   let threw = false;
   try {
     renderMarkdown(doc, { flavor: "not-a-flavour" });

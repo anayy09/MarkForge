@@ -22,6 +22,35 @@ A single generator, then a **gate**, in a fixed order:
    stringify configuration has drifted — it is never repaired after the fact.
 3. Re-parse and compare trees; a semantic difference is an error, not a warning.
 
+### Amended 2026-12-31: `fmt` edits the source, and the renderer writes only for other formats
+
+`fmt` used to be parse, then `stringify`. That is idempotent and still wrong for a formatter:
+it printed whatever the parser had no node for as something else. On 70 README files it changed
+68, joined every wrapped line, broke `:::note` blocks and definition lists, escaped wikilinks and
+template tags, and stripped the attributes from HTML tables.
+
+`fmt` now parses only to learn where the blocks are, and makes small edits to the author's text:
+spaces at line ends that are not line breaks, runs of blank lines, a missing blank line between
+blocks, table padding, spaces after `#`, and the final newline. Everything else stays byte for
+byte. The result is parsed again and compared with the original, and an edit that would change
+the document is left out, so "does not change the document" is checked on every run and not only
+in tests. Converting Markdown to Markdown with no options gives the same result.
+
+Measured on 368 files (every README and changelog under `node_modules/.pnpm`, plus this
+repository's own): 107 changed, none rendered differently in micromark, and a second pass changed
+nothing. The changed files were also compared in Pandoc, with no difference.
+
+`stringify` remains the only author of Markdown written for a document that came from Word, HTML
+or another format, and steps 1 to 3 above are about that. Two of its rules changed:
+
+- **An escape is kept only if removing it changes how the block parses.** The library escapes by
+  pattern, which is where `snake\_case` and `AT\&T` came from.
+- **A rule is `---`,** except on the first line, where it would open front matter, and inside a
+  list, where it could turn the line above into a heading. Those are `***`.
+
+The lint gate therefore reads the renderer's output. Linting what `fmt` leaves would lint the
+author's style.
+
 ### Amended 2026-07-31: the autofix loop is gone
 
 This decision originally read *"`markdownlint` autofix applied to a fixed point, with
@@ -37,9 +66,9 @@ follows from `stringify` being a pure function of the tree. There is no loop, so
 cap, so there is nothing to oscillate and nothing to detect.
 
 **Measured before adopting it** (`scripts/check-markdown-lint.mjs`): 41 rendered files,
-**zero violations**, no autofix pass. Seven rules are disabled, and every one conflicts with
+**zero violations**, no autofix pass. Eight rules are disabled, and every one conflicts with
 a decision recorded elsewhere rather than being a rule the configuration could not meet:
-`MD013` line length (ADR-0006's own no-reflow rule, below), `MD024`/`MD025`/`MD041` (all
+`MD013` line length (ADR-0006's own no-reflow rule, below), `MD024`/`MD025`/`MD036`/`MD041` (all
 properties of the *source* document, which a formatter may not rewrite), `MD033` inline HTML
 (required by SPEC §4.1's table degradation policy), `MD040` fenced-code language (a
 formatter cannot invent one), and `MD029` (below).
@@ -60,8 +89,7 @@ The cost of being wrong here is small and symmetric: if a flavour preset is ever
 rule set stringify genuinely cannot satisfy, the gate fails loudly and the autofix pass can
 come back for that preset. That is a better failure than a silent 9th iteration.
 
-Flavour presets are data: CommonMark, GFM, MDX, Docusaurus, MkDocs Material, Obsidian,
-Pandoc. A preset declares available syntax (footnote form, math delimiters, admonition
+Flavour presets are data: GFM, CommonMark and Obsidian (ADR-0021). A preset declares available syntax (footnote form, math delimiters, admonition
 syntax, table style, front-matter language) plus a `remark-stringify` option set. No flavour
 logic lives in code.
 
@@ -107,8 +135,8 @@ determinism. Better to fail loudly with the oscillating rule named.
 
 - `markforge fmt` is a standalone product with a real guarantee, which brief §5.4 correctly
   identifies as valuable on its own.
-- Flavour support is a data contribution, so adding MkDocs or Obsidian support does not
-  require touching the renderer.
+- Flavour support is a data contribution, so adding a flavour that spells things in a way the
+  renderer already knows does not require touching it.
 - A construct expressible in the IR but not in the target flavour (tracked changes in
   CommonMark, multi-row table headers in GFM) produces a lossy diagnostic per renderer rule
   R3, so degradation is reported rather than silent.

@@ -5,9 +5,12 @@
 // guard. The reviewer asked whether the iteration was avoidable by construction, and it
 // is: two tools that can disagree about emphasis markers, list bullets, and line wrapping
 // can each undo the other, which is what made a fixed point uncertain in the first place.
-// Configuring `remark-stringify` so its output already satisfies the rule set, and then
+// Configuring the serializer so its output already satisfies the rule set, and then
 // checking rather than fixing, gets idempotency from `stringify` being a pure function of
 // the tree — no loop, no cap, no oscillation to detect.
+//
+// The input is what `renderMarkdown` writes, not what `fmt` leaves behind: `fmt` keeps the
+// author's own style, so linting its output would lint the author.
 //
 // A violation here is therefore a **build failure meaning the stringify configuration has
 // drifted**, not something to patch after the fact.
@@ -17,7 +20,8 @@ import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { lint } from "markdownlint/sync";
-import { formatMarkdownSync } from "../packages/core/dist/index.js";
+import { parseMarkdown } from "../packages/adapters-md/dist/index.js";
+import { renderMarkdown } from "../packages/render-md/dist/index.js";
 
 const REPO = fileURLToPath(new URL("..", import.meta.url));
 
@@ -40,6 +44,8 @@ const CONFIG = {
   // Likewise multiple top-level headings: some source documents genuinely have them, and
   // inventing a hierarchy to satisfy a linter would be inference, not formatting.
   MD025: false,
+  // Bold text on a line of its own is the source's too. Turning it into a heading is inference.
+  MD036: false,
   // Inline HTML is how §4.1's table degradation policy preserves merged cells and block
   // content. Banning it would forbid the thing that prevents silent loss.
   MD033: false,
@@ -72,7 +78,7 @@ const strings = {};
 const renderFailures = [];
 for (const path of sources) {
   try {
-    strings[relative(REPO, path)] = formatMarkdownSync(readFileSync(path, "utf8")).markdown;
+    strings[relative(REPO, path)] = renderMarkdown(parseMarkdown(readFileSync(path, "utf8")).document).markdown;
   } catch (error) {
     renderFailures.push(`${relative(REPO, path)}: ${error.message}`);
   }

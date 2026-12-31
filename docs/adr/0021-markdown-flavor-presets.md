@@ -5,6 +5,33 @@
 - Relates to: `SPEC.md` §4.1, brief §5.4; `CORPUS.md` §2.13
 - Enforced by: scripts/check-flavor-distinctness.mjs
 
+## Amended 2026-12-31: three presets, not seven
+
+`mdx`, `docusaurus`, `mkdocs-material` and `pandoc` are removed. `gfm`, `commonmark` and
+`obsidian` stay.
+
+The gate below asked whether the presets differ from each other. It never asked whether the tool
+a preset is named after accepts the file, and for MDX, Docusaurus and MkDocs it did not: raw HTML
+that MDX rejects, admonition bodies flattened to text so a list lost its markers. A name in the
+list is a promise about someone else's parser, and nobody here was checking the promise. Removing
+an option from a published schema is a breaking change, which is the reason given below for not
+striking them. Producing files that do not build is the worse break.
+
+People with such files are served by `fmt`, which now leaves alone what it does not know
+(ADR-0006).
+
+Three more things changed with it:
+
+- What CommonMark cannot express is written in a form it can, and always reported: `<del>` for
+  strikethrough, the characters ☐ and ☑ for task boxes, HTML for tables, code for equations and
+  front matter, a labelled quote for an alert. The gate checks that none of the missing syntax is
+  in the output.
+- GitHub has five alert kinds and no titles. A custom kind becomes the closest of the five, with
+  its title in bold as the first line. Obsidian keeps the kind and the title.
+- An alert's marker shares a paragraph with its text, which is how both tools document it.
+
+The rest of this record is as written in August, when there were seven.
+
 ## Context
 
 `SPEC.md` §4.1 states, in the present tense, that flavour presets are **data**: CommonMark,
