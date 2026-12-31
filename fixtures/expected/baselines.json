@@ -137,9 +137,9 @@
     {
       "fixture": "clean-report",
       "loop": "md->pdf->md",
-      "structural": 0.5789,
-      "textSensitive": 0.9558,
-      "textInsensitive": 0.9933,
+      "structural": 0.6034,
+      "textSensitive": 0.9612,
+      "textInsensitive": 0.9967,
       "tableF1": 0,
       "tableContentF1": 0,
       "spanF1": 0,
@@ -147,7 +147,7 @@
         {
           "nodeType": "text",
           "expected": 32,
-          "actual": 14
+          "actual": 15
         },
         {
           "nodeType": "tableCell",
@@ -160,14 +160,14 @@
           "actual": 0
         },
         {
+          "nodeType": "paragraph",
+          "expected": 9,
+          "actual": 11
+        },
+        {
           "nodeType": "heading",
           "expected": 5,
           "actual": 4
-        },
-        {
-          "nodeType": "paragraph",
-          "expected": 9,
-          "actual": 10
         },
         {
           "nodeType": "strong",
@@ -195,39 +195,13 @@
     {
       "fixture": "flavor-probe",
       "loop": "md->docx->md",
-      "structural": 0.9462,
-      "textSensitive": 0.9972,
+      "structural": 1,
+      "textSensitive": 1,
       "textInsensitive": 1,
       "tableF1": 1,
       "tableContentF1": 1,
-      "spanF1": 0.5,
-      "census": [
-        {
-          "nodeType": "admonition",
-          "expected": 1,
-          "actual": 0
-        },
-        {
-          "nodeType": "inlineMath",
-          "expected": 1,
-          "actual": 0
-        },
-        {
-          "nodeType": "math",
-          "expected": 1,
-          "actual": 0
-        },
-        {
-          "nodeType": "text",
-          "expected": 19,
-          "actual": 18
-        },
-        {
-          "nodeType": "yaml",
-          "expected": 1,
-          "actual": 0
-        }
-      ]
+      "spanF1": 1,
+      "census": []
     },
     {
       "fixture": "flavor-probe",
@@ -243,53 +217,13 @@
     {
       "fixture": "flavor-probe",
       "loop": "md->html->md",
-      "structural": 0.9053,
-      "textSensitive": 0.8691,
-      "textInsensitive": 0.8641,
+      "structural": 0.9924,
+      "textSensitive": 1,
+      "textInsensitive": 1,
       "tableF1": 1,
       "tableContentF1": 1,
-      "spanF1": 0,
+      "spanF1": 1,
       "census": [
-        {
-          "nodeType": "admonition",
-          "expected": 1,
-          "actual": 0
-        },
-        {
-          "nodeType": "crossReference",
-          "expected": 0,
-          "actual": 1
-        },
-        {
-          "nodeType": "footnoteDefinition",
-          "expected": 1,
-          "actual": 0
-        },
-        {
-          "nodeType": "footnoteReference",
-          "expected": 1,
-          "actual": 0
-        },
-        {
-          "nodeType": "inlineMath",
-          "expected": 1,
-          "actual": 0
-        },
-        {
-          "nodeType": "math",
-          "expected": 1,
-          "actual": 0
-        },
-        {
-          "nodeType": "superscript",
-          "expected": 0,
-          "actual": 1
-        },
-        {
-          "nodeType": "text",
-          "expected": 19,
-          "actual": 20
-        },
         {
           "nodeType": "yaml",
           "expected": 1,
@@ -300,22 +234,27 @@
     {
       "fixture": "flavor-probe",
       "loop": "md->pdf->md",
-      "structural": 0.4375,
-      "textSensitive": 0.803,
-      "textInsensitive": 0.8425,
+      "structural": 0.358,
+      "textSensitive": 0.8137,
+      "textInsensitive": 0.869,
       "tableF1": 0,
       "tableContentF1": 0,
       "spanF1": 0,
       "census": [
         {
           "nodeType": "text",
-          "expected": 19,
+          "expected": 27,
           "actual": 7
         },
         {
           "nodeType": "tableCell",
           "expected": 9,
           "actual": 0
+        },
+        {
+          "nodeType": "paragraph",
+          "expected": 9,
+          "actual": 5
         },
         {
           "nodeType": "tableRow",
@@ -328,7 +267,17 @@
           "actual": 0
         },
         {
+          "nodeType": "listItem",
+          "expected": 2,
+          "actual": 0
+        },
+        {
           "nodeType": "admonition",
+          "expected": 1,
+          "actual": 0
+        },
+        {
+          "nodeType": "delete",
           "expected": 1,
           "actual": 0
         },
@@ -348,7 +297,22 @@
           "actual": 0
         },
         {
+          "nodeType": "heading",
+          "expected": 1,
+          "actual": 2
+        },
+        {
+          "nodeType": "highlight",
+          "expected": 1,
+          "actual": 0
+        },
+        {
           "nodeType": "inlineMath",
+          "expected": 1,
+          "actual": 0
+        },
+        {
+          "nodeType": "list",
           "expected": 1,
           "actual": 0
         },
@@ -356,11 +320,6 @@
           "nodeType": "math",
           "expected": 1,
           "actual": 0
-        },
-        {
-          "nodeType": "paragraph",
-          "expected": 5,
-          "actual": 6
         },
         {
           "nodeType": "strong",
@@ -426,8 +385,8 @@
     {
       "fixture": "generated-profile-source",
       "loop": "md->pdf->md",
-      "structural": 0.5846,
-      "textSensitive": 0.9519,
+      "structural": 0.5082,
+      "textSensitive": 0.9418,
       "textInsensitive": 0.9845,
       "tableF1": 0,
       "tableContentF1": 0,
@@ -436,7 +395,7 @@
         {
           "nodeType": "text",
           "expected": 18,
-          "actual": 8
+          "actual": 6
         },
         {
           "nodeType": "tableCell",
@@ -452,6 +411,11 @@
           "nodeType": "listItem",
           "expected": 4,
           "actual": 2
+        },
+        {
+          "nodeType": "paragraph",
+          "expected": 6,
+          "actual": 4
         },
         {
           "nodeType": "emphasis",
@@ -522,7 +486,7 @@
     {
       "fixture": "inline-marks",
       "loop": "md->pdf->md",
-      "structural": 0.325,
+      "structural": 0.35,
       "textSensitive": 0.9615,
       "textInsensitive": 0.9935,
       "tableF1": 1,
@@ -618,9 +582,9 @@
     {
       "fixture": "nested-restarting-lists",
       "loop": "md->pdf->md",
-      "structural": 0.1646,
-      "textSensitive": 0.8458,
-      "textInsensitive": 0.9049,
+      "structural": 0.4792,
+      "textSensitive": 0.8775,
+      "textInsensitive": 0.9253,
       "tableF1": 1,
       "tableContentF1": 1,
       "spanF1": 1,
@@ -628,22 +592,22 @@
         {
           "nodeType": "paragraph",
           "expected": 22,
-          "actual": 2
+          "actual": 7
         },
         {
           "nodeType": "text",
           "expected": 23,
-          "actual": 3
+          "actual": 8
         },
         {
           "nodeType": "listItem",
           "expected": 16,
-          "actual": 0
+          "actual": 5
         },
         {
           "nodeType": "list",
           "expected": 9,
-          "actual": 0
+          "actual": 2
         }
       ]
     },
@@ -692,6 +656,48 @@
       "census": []
     },
     {
+      "fixture": "rtl-arabic",
+      "loop": "md->pdf->md",
+      "structural": 0.7586,
+      "textSensitive": 0.2945,
+      "textInsensitive": 0.3072,
+      "tableF1": 1,
+      "tableContentF1": 1,
+      "spanF1": 0,
+      "census": [
+        {
+          "nodeType": "text",
+          "expected": 15,
+          "actual": 9
+        },
+        {
+          "nodeType": "paragraph",
+          "expected": 8,
+          "actual": 6
+        },
+        {
+          "nodeType": "blockquote",
+          "expected": 1,
+          "actual": 0
+        },
+        {
+          "nodeType": "inlineCode",
+          "expected": 1,
+          "actual": 0
+        },
+        {
+          "nodeType": "link",
+          "expected": 1,
+          "actual": 0
+        },
+        {
+          "nodeType": "strong",
+          "expected": 1,
+          "actual": 0
+        }
+      ]
+    },
+    {
       "fixture": "rtl-hebrew",
       "loop": "md->md",
       "structural": 1,
@@ -738,9 +744,9 @@
     {
       "fixture": "rtl-hebrew",
       "loop": "md->pdf->md",
-      "structural": 0.6154,
-      "textSensitive": 0.3904,
-      "textInsensitive": 0.4107,
+      "structural": 0.56,
+      "textSensitive": 0.3249,
+      "textInsensitive": 0.3457,
       "tableF1": 1,
       "tableContentF1": 1,
       "spanF1": 0,
@@ -748,17 +754,17 @@
         {
           "nodeType": "text",
           "expected": 15,
-          "actual": 8
+          "actual": 7
+        },
+        {
+          "nodeType": "paragraph",
+          "expected": 8,
+          "actual": 4
         },
         {
           "nodeType": "listItem",
           "expected": 3,
           "actual": 0
-        },
-        {
-          "nodeType": "paragraph",
-          "expected": 8,
-          "actual": 5
         },
         {
           "nodeType": "blockquote",
@@ -834,7 +840,7 @@
     {
       "fixture": "scanned-source",
       "loop": "md->pdf->md",
-      "structural": 0.8974,
+      "structural": 0.9103,
       "textSensitive": 0.9981,
       "textInsensitive": 0.9988,
       "tableF1": 1,
@@ -900,8 +906,8 @@
     {
       "fixture": "tables",
       "loop": "md->pdf->md",
-      "structural": 0.3625,
-      "textSensitive": 0.8238,
+      "structural": 0.2,
+      "textSensitive": 0.7762,
       "textInsensitive": 0.9894,
       "tableF1": 0,
       "tableContentF1": 0,
@@ -915,17 +921,12 @@
         {
           "nodeType": "text",
           "expected": 23,
-          "actual": 8
+          "actual": 3
         },
         {
           "nodeType": "tableRow",
           "expected": 9,
           "actual": 0
-        },
-        {
-          "nodeType": "paragraph",
-          "expected": 3,
-          "actual": 7
         },
         {
           "nodeType": "table",
@@ -941,6 +942,11 @@
           "nodeType": "link",
           "expected": 1,
           "actual": 0
+        },
+        {
+          "nodeType": "paragraph",
+          "expected": 3,
+          "actual": 2
         },
         {
           "nodeType": "strong",
@@ -1084,25 +1090,15 @@
     {
       "fixture": "manuscript-endnotes-crossrefs",
       "loop": "docx->md->docx",
-      "structural": 0.9615,
-      "textSensitive": 0.6591,
-      "textInsensitive": 0.6552,
+      "structural": 0.9815,
+      "textSensitive": 1,
+      "textInsensitive": 1,
       "tableF1": 1,
       "tableContentF1": 1,
       "spanF1": 1,
       "census": [
         {
           "nodeType": "caption",
-          "expected": 1,
-          "actual": 0
-        },
-        {
-          "nodeType": "code",
-          "expected": 0,
-          "actual": 1
-        },
-        {
-          "nodeType": "equationBlock",
           "expected": 1,
           "actual": 0
         },
@@ -1116,56 +1112,9 @@
     {
       "fixture": "manuscript-endnotes-crossrefs",
       "loop": "docx->html",
-      "structural": 0.8333,
-      "textSensitive": 0.6567,
-      "textInsensitive": 0.6527,
-      "tableF1": 1,
-      "tableContentF1": 1,
-      "spanF1": 0,
-      "census": [
-        {
-          "nodeType": "crossReference",
-          "expected": 0,
-          "actual": 2
-        },
-        {
-          "nodeType": "footnoteDefinition",
-          "expected": 2,
-          "actual": 0
-        },
-        {
-          "nodeType": "footnoteReference",
-          "expected": 2,
-          "actual": 0
-        },
-        {
-          "nodeType": "superscript",
-          "expected": 0,
-          "actual": 2
-        },
-        {
-          "nodeType": "text",
-          "expected": 11,
-          "actual": 13
-        },
-        {
-          "nodeType": "code",
-          "expected": 0,
-          "actual": 1
-        },
-        {
-          "nodeType": "equationBlock",
-          "expected": 1,
-          "actual": 0
-        }
-      ]
-    },
-    {
-      "fixture": "manuscript-footnotes-equations",
-      "loop": "docx->md->docx",
-      "structural": 0.9512,
-      "textSensitive": 0.6793,
-      "textInsensitive": 0.6747,
+      "structural": 0.9815,
+      "textSensitive": 1,
+      "textInsensitive": 1,
       "tableF1": 1,
       "tableContentF1": 1,
       "spanF1": 1,
@@ -1176,12 +1125,24 @@
           "actual": 0
         },
         {
-          "nodeType": "code",
-          "expected": 0,
-          "actual": 1
-        },
+          "nodeType": "paragraph",
+          "expected": 6,
+          "actual": 7
+        }
+      ]
+    },
+    {
+      "fixture": "manuscript-footnotes-equations",
+      "loop": "docx->md->docx",
+      "structural": 0.9884,
+      "textSensitive": 1,
+      "textInsensitive": 1,
+      "tableF1": 1,
+      "tableContentF1": 1,
+      "spanF1": 1,
+      "census": [
         {
-          "nodeType": "equationBlock",
+          "nodeType": "caption",
           "expected": 1,
           "actual": 0
         },
@@ -1189,68 +1150,28 @@
           "nodeType": "paragraph",
           "expected": 8,
           "actual": 9
-        },
-        {
-          "nodeType": "text",
-          "expected": 19,
-          "actual": 18
-        },
-        {
-          "nodeType": "unknown",
-          "expected": 1,
-          "actual": 0
         }
       ]
     },
     {
       "fixture": "manuscript-footnotes-equations",
       "loop": "docx->html",
-      "structural": 0.8235,
-      "textSensitive": 0.7143,
-      "textInsensitive": 0.7125,
+      "structural": 0.9884,
+      "textSensitive": 1,
+      "textInsensitive": 1,
       "tableF1": 1,
       "tableContentF1": 1,
-      "spanF1": 0,
+      "spanF1": 1,
       "census": [
         {
-          "nodeType": "crossReference",
-          "expected": 0,
-          "actual": 3
-        },
-        {
-          "nodeType": "footnoteDefinition",
-          "expected": 3,
-          "actual": 0
-        },
-        {
-          "nodeType": "footnoteReference",
-          "expected": 3,
-          "actual": 0
-        },
-        {
-          "nodeType": "superscript",
-          "expected": 0,
-          "actual": 3
-        },
-        {
-          "nodeType": "text",
-          "expected": 19,
-          "actual": 21
-        },
-        {
-          "nodeType": "code",
-          "expected": 0,
-          "actual": 1
-        },
-        {
-          "nodeType": "equationBlock",
+          "nodeType": "caption",
           "expected": 1,
           "actual": 0
         },
         {
-          "nodeType": "unknown",
-          "expected": 1,
-          "actual": 0
+          "nodeType": "paragraph",
+          "expected": 8,
+          "actual": 9
         }
       ]
     },
@@ -1531,24 +1452,13 @@
     {
       "fixture": "tracked-changes-single-author",
       "loop": "docx->html",
-      "structural": 0.95,
+      "structural": 1,
       "textSensitive": 1,
       "textInsensitive": 1,
       "tableF1": 1,
       "tableContentF1": 1,
-      "spanF1": 0,
-      "census": [
-        {
-          "nodeType": "delete",
-          "expected": 0,
-          "actual": 2
-        },
-        {
-          "nodeType": "deletion",
-          "expected": 2,
-          "actual": 0
-        }
-      ]
+      "spanF1": 1,
+      "census": []
     },
     {
       "fixture": "tracked-changes-two-authors",
@@ -1580,24 +1490,57 @@
     {
       "fixture": "tracked-changes-two-authors",
       "loop": "docx->html",
-      "structural": 0.9655,
+      "structural": 0.9643,
       "textSensitive": 1,
       "textInsensitive": 1,
       "tableF1": 1,
       "tableContentF1": 1,
-      "spanF1": 0,
+      "spanF1": 1,
       "census": [
         {
-          "nodeType": "delete",
-          "expected": 0,
-          "actual": 2
+          "nodeType": "insertion",
+          "expected": 5,
+          "actual": 4
         },
         {
-          "nodeType": "deletion",
-          "expected": 2,
-          "actual": 0
+          "nodeType": "text",
+          "expected": 15,
+          "actual": 14
         }
       ]
+    },
+    {
+      "fixture": "google-docs-clipboard",
+      "loop": "html->html",
+      "structural": 1,
+      "textSensitive": 1,
+      "textInsensitive": 1,
+      "tableF1": 1,
+      "tableContentF1": 1,
+      "spanF1": 1,
+      "census": []
+    },
+    {
+      "fixture": "google-docs-clipboard",
+      "loop": "html->docx->html",
+      "structural": 1,
+      "textSensitive": 1,
+      "textInsensitive": 1,
+      "tableF1": 1,
+      "tableContentF1": 1,
+      "spanF1": 1,
+      "census": []
+    },
+    {
+      "fixture": "google-docs-clipboard",
+      "loop": "html->md->html",
+      "structural": 1,
+      "textSensitive": 1,
+      "textInsensitive": 1,
+      "tableF1": 1,
+      "tableContentF1": 1,
+      "spanF1": 1,
+      "census": []
     },
     {
       "fixture": "semantic-structure",
@@ -1613,8 +1556,8 @@
     {
       "fixture": "semantic-structure",
       "loop": "html->docx->html",
-      "structural": 0.9655,
-      "textSensitive": 0.9506,
+      "structural": 0.9829,
+      "textSensitive": 0.9626,
       "textInsensitive": 0.9634,
       "tableF1": 1,
       "tableContentF1": 1,
@@ -1631,11 +1574,6 @@
           "actual": 0
         },
         {
-          "nodeType": "paragraph",
-          "expected": 11,
-          "actual": 10
-        },
-        {
           "nodeType": "text",
           "expected": 22,
           "actual": 23
@@ -1645,35 +1583,15 @@
     {
       "fixture": "semantic-structure",
       "loop": "html->md->html",
-      "structural": 0.9397,
+      "structural": 0.9829,
       "textSensitive": 1,
       "textInsensitive": 1,
       "tableF1": 1,
       "tableContentF1": 1,
-      "spanF1": 0.8889,
+      "spanF1": 1,
       "census": [
         {
-          "nodeType": "blockquote",
-          "expected": 1,
-          "actual": 2
-        },
-        {
           "nodeType": "caption",
-          "expected": 1,
-          "actual": 0
-        },
-        {
-          "nodeType": "descriptionDetails",
-          "expected": 1,
-          "actual": 0
-        },
-        {
-          "nodeType": "descriptionList",
-          "expected": 1,
-          "actual": 0
-        },
-        {
-          "nodeType": "descriptionTerm",
           "expected": 1,
           "actual": 0
         },
@@ -1686,11 +1604,6 @@
           "nodeType": "paragraph",
           "expected": 11,
           "actual": 12
-        },
-        {
-          "nodeType": "strong",
-          "expected": 1,
-          "actual": 2
         }
       ]
     },
@@ -1726,6 +1639,171 @@
       "tableContentF1": 1,
       "spanF1": 1,
       "census": []
+    },
+    {
+      "fixture": "web-page",
+      "loop": "html->html",
+      "structural": 1,
+      "textSensitive": 1,
+      "textInsensitive": 1,
+      "tableF1": 1,
+      "tableContentF1": 1,
+      "spanF1": 1,
+      "census": []
+    },
+    {
+      "fixture": "web-page",
+      "loop": "html->docx->html",
+      "structural": 0.9891,
+      "textSensitive": 0.9731,
+      "textInsensitive": 0.9723,
+      "tableF1": 1,
+      "tableContentF1": 1,
+      "spanF1": 0.2963,
+      "census": [
+        {
+          "nodeType": "figure",
+          "expected": 2,
+          "actual": 1
+        },
+        {
+          "nodeType": "image",
+          "expected": 1,
+          "actual": 0
+        },
+        {
+          "nodeType": "link",
+          "expected": 2,
+          "actual": 3
+        },
+        {
+          "nodeType": "text",
+          "expected": 59,
+          "actual": 60
+        }
+      ]
+    },
+    {
+      "fixture": "web-page",
+      "loop": "html->md->html",
+      "structural": 0.9854,
+      "textSensitive": 1,
+      "textInsensitive": 1,
+      "tableF1": 1,
+      "tableContentF1": 1,
+      "spanF1": 1,
+      "census": [
+        {
+          "nodeType": "caption",
+          "expected": 2,
+          "actual": 0
+        },
+        {
+          "nodeType": "figure",
+          "expected": 2,
+          "actual": 0
+        },
+        {
+          "nodeType": "paragraph",
+          "expected": 24,
+          "actual": 26
+        }
+      ]
+    },
+    {
+      "fixture": "word-export-filtered",
+      "loop": "html->html",
+      "structural": 1,
+      "textSensitive": 1,
+      "textInsensitive": 1,
+      "tableF1": 1,
+      "tableContentF1": 1,
+      "spanF1": 1,
+      "census": []
+    },
+    {
+      "fixture": "word-export-filtered",
+      "loop": "html->docx->html",
+      "structural": 0.9853,
+      "textSensitive": 0.9335,
+      "textInsensitive": 0.9306,
+      "tableF1": 1,
+      "tableContentF1": 1,
+      "spanF1": 1,
+      "census": [
+        {
+          "nodeType": "image",
+          "expected": 2,
+          "actual": 0
+        }
+      ]
+    },
+    {
+      "fixture": "word-export-filtered",
+      "loop": "html->md->html",
+      "structural": 0.9951,
+      "textSensitive": 1,
+      "textInsensitive": 1,
+      "tableF1": 1,
+      "tableContentF1": 1,
+      "spanF1": 1,
+      "census": [
+        {
+          "nodeType": "pageBreak",
+          "expected": 1,
+          "actual": 0
+        }
+      ]
+    },
+    {
+      "fixture": "word-export",
+      "loop": "html->html",
+      "structural": 1,
+      "textSensitive": 1,
+      "textInsensitive": 1,
+      "tableF1": 1,
+      "tableContentF1": 1,
+      "spanF1": 1,
+      "census": []
+    },
+    {
+      "fixture": "word-export",
+      "loop": "html->docx->html",
+      "structural": 0.9951,
+      "textSensitive": 0.9634,
+      "textInsensitive": 0.9629,
+      "tableF1": 1,
+      "tableContentF1": 1,
+      "spanF1": 1,
+      "census": [
+        {
+          "nodeType": "image",
+          "expected": 1,
+          "actual": 0
+        },
+        {
+          "nodeType": "text",
+          "expected": 40,
+          "actual": 41
+        }
+      ]
+    },
+    {
+      "fixture": "word-export",
+      "loop": "html->md->html",
+      "structural": 0.9951,
+      "textSensitive": 1,
+      "textInsensitive": 1,
+      "tableF1": 1,
+      "tableContentF1": 1,
+      "spanF1": 1,
+      "census": [
+        {
+          "nodeType": "pageBreak",
+          "expected": 1,
+          "actual": 0
+        }
+      ]
     },
     {
       "fixture": "scanned-150dpi-nollm",
