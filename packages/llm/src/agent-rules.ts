@@ -9,9 +9,11 @@
 export interface AgentCaller {
   prompts: { find: AgentPrompt; review: AgentPrompt; harm: AgentPrompt };
   ask(request: AgentRequest): Promise<unknown>;
-  /** What to do about a failure: try the same model once more, go on to the next, or give up. */
-  after(error: unknown): "again" | "next" | "stop";
+  /** What to do about a failure: try the same model again, at most twice, go on to the next, or give up. It may take its time to answer. */
+  after(error: unknown): Next | Promise<Next>;
 }
+
+type Next = "again" | "next" | "stop";
 
 export interface AgentPrompt {
   system: string;
@@ -132,12 +134,19 @@ export interface FindInput {
   already?: readonly string[];
 }
 
+/** A file of ours that is there already: the new lines go into it, so what it says is not said twice. */
+const isOurs = (f: SentFile): boolean => /^(?:[\w@][\w.@-]*\/)*(?:AGENTS|CLAUDE)\.md$/.test(f.path);
+const theirs = (files: readonly SentFile[]): string => {
+  const own = files.filter(isOurs).map((f) => f.path);
+  return own.length === 0 ? "" : `${own.join(" and ")} ${own.length === 1 ? "is" : "are"} there already, and your lines will be added. Leave out everything said there, also in other words, and never give ${own.length === 1 ? "it" : "them"} as the source.\n\n`;
+};
+
 /** The first reading. */
 export async function findRules(caller: AgentCaller, input: FindInput, models = AGENT_MODELS.find): Promise<{ rules: FoundRule[]; model: string }> {
-  const already = input.already?.length ? `Already known, so leave it out unless you can add something to it:\n${listed(input.already)}\n\n` : "";
+  const already = theirs(input.files) + (input.already?.length ? `Already known, so leave it out unless you can add something to it:\n${listed(input.already)}\n\n` : "");
   const ask = (kind: keyof typeof FOCUS) => {
-    const files = input.files.filter((f) => (f.kind ?? "document") === kind);
-    return files.length === 0 ? Promise.resolve({ rules: [], model: "" }) : askForRules(caller, models, files, already, FOCUS[kind]);
+    const files = input.files.filter((f) => (f.kind ?? "document") === kind || isOurs(f));
+    return files.every(isOurs) ? Promise.resolve({ rules: [], model: "" }) : askForRules(caller, models, files, already, FOCUS[kind]);
   };
   const [documents, settings] = await Promise.all([ask("document"), ask("settings")]);
   return { rules: [...documents.rules, ...settings.rules], model: documents.model || settings.model };
@@ -148,7 +157,7 @@ export async function findRules(caller: AgentCaller, input: FindInput, models = 
  * finds about a third of what is there.
  */
 export function findMissed(caller: AgentCaller, input: FindInput & { found: readonly string[] }, models = AGENT_MODELS.find): Promise<{ rules: FoundRule[]; model: string }> {
-  const already = `Already known. Another reader went through these files and made this list:\n${listed([...(input.already ?? []), ...input.found])}\n\n`;
+  const already = `${theirs(input.files)}Already known. Another reader went through these files and made this list:\n${listed([...(input.already ?? []), ...input.found])}\n\n`;
   const focus =
     "Give only what that list misses, and nothing it says already in other words. Compare it with every section of every document and with every settings file. Look first for what would make an agent's change wrong or refused. At most 25 items, and an empty list when nothing is missing.";
   return askForRules(caller, models, input.files, already, focus);
@@ -202,20 +211,20 @@ async function findHarm(caller: AgentCaller, statements: string, models: readonl
 }
 
 /**
- * One more try where the connection failed, then the next model. Which model answered is part of the
+ * Two more tries where the connection failed or the service was busy, then the next model. Which model answered is part of the
  * answer. This is the one place that tries again (`client.ts` says why the client never does): there
  * is no deterministic result to fall back to, and a person looks at every line.
  */
 async function firstThatAnswers(caller: AgentCaller, models: readonly AgentModel[], request: (model: AgentModel) => AgentRequest): Promise<{ value: unknown; model: string }> {
   let last: unknown;
   for (const model of models) {
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < 3; attempt++) {
       try {
         return { value: await caller.ask(request(model)), model: model.name };
         // degradation: rethrows, after the last model
       } catch (e) {
         last = e;
-        const next = caller.after(e);
+        const next = await caller.after(e);
         if (next === "stop") throw e;
         if (next === "next") break;
       }

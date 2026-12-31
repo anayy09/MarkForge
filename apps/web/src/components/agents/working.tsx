@@ -22,7 +22,7 @@ export function Working({ step, rules, onStop }: { step: Step; rules: readonly R
     <main id="main" className="mx-auto grid min-h-0 w-full max-w-[1180px] flex-1 content-start gap-10 overflow-y-auto px-5 pt-6 lg:grid-cols-[360px_1fr] lg:gap-14 lg:pt-12">
       <div>
         <h1 className="headline text-[34px]">Finding your rules</h1>
-        <p className="mt-1.5 text-muted">This takes about a minute.</p>
+        <p className="mt-1.5 text-muted">This takes one to three minutes.</p>
         <ol className="mt-7 grid gap-5">
           {STEPS.map((s, i) => (
             <li key={s.id} aria-current={i === at ? "step" : undefined} className={cn("flex items-center gap-4 transition-opacity", i > at && "opacity-55")}>

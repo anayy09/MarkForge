@@ -46,7 +46,9 @@ const DEVELOPER = /contribut|develop|testing|architect|style|convention|setup|bu
 /** Written for users of the product, for lawyers, or once for each language. */
 const OFF_TOPIC = /(?:^|\/)(?:change-?log|changes|history|news|releases?|license|licence|copying|notice|authors|credits|sponsors|code[-_]of[-_]conduct|thanks|todo)[^/]*$|(?:^|\/)(?:i18n|locales?|translations?|examples?|samples?|fixtures?|__fixtures__|testdata|test-data|snapshots?|blog|posts)\/|[._-](?:zh|cn|ja|ko|fr|de|es|pt|ru|it|tr|pl|vi)(?:[-_][a-z]{2})?\.\w+$/i;
 
-const AGENT_FILE = /^(?:AGENTS|CLAUDE|GEMINI)\.md$|^\.github\/copilot-instructions\.md$|^\.cursor(?:\/rules\/.*\.mdc|rules)$/;
+/** The ones this feature writes. In a large project a folder can have its own. */
+const OWN_FILE = /^(?:[^./][^/]*\/)*(?:AGENTS|CLAUDE)\.md$/;
+const AGENT_FILE = /^(?:AGENTS|CLAUDE|GEMINI)\.md$|^\.claude\/CLAUDE\.md$|^\.github\/copilot-instructions\.md$|^\.cursor(?:\/rules\/.*\.mdc|rules)$/;
 const MANIFEST = /(?:^|\/)(?:package\.json|pyproject\.toml|Cargo\.toml|go\.mod|composer\.json|Gemfile|Rakefile|build\.gradle(?:\.kts)?|settings\.gradle(?:\.kts)?|pom\.xml|CMakeLists\.txt|meson\.build|mix\.exs|deno\.jsonc?|Package\.swift|pubspec\.yaml)$/;
 const TASKS = /^(?:GNUmakefile|[Mm]akefile|\.?[Jj]ustfile|Taskfile\.ya?ml|tox\.ini|noxfile\.py|setup\.(?:py|cfg)|pnpm-workspace\.yaml|turbo\.json|nx\.json|lerna\.json|Dockerfile|docker-compose\.ya?ml|compose\.ya?ml)$/;
 const TOOLS = /^(?:\.editorconfig|\.nvmrc|\.node-version|\.python-version|\.ruby-version|\.tool-versions|rust-toolchain(?:\.toml)?|clippy\.toml|\.?rustfmt\.toml|\.golangci\.ya?ml|biome\.jsonc?|eslint\.config\.\w+|\.eslintrc[^/]*|\.oxlintrc\.json|\.prettierrc[^/]*|\.?ruff\.toml|mypy\.ini|pytest\.ini|\.pre-commit-config\.yaml|lefthook\.ya?ml|vitest\.config\.\w+|jest\.config\.\w+|phpunit\.xml(?:\.dist)?|\.rubocop\.ya?ml|\.clang-format|checkstyle\.xml|\.env\.(?:example|sample|template))$/;
@@ -118,11 +120,16 @@ export function chooseFiles(files: readonly ListedFile[], ignores: ReadonlyMap<s
 
 const depth = (path: string): number => path.split("/").length;
 
+/** Folders with a manifest of their own: the packages of a large project, without its examples. */
+export const packageFolders = (tree: readonly string[]): string[] =>
+  tree.filter((p) => MANIFEST.test(p) && depth(p) > 1 && depth(p) <= 4 && !OFF_TOPIC.test(p)).map((p) => p.split("/").slice(0, -1).join("/"));
+
 /** Lower is chosen first. */
 function rank(path: string): { rank: number; kind: ProjectFile["kind"]; limit: number; isGeneral?: boolean } | undefined {
   const document = (r: number, limit: number) => ({ rank: r, kind: "document" as const, limit });
   const settings = (r: number, limit: number) => ({ rank: r, kind: "settings" as const, limit });
   if (AGENT_FILE.test(path)) return document(0, 30_000);
+  if (OWN_FILE.test(path) && depth(path) <= 4) return document(1, 8000);
   if (/^(?:\.github\/|docs\/)?CONTRIBUTING[^/]*$/i.test(path) && !OFF_TOPIC.test(path)) return document(0, 30_000);
   if (/^README[^/]*$/i.test(path) && !OFF_TOPIC.test(path)) return document(1, 10_000);
   if (MANIFEST.test(path) && depth(path) === 1) return settings(1, path.endsWith("go.mod") ? 1500 : 14_000);

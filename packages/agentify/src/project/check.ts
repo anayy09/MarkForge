@@ -16,8 +16,17 @@ export interface ProposedRule {
 
 export interface Dropped {
   text: string;
-  why: "noQuote" | "notReal" | "empty" | "repeated" | "secret";
+  /** `known`: the project's own agent file says it already. */
+  why: "noQuote" | "notReal" | "empty" | "repeated" | "secret" | "known";
 }
+
+/** What is made by a tool is often not in the project, and a line about it is right all the same. */
+const MADE = /\b(?:generat|creat|ignor|not commit|never commit|output|build|written|produc|local)/i;
+
+/** Its comments are written for whoever opens a pull request, and stand in front of them while they write it. */
+const SEEN_WHEN_USED = /(?:^|\/)pull_request_template(?:\.md$|\/)/i;
+/** The marks around a code block are no words: "run this:" and the command below it are one passage. */
+const FENCE = /^\s*(?:`{3,}|~{3,})[^`]*$/;
 
 interface Indexed {
   file: ProjectFile;
@@ -40,10 +49,14 @@ export class Checker {
   private readonly files: Indexed[];
   private readonly tree: Set<string>;
   private readonly folders = new Set<string>();
+  /** A large project has many `package.json`, and a script can be in one that was not read. */
+  private readonly knowsAllScripts: boolean;
 
   constructor(private readonly project: Project) {
     this.files = project.files.map(index);
     this.tree = new Set(project.tree);
+    const read = new Set(project.files.map((f) => f.path));
+    this.knowsAllScripts = project.tree.every((p) => !/(?:^|\/)package\.json$/.test(p) || read.has(p) || /(?:^|\/)(?:examples?|fixtures?|tests?|templates?)\//.test(p));
     for (const path of project.tree) {
       const parts = path.split("/");
       for (let i = 1; i < parts.length; i++) this.folders.add(parts.slice(0, i).join("/"));
@@ -76,8 +89,7 @@ export class Checker {
         continue;
       }
       const spans = spansOf(text);
-      // What is made by a tool is often not in the project, and a line about it is right all the same.
-      const isMade = /\b(?:generat|creat|ignor|not commit|never commit|output|build|written|produc|local)/i.test(`${text} ${p.quote}`);
+      const isMade = MADE.test(`${text} ${p.quote}`);
       const stale = spans.map((s) => this.stale(s, isMade)).find((s) => s !== undefined);
       if (!stale && spans.some((s) => !this.isReal(s))) {
         dropped.push({ text, why: "notReal" });
@@ -99,9 +111,34 @@ export class Checker {
     return { rules, dropped };
   }
 
+  /** Why a line that somebody wrote earlier no longer fits the project, or nothing. */
+  outdated(text: string): string | undefined {
+    const spans = spansOf(text);
+    const isMade = MADE.test(text);
+    return spans.map((s) => this.stale(s, isMade)).find((s) => s !== undefined) ?? this.conflict(text, spans) ?? this.gone(text, spans);
+  }
+
+  /** A tool or a framework that nothing in the project names any more. */
+  private gone(text: string, spans: readonly string[]): string | undefined {
+    const settings = this.project.files.filter((f) => f.kind === "settings");
+    if (settings.length === 0) return undefined;
+    const isNamed = (name: string): boolean => {
+      const word = new RegExp(`\\b${name}\\b`, "i");
+      return settings.some((f) => word.test(f.text)) || this.project.tree.some((p) => p.toLowerCase().includes(name.toLowerCase()));
+    };
+    const tool = spans.map((s) => RUN_BY_NAME.exec(s)?.[1]).find((t) => t !== undefined && !isNamed(t));
+    if (tool) return `no settings file of the project names ${tool}`;
+    for (const kin of FRAMEWORKS) {
+      const said = kin.find((f) => new RegExp(`\\b${f}\\b`).test(text));
+      const used = said !== undefined && !isNamed(said) ? kin.find(isNamed) : undefined;
+      if (used) return `says ${said}, and the project's settings name ${used}`;
+    }
+    return undefined;
+  }
+
   /** The place of a quote, in the file it names or in the one it really comes from. */
   find(quote: string, path: string): (RuleSource & { isHidden: boolean }) | undefined {
-    const pieces = quote.split(/\s*(?:\.\.\.|\u2026|\n)\s*/).map(plain).filter((p) => p.length > 2 || /^v?\d+$/.test(p));
+    const pieces = quote.replace(/(?:`{3,}|~{3,})[\w-]*/g, " ").split(/\s*(?:\.\.\.|\u2026|\n)\s*/).map(plain).filter((p) => p.length > 2 || /^v?\d+$/.test(p));
     if (pieces.length === 0 || pieces.join(" ").length < 4) return undefined;
     const named = this.files.filter((f) => f.file.path === path || f.file.path.endsWith(`/${path}`) || path.endsWith(`/${f.file.path}`));
     for (const f of [...named, ...this.files.filter((o) => !named.includes(o))]) {
@@ -111,7 +148,7 @@ export class Checker {
       const from = f.offsets[line - 1]!;
       const to = f.offsets[line] ?? f.file.text.length;
       // Hidden only if it stands nowhere in the open.
-      const isHidden = f.hidden.some(([a, b]) => from < b && to > a) && !this.isInTheOpen(f, pieces);
+      const isHidden = !SEEN_WHEN_USED.test(f.file.path) && f.hidden.some(([a, b]) => from < b && to > a) && !this.isInTheOpen(f, pieces);
       return { path: f.file.path, line, quote, isHidden };
     }
     return undefined;
@@ -149,7 +186,9 @@ export class Checker {
   private stale(span: string, isMade: boolean): string | undefined {
     const { scripts, targets, recipes, packageManager } = this.project.settings;
     const script = new RegExp(`^(?:${managers(packageManager)})\\s+run\\s+(?!-)([\\w:.-]+)`).exec(span) ?? (packageManager ? new RegExp(`^${packageManager}\\s+([a-z][\\w-]*:[\\w:-]+)`).exec(span) : null);
-    if (script && scripts.size > 0 && !scripts.has(script[1]!)) return `package.json has no script called ${script[1]}`;
+    // `test:*` stands for a group of them.
+    const isGroup = script !== null && span.includes("*") && [...scripts].some((s) => s.startsWith(script[1]!));
+    if (script && scripts.size > 0 && this.knowsAllScripts && !scripts.has(script[1]!) && !isGroup) return `package.json has no script called ${script[1]}`;
     const task = /^(make|just)\s+([a-z][\w.-]*)(?:\s|$)/.exec(span);
     if (task) {
       const known = task[1] === "make" ? targets : recipes;
@@ -194,6 +233,11 @@ function isAllowed(said: string, known: string, range: string): boolean {
   return /^\s*[\^~]/.test(range) && isNewer && a[0] === b[0];
 }
 
+/** Commands that need a setting or a dependency of the project to do anything. */
+const RUN_BY_NAME = /^(tox|nox|poetry|pipenv|hatch|pdm|jest|vitest|mocha|eslint|biome|oxlint|prettier|flake8|pylint|ruff|mypy|pyright|webpack|rollup|turbo|lerna|gulp|grunt|phpunit|pest|rubocop|rspec)\b/;
+/** Written with a capital, so that they are not taken for ordinary words. */
+const FRAMEWORKS = [["FastAPI", "Flask", "Django"], ["React", "Vue", "Svelte", "Angular"]] as const;
+
 /** Tools that a project has one of. Documents go on naming the old one after a change. */
 const SAME_JOB = [["vitest", "jest", "mocha", "ava"], ["pest", "phpunit"], ["eslint", "biome", "oxlint"], ["ruff", "flake8", "pylint"], ["vite", "webpack", "parcel"]] as const;
 
@@ -222,7 +266,7 @@ function index(file: ProjectFile): Indexed {
     starts.push(joined.length);
     offsets.push(offset);
     offset += line.length + 1;
-    const p = plain(line);
+    const p = FENCE.test(line) ? "" : plain(line);
     if (p !== "") joined += `${p} `;
   }
   return { file, joined, starts, offsets, hidden: hiddenPlaces(file.text) };

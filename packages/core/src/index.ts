@@ -553,6 +553,8 @@ export const ExitCode = {
   FIDELITY_REGRESSION: 4,
   /** Agentify traceability gate failed. */
   TRACEABILITY: 5,
+  /** `agentify --check` found lines in an agent file that no longer fit the project. */
+  OUTDATED: 6,
 } as const;
 
 /**

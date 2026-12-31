@@ -1,10 +1,10 @@
-/** The command writes what is proven, holds what could do harm, and leaves people's files alone (ADR-0027). */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+/** The command writes what is proven, holds what could do harm, and leaves people's files alone (ADR-0027, ADR-0028). */
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { LlmSession } from "@markforge/llm";
-import { runAgentFiles, type AgentFilesFlags } from "../src/agent-files-command.js";
+import { checkAgentFiles, runAgentFiles, type AgentFilesFlags } from "../src/agent-files-command.js";
 
 let cwd: string;
 const asked: { task: string; model?: string; user: string }[] = [];
@@ -65,11 +65,86 @@ describe("agentify --llm", () => {
     expect(asked.find((a) => a.task === "agent-rules-review")?.model).not.toBe(writer);
   });
 
-  it("leaves a file that a person wrote alone, and replaces its own", async () => {
-    put("AGENTS.md", "Mine.\n");
-    await expect(run()).rejects.toThrow(/AGENTS\.md already exists/);
-    expect(readFileSync(join(cwd, "AGENTS.md"), "utf8")).toBe("Mine.\n");
-    await run({ outDir: "agent", manifest: "agent/record.json" });
-    await expect(run({ outDir: "agent", manifest: "agent/record.json" })).resolves.toMatchObject({ exit: 0 });
+  it("adds to a file that a person wrote, and changes nothing in it", async () => {
+    put("AGENTS.md", "# Ours\n\n## Testing\n\nMock nothing.\n\n## Contact\n\nAsk Kim. Use `npm run gone`.\n");
+    const said: string[] = [];
+    const made = await run({}, said);
+    expect(readFileSync(join(cwd, "AGENTS.md"), "utf8")).toMatch(/^# Ours\n\n## Testing\n\nMock nothing\.\n\n## Contact\n\nAsk Kim\. Use `npm run gone`\.\n\n## Commands\n/);
+    expect(made.outdated.map((o) => o.line)).toEqual([9]);
+    expect(said.join("\n")).toContain("no longer true of the project");
+    // A second run knows its own lines.
+    const before = readFileSync(join(cwd, "AGENTS.md"), "utf8");
+    expect((await run()).rules).toEqual([]);
+    expect(readFileSync(join(cwd, "AGENTS.md"), "utf8")).toBe(before);
+  });
+
+  /** Windows lets only some accounts make a link. */
+  const canLink = (() => {
+    const dir = mkdtempSync(join(tmpdir(), "mf-link-"));
+    try {
+      symlinkSync(join(dir, "a"), join(dir, "b"));
+      return true;
+    } catch {
+      return false;
+    }
+  })();
+
+  it.skipIf(!canLink)("follows a link to the other agent file, and none that leads elsewhere", async () => {
+    put("AGENTS.md", "Ours: be kind.\n");
+    symlinkSync("AGENTS.md", join(cwd, "CLAUDE.md"));
+    await run();
+    expect(lstatSync(join(cwd, "CLAUDE.md")).isSymbolicLink()).toBe(true);
+    expect(readFileSync(join(cwd, "CLAUDE.md"), "utf8")).toMatch(/^Ours: be kind\.\n[\s\S]*Add a test for every fix\./);
+
+    const outside = join(mkdtempSync(join(tmpdir(), "mf-private-")), "AGENTS.md");
+    writeFileSync(outside, "the private words\n");
+    asked.length = 0;
+    mkdirSync(join(cwd, "sub"));
+    symlinkSync(outside, join(cwd, "sub/AGENTS.md"));
+    await run();
+    expect(asked.map((a) => a.user).join("\n")).not.toContain("private words");
+    expect(readFileSync(outside, "utf8")).toBe("the private words\n");
+  });
+
+  it("does not write over a file it has not read", async () => {
+    put("elsewhere/AGENTS.md", "Another project.\n");
+    await expect(run({ outDir: "elsewhere" })).rejects.toThrow(/not part of this project/);
+    expect(existsSync(join(cwd, "elsewhere/CLAUDE.md"))).toBe(false);
+  });
+
+  it("finds the commands without a model", async () => {
+    const made = await runAgentFiles({ inputs: ["."], flags: { settingsOnly: true }, cwd, log: () => {} });
+    expect(made.rules.map((r) => r.text)).toContain("Run the tests with `pnpm test`.");
+    expect(asked).toEqual([]);
+  });
+
+  it("notices when a source changes, and says so without a model", async () => {
+    await run();
+    const check = async () => { const said: string[] = []; return { ...(await checkAgentFiles({ inputs: ["."], cwd, log: (m) => said.push(m) })), said: said.join("\n") }; };
+    expect(await check()).toMatchObject({ exit: 0, outdated: [], checked: ["AGENTS.md", "CLAUDE.md"] });
+    asked.length = 0;
+    put("CONTRIBUTING.md", "Every fix needs a test and a note.\n");
+    put("package.json", JSON.stringify({ packageManager: "pnpm@10.0.0", scripts: { check: "vitest run" } }));
+    const { exit, outdated, said } = await check();
+    expect(exit).toBe(6);
+    // The quote is still there. The script is not.
+    expect(outdated.map((o) => o.text)).toEqual(["- Run the tests with `pnpm test`."]);
+    put("CONTRIBUTING.md", "Every change needs a test and a note.\n");
+    expect((await check()).outdated.at(-1)).toMatchObject({ text: "- Add a test for every fix.", why: "came from CONTRIBUTING.md, which no longer says it", now: "Every change needs a test and a note." });
+    expect(said).toContain("look at");
+    expect(asked).toEqual([]);
+  });
+
+  it("puts a note on the line in GitHub, and nothing in the text can end it", async () => {
+    put("AGENTS.md", "- Run `pnpm run a:b` 100% ::error::x\n");
+    const said: string[] = [];
+    process.env["GITHUB_ACTIONS"] = "true";
+    try {
+      await checkAgentFiles({ inputs: ["."], cwd, log: (m) => said.push(m) });
+    } finally {
+      delete process.env["GITHUB_ACTIONS"];
+    }
+    const lines = said.join("\n").split("\n").filter((l) => l.trimStart().startsWith("::"));
+    expect(lines).toEqual(["::warning file=AGENTS.md,line=1,title=This line may be out of date::package.json has no script called a:b."]);
   });
 });

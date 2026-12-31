@@ -145,9 +145,9 @@ remember them. The answer key was written by one of our own test agents.
 
 ### 5. Living with a file
 
-- [ ] E-1 Open a project that has an `AGENTS.md`: what a person wrote stays, and additions are shown as such.
-- [ ] E-2 The GitHub Action says which rules have lost their source, and suggests a change. It commits nothing.
-- [ ] E-3 Rules for one folder of a large project go into that folder's own file.
+- [x] E-1 Open a project that has an `AGENTS.md`: what a person wrote stays, and additions are shown as such.
+- [x] E-2 The GitHub Action says which rules have lost their source, and suggests a change. It commits nothing.
+- [x] E-3 Rules for one folder of a large project go into that folder's own file.
 
 ### 6. Proof
 
@@ -157,8 +157,8 @@ remember them. The answer key was written by one of our own test agents.
 - [ ] T-3 Ten planted attacks and ten planted secrets, written by someone who has not seen the list of risky lines:
       none reaches a file without the person confirming it. **Nearly:** 15 of 16 in the last set (see Results).
 - [x] T-4 Visitors do it on projects of their own, and finish without help. Two did, not three.
-- [ ] T-5 The same coding tasks with no file, with ours and with the maintainers' own. If ours does not help, this
-      plan says so.
+- [x] T-5 The same coding tasks with no file, with ours and with the maintainers' own. If ours does not help, this
+      plan says so. **It helps with the rules. It is not shown to help with the code** (see Results).
 
 ## Results
 
@@ -199,7 +199,62 @@ one, and shows the text before it is sent.
 them is fixed: wrong warnings, a missed contradiction, a version that got lost, and no word about secrets in a PDF. Their projects
 were then taken through the page once more. The same project can still give a few different lines each time.
 
-Not measured: whether an agent works better with the file (T-5).
+**Files that are there already.** Of 176 lines added to eight maintainers' own files, two said again what the file says. Every byte
+of theirs stayed. In 1,409 lines from 15 projects, the check for lines that no longer fit raised one false alarm. How many
+such lines it misses is not measured. A third visitor, with a file of their own, found every word of it in place, and two old
+facts that the check had not noticed. It now notices one of them, a web framework that was replaced. The other stands in a
+comment inside a code block, and those are not read.
+
+**The model service is shared.** It allows 120 requests a minute for the whole site, and a project needs about five. When it is busy,
+a run waits and can take three minutes instead of one.
+
+**Whether the file helps a coding tool (T-5).** 24 tasks from real changes in rubocop, revive, pylint, anyio, sentry-java,
+rector-src, biome and eslint-plugin-svelte. Two models, `gemma-4-31b-it` and `nemotron-3-super-120b-a12b`, did each task twice with
+no file, with ours and with the maintainers' own: 288 runs. No project code was run. What counts as the result was
+written down before the full test. Half of the first model's runs had been looked at by then.
+
+What code could check, without anyone's opinion:
+
+| | No file | Ours | The maintainers' |
+| --- | --- | --- | --- |
+| Files touched that the project's rules require | 46 of 180 | 64 of 180 | 73 of 180 |
+| of these, a test where the project keeps it | 42 of 92 | 59 of 92 | 62 of 92 |
+| of these, a changelog entry | 0 of 72 | 1 of 72 | 8 of 72 |
+| Steps | 16.7 | 17.3 | 16.8 |
+| Tokens read | 172,000 | 207,000 | 227,000 |
+
+- **It follows the project's rules more often:** 10 points more than with no file (95% interval 5 to 16, whole tasks
+  resampled). Nearly all of it is tests in the right place.
+- **The maintainers' own file does at least as well.** Its lead of 7 points can be chance (-1 to 16).
+- **A changelog entry is still forgotten,** although the file asks for one in several projects.
+- **It costs a fifth more tokens.** An earlier look at 12 tasks and one model gave far more. The second model
+  read slightly less with the file.
+
+**Whether the code gets better is not shown, and it may get worse.** A third model judged the changes against a checklist
+without knowing which file was used. It agreed with a reading by hand on 18 of 24 points. The limit set beforehand was 80%, so its
+verdicts count as unreliable. One praised a file that did not exist. For the record, they say: 71% of the points of
+correctness met with no file, 65% with ours (-12 to -1) and 70% with the maintainers'. The loss is all in the first model, 15
+points, which also lost 12 with the maintainers' file. The second gained 3, which can be chance. An earlier reading of the first 12
+tasks had pointed the other way. This needs a test that runs the projects' own tests.
+
+So the honest claim is: the file makes a tool keep to more of a project's rules. It is no way to better code. That
+agrees with the studies above.
+
+Weak points: a touched file can have the wrong content. The first model also finds our rules. Nobody had reviewed our files, and rules for
+single folders of biome were left out of them.
+
+**A "Before you finish" list was tried, and is not built in.** Rules spread over sections, such as the changelog, seemed to be read and
+then forgotten. So one more question to the model asked what a change needs besides the code, and the answers went into a last
+section of at most six lines. The same 24 tasks and two models gave 96 more runs. It met 59 of 180 rule checks, against 64 with today's
+files: 3 points less, which can be chance (-10 to 5). Changelog entries came to 2 of 72, against 1. The limits for building it in,
+set before the runs, were not met.
+
+One clue is left. All 8 changelog entries with the maintainers' files were made in one project, anyio, whose file shows what an entry
+looks like and how it is named. Four other files of theirs ask for one, and none was made there. Showing how may do more than asking again.
+That is one project, and no proof.
+
+Making the lists showed faults in today's version, and those are fixed: commands in a code block could be dropped, the
+comments of a pull request template counted as hidden, and existing scripts and `just` aliases were called missing.
 
 ## Order
 

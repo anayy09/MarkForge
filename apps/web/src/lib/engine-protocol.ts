@@ -7,6 +7,7 @@ import type {
   BrowserOutputFormat,
   FileChoice,
   ListedFile,
+  MadeFile,
   OutputAsset,
   PreparedProject,
   ProposedRule,
@@ -82,9 +83,9 @@ export interface ConvertResponse {
 /** The agent files feature. Which files, what is in them, what stands, and the files that come out. */
 export type AgentRequest =
   | { kind: "agentChoose"; files: ListedFile[]; ignores: Map<string, string> }
-  | { kind: "agentRead"; sources: AgentSource[]; tree: string[] }
+  | { kind: "agentRead"; sources: AgentSource[]; tree: string[]; record?: string }
   | { kind: "agentSettle"; project: PreparedProject; proposed: ProposedRule[]; review?: Review }
-  | { kind: "agentWrite"; rules: Rule[]; profiles: unknown[]; project?: PreparedProject };
+  | { kind: "agentWrite"; rules: Rule[]; profiles: unknown[]; project: PreparedProject; without: Map<string, Set<number>>; record?: string };
 
 export interface ZipRequest {
   kind: "zip";
@@ -103,7 +104,7 @@ export interface EngineResponses {
   agentChoose: FileChoice;
   agentRead: AgentProject;
   agentSettle: AgentRules;
-  agentWrite: { path: string; content: string }[];
+  agentWrite: { files: MadeFile[]; record: MadeFile };
   zip: Uint8Array;
   unzip: { files: Record<string, Uint8Array>; skipped: number };
 }

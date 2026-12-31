@@ -59,7 +59,7 @@ import {
   withLlmOptions,
   type LlmFlags,
 } from "./llm-config.js";
-import { runAgentFiles, type AgentFilesFlags } from "./agent-files-command.js";
+import { checkAgentFiles, runAgentFiles, type AgentFilesFlags } from "./agent-files-command.js";
 import { runAgentify, type AgentifyFlags } from "./agentify-command.js";
 import { runDiff } from "./diff-command.js";
 import { runInit } from "./init-command.js";
@@ -865,6 +865,8 @@ const agentifyCommand = program
       "quote and is read by a second model. Sends the chosen files to the endpoint. Off unless given",
   )
   .option("--include-held", "with --llm: also write the lines held back because they could do harm or contradict the project")
+  .option("--settings-only", "for a project folder: only the commands and versions its settings files name. No model, no network")
+  .option("--check", "compare the AGENTS.md and CLAUDE.md that are there with the project, and exit 6 if a line no longer fits. Writes nothing, asks no model")
   .option("--no-llm", "the default: compile deterministically, with no network access")
   /*
    * Hidden on purpose, and not part of the CLI contract.
@@ -888,16 +890,33 @@ const agentifyCommand = program
     ).hideHelp(),
   );
 withLlmOptions(agentifyCommand);
+/** The full manifest is for whoever names a place for it. Agent files keep a short record instead. */
+const agentFlags = (opts: Record<string, unknown>): AgentFilesFlags => {
+  const { manifest, ...rest } = opts as AgentFilesFlags;
+  return { ...rest, ...(manifest !== undefined && agentifyCommand.getOptionValueSource("manifest") === "cli" ? { manifest } : {}) };
+};
 agentifyCommand.action(async (sources: string[], opts: Record<string, unknown>) => {
   const flags = opts as GlobalFlags;
   try {
+    if (opts["check"] === true) {
+      const found = await checkAgentFiles({ inputs: sources, cwd: process.cwd(), log: (message) => flags.json || log(message, flags) });
+      if (flags.json) process.stdout.write(`${JSON.stringify({ ok: found.exit === ExitCode.SUCCESS, ...found }, null, 2)}\n`);
+      process.exitCode = found.exit;
+      return;
+    }
+    if (opts["settingsOnly"] === true) {
+      const made = await runAgentFiles({ inputs: sources, flags: agentFlags(opts), cwd: process.cwd(), log: (message) => flags.json || log(message, flags) });
+      if (flags.json) process.stdout.write(`${JSON.stringify({ ok: made.exit === ExitCode.SUCCESS, ...made, llm: null }, null, 2)}\n`);
+      process.exitCode = made.exit;
+      return;
+    }
     const request = resolveLlmRequest(process.argv);
     let assist: AgentifyAssist | undefined;
     let llmReport: (() => LlmRunReport) | undefined;
     if (request.enabled && opts["dedupAdjudicate"] !== true) {
       const built = buildSession(opts as LlmFlags);
       if (!flags.json) log(built.describe(), flags);
-      const made = await runAgentFiles({ inputs: sources, flags: opts as AgentFilesFlags, cwd: process.cwd(), session: built.session, log: (message) => flags.json || log(message, flags) });
+      const made = await runAgentFiles({ inputs: sources, flags: agentFlags(opts), cwd: process.cwd(), session: built.session, log: (message) => flags.json || log(message, flags) });
       if (flags.json) process.stdout.write(`${JSON.stringify({ ok: made.exit === ExitCode.SUCCESS, ...made, llm: built.session.report() }, null, 2)}\n`);
       process.exitCode = made.exit;
       return;
