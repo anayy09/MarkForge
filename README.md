@@ -32,7 +32,7 @@ pnpm install && pnpm build
 [`v0.1.0`](https://github.com/anayy09/MarkForge/releases/tag/v0.1.0) is the current release; drop
 `--branch` to build `main` instead.
 
-Requires Node 22 or later and pnpm 11.
+Requires Node 22.12 or later and pnpm 11.
 
 ```sh
 alias markforge="node $PWD/packages/cli/dist/index.js"
